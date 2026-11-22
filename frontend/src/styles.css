@@ -754,28 +754,28 @@ td,th { border-bottom:1px solid #E5EDF5; }
 .view-heading .muted{margin:0;max-width:650px}
 .dashboard-view,.feature-view{display:grid;gap:20px}
 .dashboard-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
-.metric-card{position:relative;display:flex;flex-direction:column;gap:9px;padding:22px;border:1px solid var(--line);border-radius:17px;background:#fff;box-shadow:var(--shadow-1);overflow:hidden}
+.metric-card{position:relative;display:flex;flex-direction:column;gap:9px;padding:22px;border:1px solid var(--line);border-radius:17px;background:var(--surface-0);box-shadow:var(--shadow-1);overflow:hidden}
 .metric-card>span{font-size:.86rem;color:var(--ink-600);font-weight:600}
 .metric-card>strong{font-size:2rem;line-height:1.1;letter-spacing:-.04em;color:var(--ink-900);font-variant-numeric:tabular-nums}
 .metric-card>small{display:flex;align-items:center;gap:6px;color:var(--ink-400)}
 .metric-card>small .ui-icon{width:15px;height:15px}
-.metric-primary{background:linear-gradient(140deg,#0B3F8C,#087BC6);border-color:transparent}
+.metric-primary{background:linear-gradient(140deg,var(--indigo-600),var(--indigo-500));border-color:transparent}
 .metric-primary>span,.metric-primary>strong,.metric-primary>small{color:#fff}
-.metric-positive{color:#008A45!important}
+.metric-positive{color:var(--jade-600)!important}
 .action-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.action-tile{position:relative;display:flex;min-height:190px;flex-direction:column;align-items:flex-start;gap:10px;padding:20px!important;border:1px solid var(--line)!important;border-radius:15px!important;background:#fff!important;color:var(--ink-900)!important;box-shadow:none!important;text-align:left;white-space:normal}
-.action-tile:hover{border-color:#9DC5E8!important;background:#F8FBFF!important;transform:translateY(-2px)}
-.action-icon,.section-icon,.empty-icon,.activity-symbol,.remittance-icon,.document-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:#E8F2FC;color:#0B4F9C}
+.action-tile{position:relative;display:flex;min-height:190px;flex-direction:column;align-items:flex-start;gap:10px;padding:20px!important;border:1px solid var(--line)!important;border-radius:15px!important;background:var(--surface-0)!important;color:var(--ink-900)!important;box-shadow:none!important;text-align:left;white-space:normal}
+.action-tile:hover{border-color:var(--indigo-500)!important;background:color-mix(in srgb, var(--indigo-600) 6%, transparent)!important;transform:translateY(-2px)}
+.action-icon,.section-icon,.empty-icon,.activity-symbol,.remittance-icon,.document-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:color-mix(in srgb, var(--indigo-600) 12%, transparent);color:var(--indigo-600)}
 .action-icon .ui-icon,.section-icon .ui-icon,.empty-icon .ui-icon{width:21px;height:21px}
-.action-green{background:#E8F9EF;color:#008A45}.action-coral{background:#FDEDEE;color:#D92D35}
+.action-green{background:color-mix(in srgb, var(--jade-600) 12%, transparent);color:var(--jade-600)}.action-coral{background:color-mix(in srgb, var(--coral-600) 12%, transparent);color:var(--coral-600)}
 .action-tile strong{font-size:.98rem}.action-tile small{max-width:220px;color:var(--ink-400);font-size:.8rem;line-height:1.5}
-.action-arrow{position:absolute;right:19px;bottom:17px;color:#0B4F9C;font-size:1.3rem}
+.action-arrow{position:absolute;right:19px;bottom:17px;color:var(--indigo-600);font-size:1.3rem}
 .section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
 .section-heading h2,.section-heading h3{margin:4px 0 0;color:var(--ink-900)}
-.text-button{min-height:auto!important;padding:7px 0!important;background:transparent!important;color:#0B4F9C!important;box-shadow:none!important}
+.text-button{min-height:auto!important;padding:7px 0!important;background:transparent!important;color:var(--indigo-600)!important;box-shadow:none!important}
 .text-button:hover{background:transparent!important;box-shadow:none!important;transform:none}
 .activity-list,.beneficiary-list,.remittance-list,.document-list{display:grid}
-.activity-item{display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid #EAF0F6}
+.activity-item{display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}
 .activity-item:last-child,.beneficiary-item:last-child,.remittance-item:last-child{border-bottom:0}
 .activity-symbol,.remittance-icon{width:39px;height:39px;flex:0 0 39px}
 .activity-main,.remittance-main,.beneficiary-info{display:grid;gap:4px;min-width:0;flex:1}
