@@ -122,6 +122,7 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
   const [busy, setBusy] = useState(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const returnHandled = useRef(false);
 
   const navigate = (next: View) => { setView(next); setMenuOpen(false); };
 
@@ -138,6 +139,46 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
     const id = window.setInterval(load, 30000);
     return () => { cancelled = true; window.clearInterval(id); };
   }, [user?.public_id]);
+
+  // Retorno desde YooKassa: el SPA limpia la URL y pide al backend que
+  // re-consulte la pasarela antes de mostrar cualquier mensaje al usuario.
+  useEffect(() => {
+    if (!authReady || !user || returnHandled.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('yookassa_return') !== '1') return;
+    returnHandled.current = true;
+    const depositId = params.get('deposit') ?? '';
+    params.delete('yookassa_return');
+    params.delete('deposit');
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      document.title,
+      `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+    );
+    if (!/^[0-9a-fA-F-]{36}$/.test(depositId)) {
+      notifyError(t('payment.returnInvalid'));
+      return;
+    }
+    void (async () => {
+      try {
+        const result = await api.yookassaReturn(user.public_id, depositId);
+        if (result.status === 'confirmed') {
+          notifySuccess(t('payment.returnSuccess'));
+        } else if (result.status === 'pending') {
+          notify(t('payment.returnPending'), 'info');
+        } else {
+          notifyError(t('payment.returnFailed'));
+        }
+        api.notificationsUnreadCount(user.public_id)
+          .then((r) => setUnreadNotifications(r.unread_count || 0))
+          .catch(() => undefined);
+        setView('remittances');
+      } catch {
+        notifyError(t('payment.returnFailed'));
+      }
+    })();
+  }, [authReady, user?.public_id]);
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);

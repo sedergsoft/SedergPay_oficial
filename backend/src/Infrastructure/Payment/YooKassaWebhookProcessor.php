@@ -35,8 +35,11 @@ final class YooKassaWebhookProcessor
      * @param array<string,mixed> $event
      * @return array{outcome:string,event_id:?int}
      */
-    public function handle(array $event, bool $alreadyVerified = false): array
-    {
+    public function handle(
+        array $event,
+        bool $alreadyVerified = false,
+        string $verificationMethod = 'ip_allowlist+api_refetch'
+    ): array {
         $type = (string) ($event['event'] ?? '');
         $object = $event['object'] ?? null;
         if ($type === '' || !is_array($object)) {
@@ -64,26 +67,26 @@ final class YooKassaWebhookProcessor
                 $type === 'refund.succeeded' => $this->handleRefund($object, $alreadyVerified),
                 default => 'ignored_event',
             };
-            $this->repository->markEvent($eventId, 'processed', 'ip_allowlist+api_refetch', 'verified');
+            $this->repository->markEvent($eventId, 'processed', $verificationMethod, 'verified');
 
             return ['outcome' => $outcome, 'event_id' => $eventId];
         } catch (YooKassaTransientException $exception) {
-            $this->repository->markEvent($eventId, 'failed', 'ip_allowlist+api_refetch', 'retryable', $exception->getMessage());
+            $this->repository->markEvent($eventId, 'failed', $verificationMethod, 'retryable', $exception->getMessage());
             throw $exception;
         } catch (YooKassaApiException $exception) {
             if ($exception->httpStatus === 404) {
-                $this->repository->markEvent($eventId, 'rejected', 'ip_allowlist+api_refetch', 'not_found', $exception->getMessage());
+                $this->repository->markEvent($eventId, 'rejected', $verificationMethod, 'not_found', $exception->getMessage());
 
                 return ['outcome' => 'rejected', 'event_id' => $eventId];
             }
-            $this->repository->markEvent($eventId, 'failed', 'ip_allowlist+api_refetch', 'retryable', $exception->getMessage());
+            $this->repository->markEvent($eventId, 'failed', $verificationMethod, 'retryable', $exception->getMessage());
             throw $exception;
         } catch (DomainException $exception) {
-            $this->repository->markEvent($eventId, 'rejected', 'ip_allowlist+api_refetch', 'invalid', $exception->getMessage());
+            $this->repository->markEvent($eventId, 'rejected', $verificationMethod, 'invalid', $exception->getMessage());
 
             return ['outcome' => 'rejected', 'event_id' => $eventId];
         } catch (\Throwable $exception) {
-            $this->repository->markEvent($eventId, 'failed', 'ip_allowlist+api_refetch', 'error', $exception->getMessage());
+            $this->repository->markEvent($eventId, 'failed', $verificationMethod, 'error', $exception->getMessage());
             throw $exception;
         }
     }

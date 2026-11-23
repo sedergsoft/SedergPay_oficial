@@ -475,11 +475,23 @@ final class FundingController extends Controller
         $payeePhone = '';
         try {
             if ($providerCode === 'yookassa' && $account['method_type'] === 'hosted_redirect') {
+                // La URL de retorno la decide el servidor: nunca se acepta un
+                // return_url enviado por el cliente (open redirect). Se añaden
+                // dos parámetros opacos para que el SPA sepa qué depósito verificar
+                // al volver de YooKassa.
+                $returnUrl = YooKassaConfig::fromEnv()->returnUrl;
+                if ($returnUrl === '') {
+                    throw new \DomainException('YOOKASSA_RETURN_URL is not configured');
+                }
+                $returnUrl .= (str_contains($returnUrl, '?') ? '&' : '?') . http_build_query([
+                    'yookassa_return' => '1',
+                    'deposit' => $depositId,
+                ]);
                 $issued = (new FundingPaymentProviderFactory())->createHosted($providerCode, $environment)->createPayment(
                     (string) $remittance['total_debit_amount'],
                     (string) $remittance['send_currency'],
                     $reference,
-                    (string) ($p['return_url'] ?? ''),
+                    $returnUrl,
                     ['deposit_public_id' => $depositId, 'remittance_public_id' => $publicId]
                 );
                 $confirmationUrl = $issued['confirmation_url'];

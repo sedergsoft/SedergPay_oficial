@@ -421,6 +421,14 @@ export const api = {
     headers: { ...authHeaders(userId), 'Idempotency-Key': `deposit-${remittanceId}-${methodCode}` },
     body: JSON.stringify({ method_code: methodCode, ...(options?.payeePhoneE164 ? { payee_phone_e164: options.payeePhoneE164 } : {}), ...(options?.purpose ? { purpose: options.purpose } : {}) }),
   }),
+  /** Verifica el retorno de YooKassa; el backend re-consulta la pasarela, no confía en la URL. */
+  yookassaReturn: (userId: string, depositId: string) => request<{
+    status: 'confirmed' | 'pending' | 'canceled' | 'failed';
+    deposit_public_id: string;
+    remittance_public_id: string;
+  }>('/api/v1/payments/yookassa/return/' + encodeURIComponent(depositId), {
+    headers: authHeaders(userId),
+  }),
   confirmDeposit: (userId: string, depositId: string) => request(`/api/v1/deposits/${depositId}/simulate-confirmation`, {
     method: 'POST', headers: authHeaders(userId), body: '{}',
   }),

@@ -65,7 +65,7 @@ Todo `POST`/`DELETE` exige la cabecera **`Idempotence-Key`** (única, válida 24
   "capture": true,
   "confirmation": {
     "type": "redirect",
-    "return_url": "https://app.sedergpay.com/pago/retorno"
+    "return_url": "https://sedergsoft.github.io/SedergPay_oficial/?yookassa_return=1&deposit=<deposit_public_id>"
   },
   "description": "Remesa SEDERG_PAY REM-2026-000123",
   "metadata": {
@@ -372,9 +372,10 @@ Para un negocio de remesas con márgenes de 2–5%, **cobrar con tarjeta al 4,3�
 
 1. `POST api/v1/remittances/{publicId}/deposit` con `ru_yookassa_sbp` o `ru_yookassa_card`.
 2. Se resuelve la conexión `yookassa` del entorno del método; se crea el pago en la API con `Idempotence-Key = payment_reference` y `metadata.payment_reference`.
-3. СБП devuelve `confirmation_data` (QR); tarjeta devuelve `confirmation_url` (redirect). Se guarda `provider_payment_id`.
+3. СБП devuelve `confirmation_data` (QR); tarjeta devuelve `confirmation_url` (redirect). Se guarda `provider_payment_id` y el servidor construye el `return_url` con `?yookassa_return=1&deposit=<deposit_public_id>` (nunca se acepta un `return_url` del cliente).
 4. El webhook (o el cron) re-consulta el pago; solo con `status=succeeded`, `paid=true`, importe/moneda/metadatos coincidentes se confirma el depósito, se transiciona a `compliance_review` y se asienta el cargo.
-5. Los casos huérfanos, desfasados o con importe distinto se registran en `reconciliation_cases` sin mover dinero. Los reembolsos revierten el asiento y marcan el depósito como `refunded`.
+5. Al volver el navegador al SPA, `GET api/v1/payments/yookassa/return/{depositPublicId}` re-consulta la API por `provider_payment_id` y usa el mismo processor idempotente. La UI limpia la URL, muestra solo un aviso (`Pago realizado correctamente`) y nunca expone el JSON de la pasarela.
+6. Los casos huérfanos, desfasados o con importe distinto se registran en `reconciliation_cases` sin mover dinero. Los reembolsos revierten el asiento y marcan el depósito como `refunded`.
 
 ### 12.3 Puesta en marcha (sandbox)
 
@@ -401,7 +402,7 @@ El código ya tiene las barreras; falta ejecutar estos pasos en el entorno real.
 2. **Secretos en el servidor**: añadir al `.env` de UpCloud (secret `DEPLOY_ENV` del workflow):
    - `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY`
    - `YOOKASSA_ENVIRONMENT=production`
-   - `YOOKASSA_RETURN_URL` → URL HTTPS existente del frontend (el SPA no tiene una ruta `/pago/retorno`; usar la raíz o añadir esa ruta).
+   - `YOOKASSA_RETURN_URL` → raíz HTTPS del SPA (`https://sedergsoft.github.io/SedergPay_oficial/`), nunca el dominio de la API: Caddy respondería JSON y el usuario vería la respuesta cruda. El backend añade automáticamente `?yookassa_return=1&deposit=<uuid>`; el SPA consume `GET /api/v1/payments/yookassa/return/{uuid}` y muestra solo el aviso de éxito.
    - `SEDERG_TRUSTED_PROXIES=172.16.0.0/12` (o el CIDR real de la red Docker donde corre Caddy); sin esto el webhook verá la IP del proxy y será rechazado.
    - `SEDERG_AUTH_MODE=production`, `YOOKASSA_WEBHOOK_IP_CHECK=enforce`.
    `docker-compose.yml` ya propaga todas estas variables al contenedor del backend. El script de deploy falla antes de desplegar si falta alguna con `YOOKASSA_ENVIRONMENT=production`.
@@ -427,7 +428,7 @@ El código ya tiene las barreras; falta ejecutar estos pasos en el entorno real.
 Se ejecutaron los pasos 1-4 y 6 del checklist anterior en el servidor UpCloud usando el **`shopId` real de la tienda de prueba** y una **clave `test_`** (no mueve dinero real):
 
 - `.env` del servidor respaldado en `~/sederg-pay/.env.bak-yookassa-20261123-104704` (y copias adicionales antes de cada rotación). El secreto **nunca se guarda en el repositorio**.
-- Valores activos: `YOOKASSA_SHOP_ID=1540253`, `YOOKASSA_SECRET_KEY` = clave temporal `test_…` del usuario (rotación pendiente), `YOOKASSA_ENVIRONMENT=production`, `YOOKASSA_API_BASE=https://api.yookassa.ru/v3`, `YOOKASSA_RETURN_URL=https://5-22-219-30.sslip.io/`, `YOOKASSA_WEBHOOK_IP_CHECK=enforce`, `SEDERG_TRUSTED_PROXIES=172.16.0.0/12`.
+- Valores activos: `YOOKASSA_SHOP_ID=1540253`, `YOOKASSA_SECRET_KEY` = clave temporal `test_…` del usuario (rotación pendiente), `YOOKASSA_ENVIRONMENT=production`, `YOOKASSA_API_BASE=https://api.yookassa.ru/v3`, `YOOKASSA_RETURN_URL=https://sedergsoft.github.io/SedergPay_oficial/`, `YOOKASSA_WEBHOOK_IP_CHECK=enforce`, `SEDERG_TRUSTED_PROXIES=172.16.0.0/12`.
 - Conexión de producción (id 3) activa con `production_enabled=true`; cuenta receptora de producción activa.
 - `ru_yookassa_card` activo con `production_enabled=true`; `ru_yookassa_sbp` dejado **inactivo** a la espera de confirmación comercial.
 - Cron de conciliación instalado y verificado (cada 5 min).
@@ -439,7 +440,7 @@ Se ejecutaron los pasos 1-4 y 6 del checklist anterior en el servidor UpCloud us
 **Pendiente (requiere tu cuenta de YooKassa):**
 
 1. Reemplazar la clave `test_…` por la definitiva de producción en `.env` **y en el secret `DEPLOY_ENV` de GitHub** (si está configurado, un deploy posterior sobrescribe el `.env` del servidor). El `shopId=1540253` ya está instalado.
-2. Ajustar `YOOKASSA_RETURN_URL` al dominio definitivo y confirmar el CIDR real de `SEDERG_TRUSTED_PROXIES` (el actual `172.16.0.0/12` cubre la red interna de Docker).
+2. Si el dominio definitivo del SPA cambia, actualizar `YOOKASSA_RETURN_URL` en `.env` y en el secret `DEPLOY_ENV` de GitHub. Confirmar además el CIDR real de `SEDERG_TRUSTED_PROXIES` (el actual `172.16.0.0/12` cubre la red interna de Docker).
 3. Hacer una transacción pequeña real con la tienda de producción y verificar webhook → `confirmed` → `compliance_review` → asiento; después activar СБП.
 
 Para repetir la comprobación sin dejar datos:
@@ -448,3 +449,23 @@ Para repetir la comprobación sin dejar datos:
 docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T \
   -e SEDERG_SMOKE_ENVIRONMENT=production backend php tests/integration/yookassa_webhook_smoke.php
 ```
+
+### 12.7 Retorno al SPA y aviso al usuario
+
+`YOOKASSA_RETURN_URL` apunta a la raíz del SPA. Al crear cada pago, `FundingController` añade `yookassa_return=1&deposit=<deposit_public_id>`; YooKassa redirige al navegador a esa URL exacta (no se le pasa el objeto del pago).
+
+El SPA elimina esos parámetros de la barra de direcciones y llama a:
+
+```
+GET /api/v1/payments/yookassa/return/{deposit_public_id}
+```
+
+Respuestas posibles (siempre JSON mínimo, nunca el payload de YooKassa):
+
+| `status` | Significado | Aviso en la UI |
+|---|---|---|
+| `confirmed` | `succeeded` + `paid=true`; depósito confirmado por el processor idempotente | “Pago realizado correctamente. Tu remesa pasó a revisión.” |
+| `pending` | pago aún no confirmado por la pasarela | “Estamos confirmando tu pago. Te avisaremos en unos segundos.” |
+| `canceled` / `failed` | pago cancelado, no encontrado o inválido | “No pudimos confirmar el pago. Revisa el estado de tu remesa.” |
+
+El endpoint exige el mismo usuario autenticado dueño de la remesa, aplica rate limit y **re-consulta `GET /v3/payments/{id}`** usando el `provider_payment_id` guardado. El navegador solo aporta un UUID; no puede marcar un pago como cobrado. El evento se registra en `bank_webhook_events` con `verification_method=api_refetch+browser_return`, distinto del `ip_allowlist+api_refetch` del webhook.
