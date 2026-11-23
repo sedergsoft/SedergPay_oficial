@@ -21,6 +21,8 @@ declare(strict_types=1);
  */
 
 require __DIR__ . '/../../vendor/autoload.php';
+// yii\db\Connection necesita la clase global Yii y sus alias, que Composer no carga.
+require_once __DIR__ . '/../../vendor/yiisoft/yii2/Yii.php';
 
 use app\Infrastructure\Payment\YooKassa\YooKassaApiException;
 use app\Infrastructure\Payment\YooKassa\YooKassaGateway;
@@ -96,28 +98,51 @@ $db = new Connection([
 ]);
 $db->open();
 
+// Con SEDERG_SMOKE_ENVIRONMENT=production se valida el mismo flujo usando la
+// conexión de producción (con credenciales de prueba). Por defecto usa sandbox.
+$environment = strtolower(trim((string) (getenv('SEDERG_SMOKE_ENVIRONMENT') ?: 'sandbox')));
+if (!in_array($environment, ['sandbox', 'production'], true)) {
+    fwrite(STDERR, "FAIL: SEDERG_SMOKE_ENVIRONMENT debe ser sandbox o production\n");
+    exit(1);
+}
+
 $transaction = $db->beginTransaction();
 try {
     $connectionId = $db->createCommand(
         "SELECT id FROM {{%bank_connections}}
-         WHERE bank_code='yookassa' AND environment='sandbox' AND status='active'
-         ORDER BY id DESC LIMIT 1"
+         WHERE bank_code='yookassa' AND environment=:environment AND status='active'
+         ORDER BY id DESC LIMIT 1",
+        [':environment' => $environment]
     )->queryScalar();
-    assertTrue($connectionId !== false, 'la conexión sandbox de YooKassa existe (ejecuta la migración 000020)');
+    assertTrue($connectionId !== false, "la conexión {$environment} de YooKassa está activa (ejecuta la migración 000020)");
 
     $productionConfig = $db->createCommand(
         "SELECT configuration FROM {{%bank_connections}}
          WHERE bank_code='yookassa' AND environment='production' LIMIT 1"
     )->queryScalar();
-    assertTrue(
-        YooKassaProductionGate::flag($productionConfig) === false,
-        'la conexión de producción se siembra con production_enabled=false'
-    );
-    $activeProductionMethods = (int) $db->createCommand(
-        "SELECT COUNT(*) FROM {{%funding_payment_methods}} WHERE code LIKE 'ru_yookassa_%' AND is_active=TRUE
-         AND country_id IN (SELECT id FROM {{%countries}} WHERE iso2='RU')"
-    )->queryScalar();
-    assertTrue($activeProductionMethods === 0, 'los métodos YooKassa siguen inactivos hasta activación explícita');
+    if ($environment === 'production') {
+        assertTrue(
+            YooKassaProductionGate::flag($productionConfig) === true,
+            'la conexión de producción tiene production_enabled=true'
+        );
+        $cardConfig = $db->createCommand(
+            "SELECT configuration FROM {{%funding_payment_methods}} WHERE code='ru_yookassa_card'"
+        )->queryScalar();
+        assertTrue(
+            YooKassaProductionGate::flag($cardConfig) === true,
+            'ru_yookassa_card tiene production_enabled=true'
+        );
+    } else {
+        assertTrue(
+            YooKassaProductionGate::flag($productionConfig) === false,
+            'la conexión de producción se siembra con production_enabled=false'
+        );
+        $activeProductionMethods = (int) $db->createCommand(
+            "SELECT COUNT(*) FROM {{%funding_payment_methods}} WHERE code LIKE 'ru_yookassa_%' AND is_active=TRUE
+             AND country_id IN (SELECT id FROM {{%countries}} WHERE iso2='RU')"
+        )->queryScalar();
+        assertTrue($activeProductionMethods === 0, 'los métodos YooKassa siguen inactivos hasta activación explícita');
+    }
 
     $ruCountryId = $db->createCommand("SELECT id FROM {{%countries}} WHERE iso2='RU' LIMIT 1")->queryScalar();
     $ledgerAccounts = $db->createCommand(
@@ -149,7 +174,7 @@ try {
     ])->execute();
     $beneficiaryId = (int) $db->createCommand("SELECT currval(pg_get_serial_sequence('beneficiaries','id'))")->queryScalar();
 
-    $createRemittance = static function (string $label) use ($db, $connectionId, $userId, $beneficiaryId, $ruCountryId): array {
+    $createRemittance = static function (string $label) use ($db, $connectionId, $userId, $beneficiaryId, $ruCountryId, $environment): array {
         $publicId = uuid();
         $reference = 'YK-' . strtoupper(substr(uuid(), 0, 12));
         $db->createCommand()->insert('{{%remittances}}', [
@@ -186,7 +211,7 @@ try {
             'expires_at' => gmdate('Y-m-d H:i:s', time() + 86400),
             'account_snapshot' => new yii\db\JsonExpression([
                 'provider' => 'yookassa',
-                'environment' => 'sandbox',
+                'environment' => $environment,
                 'qr_type' => 'yookassa_sbp',
             ]),
         ])->execute();

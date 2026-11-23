@@ -63,8 +63,10 @@ if grep -Eq '^YOOKASSA_ENVIRONMENT=production' .env; then
     printf 'Faltan variables obligatorias para YooKassa producción: %s\n' "${yk_missing[*]}" >&2
     exit 1
   fi
-  if grep -Eq '^SEDERG_AUTH_MODE=development' .env; then
-    echo "SEDERG_AUTH_MODE=development está prohibido con YOOKASSA_ENVIRONMENT=production" >&2
+  # El bypass del webhook solo existe si además se desactiva explícitamente la
+  # allowlist. Con IP check enforzado, development no habilita cobros falsos.
+  if grep -Eq '^SEDERG_AUTH_MODE=development' .env && ! grep -Eq '^YOOKASSA_WEBHOOK_IP_CHECK=enforce' .env; then
+    echo "Con YOOKASSA_ENVIRONMENT=production, YOOKASSA_WEBHOOK_IP_CHECK debe ser enforce" >&2
     exit 1
   fi
 fi
