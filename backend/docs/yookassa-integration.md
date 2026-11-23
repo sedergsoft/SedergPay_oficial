@@ -365,7 +365,7 @@ Para un negocio de remesas con márgenes de 2–5%, **cobrar con tarjeta al 4,3�
 | Polling | `src/commands/PaymentsController.php` + `deploy/sederg-payments.cron` | `yii payments/sync-yookassa --limit=50` cada 5 min sobre depósitos pendientes de 48 h. Usa el mismo procesador idempotente. |
 | Datos | `migrations/m261123_000020_create_yookassa_integration.php` | Columnas de verificación, conexiones sandbox/producción, cuenta de comercio lógica, métodos y cuentas contables. |
 | Frontend | `frontend/src/{api.ts,App.tsx}` | Tipos de `confirmation_url`, redirección automática al pago alojado, panel “Ir a pagar”, textos de métodos YooKassa. |
-| Pruebas | `tests/Unit/YooKassa*Test.php`, `tests/Unit/Support/FakeYooKassaGateway.php` | Cliente (auth, idempotencia, reintentos, errores), providers, allowlist y factory. `php vendor/bin/phpunit`: 75 tests / 144 aserciones en verde. |
+| Pruebas | `tests/Unit/YooKassa*Test.php`, `tests/Unit/Support/FakeYooKassaGateway.php` | Cliente (auth, idempotencia, reintentos, errores), providers, allowlist y factory. `php vendor/bin/phpunit`: 80 tests / 151 aserciones en verde. |
 | Pruebas de integración | `tests/integration/yookassa_webhook_smoke.php` | Casos de conciliación contra PostgreSQL: confirmación, duplicado, importe erróneo, pago tardío y reembolso. Se ejecuta dentro de una transacción que se revierte. Conectado al job `postgres-integration` de `.github/workflows/ci.yml`. |
 
 ### 12.2 Flujo de un pago
