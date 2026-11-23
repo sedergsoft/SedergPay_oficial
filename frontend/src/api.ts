@@ -414,7 +414,7 @@ export const api = {
     headers: { ...authHeaders(userId), 'Idempotency-Key': `remittance-${crypto.randomUUID()}` },
     body: JSON.stringify(body),
   }),
-  deposit: (userId: string, remittanceId: string, methodCode: string, options?: { payeePhoneE164?: string; purpose?: string }) => request<{ public_id: string; payment_reference: string; qr_payload: string | null; qr_type: string; provider_payment_id?: string | null; account_mask: string; bank_name: string }>('/api/v1/remittances/' + remittanceId + '/deposit', {
+  deposit: (userId: string, remittanceId: string, methodCode: string, options?: { payeePhoneE164?: string; purpose?: string }) => request<{ public_id: string; payment_reference: string; qr_payload: string | null; qr_type: string; provider?: string; provider_payment_id?: string | null; confirmation_url?: string | null; account_mask: string; bank_name: string }>('/api/v1/remittances/' + remittanceId + '/deposit', {
     method: 'POST',
     // Clave por remesa + método: evita reutilizar una clave expirada de otro
     // método (el backend la conserva y devolvería un conflicto).
