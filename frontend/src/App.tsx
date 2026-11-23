@@ -238,7 +238,7 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
         <div className="toolbar"><span className="toolbar-user">{user.email} · <span className="role">{user.role === 'admin' ? t('role.admin') : t('role.customer')}</span></span><span className="sandbox"><i /> {t('common.sandbox')}</span></div>
         {view === 'summary' && <Summary userId={user.public_id} setView={setView} run={run} />}
         {view === 'beneficiaries' && <Beneficiaries userId={user.public_id} run={run} />}
-        {view === 'quote' && <QuotePanel userId={user.public_id} run={run} />}
+        {view === 'quote' && <QuotePanel userId={user.public_id} run={run} onGoToRemittances={() => setView('remittances')} />}
         {view === 'remittances' && <Remittances userId={user.public_id} run={run} />}{view === 'profile' && <ProfilePanel userId={user.public_id} run={run} />}{view === 'security' && <SecurityPanel userId={user.public_id} run={run} />}{view === 'kyc' && <KycPanel userId={user.public_id} run={run} />}
         {view === 'notifications' && <NotificationsPanel userId={user.public_id} run={run} onUnreadChange={setUnreadNotifications} />}
         {view === 'admin' && user.role === 'admin' && <AdminOperations userId={user.public_id} run={run} />}{view === 'funding' && user.role === 'admin' && <AdminFundingPanel userId={user.public_id} run={run} />}
@@ -921,7 +921,7 @@ function CountrySelect({
   </div>;
 }
 
-function QuotePanel({ userId, run }: { userId: string; run: (action: () => Promise<void>) => Promise<void> }) {
+function QuotePanel({ userId, run, onGoToRemittances }: { userId: string; run: (action: () => Promise<void>) => Promise<void>; onGoToRemittances: () => void }) {
   const t = useT();
   const locale = localeFor(useLanguage());
   const [step, setStep] = useState(0);
@@ -1035,12 +1035,18 @@ function QuotePanel({ userId, run }: { userId: string; run: (action: () => Promi
       <div className="wizard-actions">
         <button type="button" className="secondary" disabled={step===0} onClick={()=>{setWizardError('');setStep(current=>Math.max(0,current-1));}}>{t('common.back')||'Atrás'}</button>
         {step<3 ? <button type="button" disabled={step===0&&!beneficiaryId} onClick={goNext}>{step===1?'Calcular y continuar':step===2?'Continuar':'Continuar'} <span aria-hidden="true">→</span></button> :
-          <button type="button" disabled={!quote} onClick={()=>void run(async()=>{if(!quote) return;const remittance=await api.createRemittance(userId,{quote_public_id:quote.public_id,beneficiary_public_id:beneficiaryId});setCreated(remittance);setQuote(null);setStep(0);})}>Confirmar y crear remesa <span aria-hidden="true">✓</span></button>}
+          <button type="button" disabled={!quote} onClick={()=>void run(async()=>{if(!quote) return;const remittance=await api.createRemittance(userId,{quote_public_id:quote.public_id,beneficiary_public_id:beneficiaryId});setCreated(remittance);setQuote(null);setStep(0);notifySuccess(t('payment.createdTitle'));})}>Confirmar y crear remesa <span aria-hidden="true">✓</span></button>}
       </div>
     </section>
     <aside className="quote-side wizard-side"><div className="quote-side-head"><span className="eyebrow">{t('quote.yourTransfer')}</span><h3>{sendCurrency} <span>→</span> {receiveCurrency}</h3><p>{direction==='RU-CU'?'Rusia → Cuba':'Cuba → Rusia'}</p></div><div className="quote-side-route"><span className="flag-bubble"><CountryFlag country={sourceCountry}/></span><div><strong>{sourceCountry==='RU'?'Rusia':'Cuba'}</strong><small>Origen del envío</small></div><span className="route-line"/><span className="flag-bubble"><CountryFlag country={destinationCountry}/></span><div><strong>{destinationCountry==='RU'?'Rusia':'Cuba'}</strong><small>Destino de entrega</small></div></div>{quote&&<div className="wizard-side-amount"><small>Recibe el beneficiario</small><strong>{quote.receive_amount} {quote.receive_currency}</strong><small>Total que pagas</small><strong>{quote.total_debit_amount} {quote.send_currency}</strong></div>}<div className="quote-side-foot"><Icon name="lock"/> {t('quote.protectedData')}</div></aside>
     {missingDetails && <div className="details-modal-backdrop"><section className="details-modal card" role="dialog" aria-modal="true" aria-labelledby="missing-payout-title"><div className="section-heading"><div><span className="eyebrow">Datos del beneficiario</span><h3 id="missing-payout-title">Completa los datos de entrega</h3></div><button type="button" className="secondary compact-button" onClick={()=>setMissingDetails(false)}>{t('common.close')}</button></div><p className="muted">El beneficiario no tiene registrados todos los datos necesarios para este método. Se guardarán cifrados en su ficha para futuras operaciones.</p><form className="modern-form" onSubmit={event=>{event.preventDefault();const errors:Record<string,string>={};if(method==='bank_account'&&!bankProvider.trim())errors.bank_provider='Indica el banco del beneficiario.';if(method==='bank_account'&&accountNumber.replace(/\D/g,'').length<6)errors.account_number='La cuenta debe contener al menos 6 dígitos.';if(method==='card_transfer'&&!isValidCardNumber(cardNumber))errors.card_number='Introduce un número de tarjeta válido (12–19 dígitos y checksum correcto).';setModalErrors(errors);if(Object.keys(errors).length)return;void run(async()=>{const selected=beneficiaries.find(item=>item.public_id===beneficiaryId);if(!selected)throw new Error('Beneficiario no encontrado');await api.updateBeneficiary(userId,selected.public_id,{country_code:selected.country_code,first_name:selected.first_name,last_name:selected.last_name,phone_e164:selected.phone_e164,email:selected.email,payout_method_code:method,payout_provider:method==='bank_account'?bankProvider:selected.payout_provider,...(method==='bank_account'?{payout_account_number:accountNumber.replace(/\D/g,'')}:{payout_card_number:cardNumber.replace(/\D/g,'')})});setBeneficiaries(await api.beneficiaries(userId));setMissingDetails(false);const result=await api.quote(userId,{source_country_code:sourceCountry,destination_country_code:destinationCountry,send_amount:pendingAmount.replace(',', '.'),send_currency:sendCurrency,receive_currency:receiveCurrency,payout_method_code:method,fee_mode:feeMode,beneficiary_public_id:beneficiaryId});setQuote(result);setStep(2);setAccountNumber('');setCardNumber('');});}}><div className="form-grid">{method==='bank_account'&&<><label>{t('field.bankProvider')}<BankSelect banks={BANKS_BY_COUNTRY[destinationCountry]} value={bankProvider} valueKey="name" name="bank_provider" onChange={(val)=>setBankProvider(val)} placeholder="Selecciona un banco" allowEmptyOption emptyLabel="Selecciona un banco" error={modalErrors.bank_provider} />{modalErrors.bank_provider && <span className="field-error-message" role="alert">{modalErrors.bank_provider}</span>}</label><Field name="account_number" label={t('field.accountNumberKeep')} error={modalErrors.account_number} value={accountNumber} mask="account" placeholder="0000 0000 0000 0000" onChange={(event:ChangeEvent<HTMLInputElement>)=>setAccountNumber(event.target.value)} inputMode="numeric" pattern="[0-9 ]{6,42}"/></>}{method==='card_transfer'&&<Field name="card_number" label={t('field.cardNumberKeep')} error={modalErrors.card_number} value={cardNumber} mask="card" placeholder="0000 0000 0000 0000" onChange={(event:ChangeEvent<HTMLInputElement>)=>setCardNumber(event.target.value)} inputMode="numeric" pattern="[0-9 ]{12,23}"/>}</div><div className="form-actions"><button disabled={method==='bank_account'?!accountNumber||!bankProvider:!cardNumber}>Guardar y continuar</button><button type="button" className="secondary" onClick={()=>setMissingDetails(false)}>{t('common.cancel')}</button></div></form></section></div>}
-    {created&&<PaymentQr remittance={created}/>}
+    {created&&<PaymentFlowModal
+      userId={userId}
+      remittance={created}
+      run={run}
+      justCreated
+      onClose={()=>{setCreated(null);onGoToRemittances();}}
+    />}
   </div>;
 }
 function Remittances({ userId, run }: { userId: string; run: (action: () => Promise<void>) => Promise<void> }) {
@@ -1050,63 +1056,134 @@ function Remittances({ userId, run }: { userId: string; run: (action: () => Prom
   const [selected, setSelected] = useState<RemittanceDetail | null>(null);
   const [filter,setFilter]=useState('all');
   const [payingFor,setPayingFor]=useState<Remittance|null>(null);
-  const [fundingMethods,setFundingMethods]=useState<FundingMethod[]>([]);
-  const [loadingMethods,setLoadingMethods]=useState(false);
   const refresh = () => run(async () => setItems(await api.remittances(userId)));
   useEffect(() => { refresh(); }, [userId]);
-  useEffect(() => {
-    if (!payingFor) { setFundingMethods([]); return; }
-    const country = payingFor.send_currency.toUpperCase() === 'CUP' ? 'CU' : 'RU';
-    setLoadingMethods(true);
-    void run(async () => {
-      const result = await api.fundingMethods(userId,country);
-      setFundingMethods(result.methods);
-    }).finally(() => setLoadingMethods(false));
-  }, [payingFor?.public_id,userId]);
   const visible=items.filter(item=>filter==='all'||(filter==='active'&&!['completed','cancelled','rejected'].includes(item.status))||(filter==='completed'&&item.status==='completed'));
   const startPayment = (item:Remittance) => setPayingFor(item);
-  const executeDeposit = async (method:FundingMethod, options?: { payeePhoneE164?: string; purpose?: string }) => {
-    const target = payingFor;
-    if(!target) return;
-    try {
-      const instruction = await api.deposit(userId,target.public_id,method.code,options);
-      if (instruction.confirmation_url) {
-        // Pago alojado (tarjeta): salimos a la pasarela y volvemos a return_url.
-        window.location.assign(instruction.confirmation_url);
-        return;
-      }
-    } catch (error) {
-      // 409: la remesa ya tiene una orden de pago generada. No se permite
-      // emitir otra; se abre el detalle con la instrucción existente.
-      if (error instanceof ApiError && error.status === 409) {
-        notify('Esta remesa ya tiene una orden de pago. Se muestra la instrucción existente.', 'info');
-        const detail=await api.remittance(userId,target.public_id);
-        setSelected(detail);
-        setPayingFor(null);
-        setItems(await api.remittances(userId));
-        return;
-      }
-      throw error;
-    }
-    const detail=await api.remittance(userId,target.public_id);
-    setSelected(detail);
-    setPayingFor(null);
-    setItems(await api.remittances(userId));
-  };
-  const chooseMethod = (method:FundingMethod) => {
-    if(!payingFor)return;
-    void run(async()=>{
-      await executeDeposit(method);
-    });
-  };
   return <div className="feature-view"><div className="view-heading"><div><span className="eyebrow">{t('remittances.eyebrow')}</span><h2>{t('nav.remittances')}</h2><p className="muted">{t('remittances.description')}</p></div><span className="count-chip">{items.length} {t('common.operations')}</span></div>
   <section className="card remittances-card"><div className="filter-tabs" role="group" aria-label={t('remittances.filter')}>{[['all',t('common.all')],['active',t('common.inProgress')],['completed',t('common.completed')]].map(([value,label])=><button key={value} className={filter===value?'filter-tab active':'filter-tab'} onClick={()=>setFilter(value)}>{label}</button>)}</div>
   {visible.length===0?<div className="empty-state"><span className="empty-icon"><Icon name="history"/></span><strong>{t('remittances.empty')}</strong><p>{t('remittances.emptyDescription')}</p></div>:<div className="remittance-list">{visible.map(item=><article className="remittance-item" key={item.public_id}><span className="remittance-icon"><Icon name="transfer"/></span><div className="remittance-main"><strong>{item.reference}</strong><small>{item.created_at?new Date(item.created_at).toLocaleString(locale):'Fecha no disponible'}</small><span>{item.send_amount} {item.send_currency} <b>→</b> {item.receive_amount} {item.receive_currency}</span></div><div className="remittance-status"><StatusBadge status={item.status}/><button className="text-button" onClick={() => void run(async () => setSelected(await api.remittance(userId, item.public_id)))}>{t('common.viewDetails')} <span>→</span></button></div>
   <div className="remittance-operations">{item.status === 'awaiting_payment' && (item.deposit_public_id ? <button className="secondary compact-button" onClick={() => void run(async () => setSelected(await api.remittance(userId, item.public_id)))}>Ver orden de pago</button> : <button className="secondary compact-button" onClick={() => startPayment(item)}>{t('remittances.registerDeposit')}</button>)}{item.status === 'compliance_review' && <button onClick={() => void run(async () => { await api.review(userId, item.public_id, 'approved'); refresh(); })}>{t('common.approve')} (sandbox)</button>}{item.status === 'approved' && <button onClick={() => void run(async () => { const payout = await api.payout(userId, item.public_id); await api.completePayout(userId, payout.public_id); refresh(); })}>{t('remittances.executePayout')} (sandbox)</button>}{item.status === 'reconciliation_pending' && <button className="secondary compact-button" onClick={() => void run(async () => { await api.reconcile(userId, item.public_id); refresh(); })}>{t('remittances.reconcile')}</button>}</div></article>)}</div>}</section>
-  {payingFor && <div className="details-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setPayingFor(null);}}><section className="details-modal card" role="dialog" aria-modal="true" aria-labelledby="funding-method-title"><div className="section-heading details-modal-heading"><div><span className="eyebrow">Segundo paso · Pago</span><h2 id="funding-method-title">Selecciona cómo pagar</h2><p className="muted">{payingFor.total_debit_amount ?? payingFor.send_amount} {payingFor.send_currency}</p></div><button className="secondary compact-button" onClick={()=>setPayingFor(null)}>Cerrar</button></div>{loadingMethods?<p className="muted">Cargando métodos disponibles…</p>:fundingMethods.length===0?<div className="alert">No hay métodos de pago habilitados para esta moneda. El administrador debe configurar una cuenta receptora SEDERG_PAY y activar el método correspondiente.</div>:<div className="payment-method-options">{fundingMethods.map(method=><button key={method.code} className="payment-method-option" type="button" onClick={()=>chooseMethod(method)}><strong>{method.name}</strong><small>{method.code==='ru_yookassa_sbp'?'СБП · QR YooKassa':method.code==='ru_yookassa_card'?'Tarjeta bancaria · YooKassa':method.code==='ru_sbp_qr'?'SBP C2B · QR dinámico de sandbox':method.code==='ru_sbp_c2p'?'SBP C2P · QR persona a persona (sandbox)':method.method_type==='instant_qr'?'QR dinámico de sandbox':'Transferencia bancaria'} · {method.provider_code||'Canal manual'}</small><span>Seleccionar →</span></button>)}</div>}<p className="muted">Los métodos YooKassa usan la pasarela configurada (sandbox o producción) y confirman el ingreso por webhook; el QR de sandbox local no inicia una transferencia real. Solo se genera una orden de pago por remesa; si el depósito no se recibe en 6 horas, la remesa se cancelará automáticamente.</p></section></div>}
+  {payingFor && <PaymentFlowModal
+    userId={userId}
+    remittance={payingFor}
+    run={run}
+    onClose={()=>setPayingFor(null)}
+    onCompleted={()=>{void refresh();}}
+  />}
   {selected && <RemittanceDetails detail={selected} onClose={() => setSelected(null)} />}
   </div>;
 }
+function fundingMethodLabel(method: FundingMethod): string {
+  if (method.code === 'ru_yookassa_sbp') return 'СБП · QR YooKassa';
+  if (method.code === 'ru_yookassa_card') return 'Tarjeta bancaria · YooKassa';
+  if (method.code === 'ru_sbp_qr') return 'SBP C2B · QR dinámico de sandbox';
+  if (method.code === 'ru_sbp_c2p') return 'SBP C2P · QR persona a persona (sandbox)';
+  if (method.method_type === 'instant_qr') return 'QR dinámico de sandbox';
+  return 'Transferencia bancaria';
+}
+
+/**
+ * Ventana flotante de pago. Se abre al crear la remesa (y desde "Registrar
+ * depósito"): elige el método, crea la orden y, según el método, abre la
+ * pasarela alojada o muestra el QR/referencia sin salir de la aplicación.
+ */
+function PaymentFlowModal({
+  userId, remittance, run, onClose, onCompleted, justCreated = false,
+}: {
+  userId: string;
+  remittance: Remittance;
+  run: (action: () => Promise<void>) => Promise<void>;
+  onClose: () => void;
+  onCompleted?: () => void;
+  justCreated?: boolean;
+}) {
+  const t = useT();
+  const [methods, setMethods] = useState<FundingMethod[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [detail, setDetail] = useState<RemittanceDetail | null>(null);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, [onClose]);
+
+  const country = remittance.send_currency.toUpperCase() === 'CUP' ? 'CU' : 'RU';
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    void run(async () => {
+      const result = await api.fundingMethods(userId, country);
+      if (!cancelled) setMethods(result.methods);
+    }).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [userId, country, remittance.public_id]);
+
+  const selectMethod = (method: FundingMethod) => {
+    void run(async () => {
+      try {
+        const instruction = await api.deposit(userId, remittance.public_id, method.code);
+        if (instruction.confirmation_url) {
+          // Tarjeta alojada: YooKassa devuelve al SPA con el deposit opaco.
+          window.location.assign(instruction.confirmation_url);
+          return;
+        }
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 409)) throw error;
+        notify(t('payment.orderExists'), 'info');
+      }
+      const fresh = await api.remittance(userId, remittance.public_id);
+      setDetail(fresh);
+      onCompleted?.();
+    });
+  };
+
+  const titleId = justCreated ? 'payment-created-title' : 'funding-method-title';
+  return <div className="details-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="details-modal card" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={(event) => {
+      if (event.key !== 'Tab') return;
+      const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'));
+      if (focusable.length === 0) { event.preventDefault(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }}>
+      <div className="section-heading details-modal-heading">
+        <div>
+          <span className="eyebrow">{justCreated ? t('payment.createdEyebrow') : t('payment.platformPayment')}</span>
+          <h2 id={titleId}>{justCreated ? t('payment.createdTitle') : t('payment.chooseMethod')}</h2>
+          <p className="muted">{justCreated ? t('payment.createdMessage') : `${remittance.total_debit_amount ?? remittance.send_amount} ${remittance.send_currency}`}</p>
+        </div>
+        <button className="secondary compact-button" type="button" autoFocus onClick={onClose}>{t('common.close')}</button>
+      </div>
+      {justCreated && <div className="wizard-confirm-banner"><Icon name="shield"/><div><strong>{remittance.reference}</strong><small>{remittance.total_debit_amount ?? remittance.send_amount} {remittance.send_currency} · {t('payment.chooseMethod')}</small></div></div>}
+      {detail ? <div className="payment-flow-instructions">
+        <h3>{t('payment.instructions')}</h3>
+        <PaymentQr remittance={detail}/>
+        <div className="form-actions">
+          <button type="button" onClick={onClose}>{t('payment.goToRemittances')} <span aria-hidden="true">→</span></button>
+        </div>
+      </div> : loading ? <p className="muted">Cargando métodos disponibles…</p> : methods.length === 0 ? <div className="alert">No hay métodos de pago habilitados para esta moneda. El administrador debe configurar una cuenta receptora SEDERG_PAY y activar el método correspondiente.</div> : <>
+        <div className="payment-method-options">{methods.map((method) => <button key={method.code} className="payment-method-option" type="button" onClick={() => selectMethod(method)}>
+          <strong>{method.name}</strong>
+          <small>{fundingMethodLabel(method)} · {method.provider_code || 'Canal manual'}</small>
+          <span>{t('payment.payNow')} →</span>
+        </button>)}</div>
+        <p className="muted">{t('payment.methodsHelp')}</p>
+      </>}
+    </section>
+  </div>;
+}
+
 function PaymentQr({ remittance }: { remittance: Remittance }) {
   const t = useT();
   const [src, setSrc] = useState('');

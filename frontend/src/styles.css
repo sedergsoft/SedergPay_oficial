@@ -988,6 +988,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 
 
 /* Funding methods and platform receiving accounts */
+.payment-flow-instructions{display:grid;gap:12px;padding-top:18px}.payment-flow-instructions h3{margin:0;font-size:1rem}.payment-flow-instructions .payment-panel{margin:0}
 .payment-method-options{display:grid;gap:12px;margin:18px 0}
 .payment-method-option{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:18px;border:1px solid var(--line,#dfe6e2);border-radius:14px;background:var(--surface,#fff);color:inherit;text-align:left}
 .payment-method-option:hover{border-color:var(--accent,#138b68);background:var(--surface-soft,#f5faf7)}
