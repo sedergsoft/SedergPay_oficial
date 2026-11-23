@@ -14,6 +14,8 @@
   --indigo-600:#1F46D6;
   --indigo-500:#2E5BFF;
   --indigo-100:#E8EEFF;
+  --coral-800: #A62D19;
+  --coral-700: #B7331D;
   --coral-600: #E8503A;
   --coral-500: #FF6247;
   --coral-100: #FFEFEB;
@@ -245,8 +247,10 @@ button:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 10px 22
 button:disabled { opacity: .55; cursor: not-allowed; }
 button.secondary { color: var(--indigo-600); background: var(--indigo-100); }
 button.secondary:hover { background: #dbe6ff; box-shadow: none; }
-button.cta { background: linear-gradient(135deg, var(--coral-500), var(--coral-600)); }
-button.cta:hover { background: linear-gradient(135deg, var(--coral-600), var(--coral-600)); box-shadow: 0 10px 22px rgba(232,80,58,.3); }
+/* El coral claro de marca es apto para acentos, pero con texto blanco da
+   2.96:1. En botones se usa la variante oscura (5.21:1 / 5.99:1). */
+button.cta { background: linear-gradient(135deg, var(--coral-700), var(--coral-800)); }
+button.cta:hover { background: var(--coral-800); box-shadow: 0 10px 22px rgba(166,45,25,.32); }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--indigo-500); outline-offset: 3px; }
 
 /* ---------- Pestañas ---------- */
@@ -986,7 +990,17 @@ td,th { border-bottom:1px solid #E5EDF5; }
 
 :root[data-theme='dark'] body { background: radial-gradient(circle at 8% 0%,#101A2E 0,transparent 32rem),#0B1220; color:#E8EDF7; }
 :root[data-theme='dark'] button { min-height:42px; box-shadow:0 5px 14px rgba(2,6,23,.45); }
-:root[data-theme='dark'] button:hover { background:#5A74D6; box-shadow:0 8px 18px rgba(2,6,23,.55); }
+/* --indigo-600 del tema oscuro es #6E8BFF: con texto blanco solo alcanza
+   3.09:1. El relleno sólido usa #1F46D6 (7.23:1) y el hover #3E5BC7 (5.96:1).
+   Se excluyen los controles que son transparentes o tienen su propio relleno. */
+:root[data-theme='dark'] button:not(.secondary):not(.cta):not(.text-button):not(.nav-button):not(.tab):not(.filter-tab):not(.language-option):not(.edit-button):not(.notification-bell-button):not(.bank-select-trigger):not(.bank-select-option):not(:disabled) {
+  background:#1F46D6; color:#fff;
+}
+:root[data-theme='dark'] button:not(.secondary):not(.cta):not(.text-button):not(.nav-button):not(.tab):not(.filter-tab):not(.language-option):not(.edit-button):not(.notification-bell-button):not(.bank-select-trigger):not(.bank-select-option):not(:disabled):hover {
+  background:#3E5BC7; box-shadow:0 8px 18px rgba(2,6,23,.55);
+}
+:root[data-theme='dark'] button.cta:not(:disabled) { background:linear-gradient(135deg,var(--coral-700),var(--coral-800)); color:#fff; }
+:root[data-theme='dark'] button.cta:not(:disabled):hover { background:var(--coral-800); box-shadow:0 8px 18px rgba(2,6,23,.55); }
 :root[data-theme='dark'] button.secondary { color:#9FB6E8; background:#101A2E; border-color:#2A3A55; box-shadow:none; }
 :root[data-theme='dark'] button.secondary:hover { color:#D6E3F5; background:#16223A; }
 :root[data-theme='dark'] input, :root[data-theme='dark'] select { background:#0B1220; color:#E8EDF7; border-color:#2A3A55; }
@@ -1041,8 +1055,9 @@ td,th { border-bottom:1px solid #E5EDF5; }
 :root[data-theme='dark'] .rate-ticker span { color:#A7B0C3; }
 :root[data-theme='dark'] .menu, :root[data-theme='dark'] .card, :root[data-theme='dark'] .transfer-card, :root[data-theme='dark'] .feature, :root[data-theme='dark'] .landing-rate { background: var(--surface-0); border-color: var(--line); }
 :root[data-theme='dark'] .menu { background: var(--surface-0); }
-:root[data-theme='dark'] .nav-button { color:#A7B0C3; }
-:root[data-theme='dark'] .nav-button.active { color:#9FB6E8; background:#1B2540; box-shadow: inset 3px 0 0 #8FA8FF; }
+:root[data-theme='dark'] .nav-button { color:#A7B0C3; background:transparent !important; }
+:root[data-theme='dark'] .nav-button:hover:not(.active) { color:#D6E3F5; background:#1B2540 !important; }
+:root[data-theme='dark'] .nav-button.active { color:#9FB6E8; background:#1B2540 !important; box-shadow: inset 3px 0 0 #8FA8FF; }
 :root[data-theme='dark'] .menu-exit { color:#A7B0C3; }
 :root[data-theme='dark'] .stat { background: var(--surface-0); border-color: var(--line); }
 :root[data-theme='dark'] .stat strong { color:#8FA8FF; }
@@ -1284,7 +1299,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 
 :root[data-theme='aurora'] .metric-primary,
 :root[data-theme='aurora-dark'] .metric-primary {
-  background: linear-gradient(140deg, var(--indigo-600), #6366f1) !important;
+  background: linear-gradient(140deg, var(--indigo-600), #4f46e5) !important;
   border-color: transparent !important;
 }
 
@@ -1360,13 +1375,14 @@ td,th { border-bottom:1px solid #E5EDF5; }
 :root[data-theme='aurora'] button,
 :root[data-theme='aurora-dark'] button {
   border-radius: 12px;
-  background: linear-gradient(135deg, #3b82f6 0%, #4f46e5 100%);
+  /* #3b82f6 con blanco daba 3.68:1; el inicio del degradado se oscurece. */
+  background: linear-gradient(135deg, #1d4ed8 0%, #4338ca 100%);
   box-shadow: 0 10px 24px -12px rgba(59, 130, 246, .65);
 }
 
 :root[data-theme='aurora'] button:not(:disabled):hover,
 :root[data-theme='aurora-dark'] button:not(:disabled):hover {
-  background: linear-gradient(135deg, #2563eb 0%, #4338ca 100%);
+  background: linear-gradient(135deg, #1e40af 0%, #3730a3 100%);
   box-shadow: 0 14px 30px -12px rgba(59, 130, 246, .75);
 }
 
@@ -1783,8 +1799,10 @@ td,th { border-bottom:1px solid #E5EDF5; }
   --shadow-1: 0 1px 2px rgba(8,30,48,.05), 0 10px 28px -16px rgba(26,120,197,.25);
   --shadow-lg: 0 24px 56px -24px rgba(8,30,48,.28);
 
-  --mulen-btn: linear-gradient(135deg, #2e94e2 0%, #1a78c5 100%);
-  --mulen-btn-hover: linear-gradient(135deg, #38b8f4 0%, #1561a0 100%);
+  /* Azules claros de marca para superficies; el botón usa la gama oscura
+     para que el texto blanco alcance 4.63:1 incluso en el extremo claro. */
+  --mulen-btn: linear-gradient(135deg, #1561a0 0%, #1a78c5 100%);
+  --mulen-btn-hover: linear-gradient(135deg, #0f4c81 0%, #1561a0 100%);
   --mulen-btn-shadow: 0 10px 22px -10px rgba(26,120,197,.55);
   --mulen-btn-shadow-hover: 0 16px 30px -10px rgba(26,120,197,.65);
   --mulen-focus: 0 0 0 4px rgba(46,148,226,.22);
@@ -1823,8 +1841,8 @@ td,th { border-bottom:1px solid #E5EDF5; }
   --shadow-1: 0 1px 2px rgba(0,0,0,.35), 0 14px 34px -18px rgba(0,0,0,.7);
   --shadow-lg: 0 28px 60px -26px rgba(0,0,0,.8);
 
-  --mulen-btn: linear-gradient(135deg, #2e94e2 0%, #1561a0 100%);
-  --mulen-btn-hover: linear-gradient(135deg, #38b8f4 0%, #1a78c5 100%);
+  --mulen-btn: linear-gradient(135deg, #1561a0 0%, #1a78c5 100%);
+  --mulen-btn-hover: linear-gradient(135deg, #0f4c81 0%, #1561a0 100%);
   --mulen-btn-shadow: 0 10px 22px -10px rgba(56,184,244,.35);
   --mulen-btn-shadow-hover: 0 16px 30px -10px rgba(56,184,244,.45);
   --mulen-focus: 0 0 0 4px rgba(56,184,244,.22);
@@ -1948,7 +1966,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 
 :root[data-theme='mulen'] button.secondary:not(:disabled):hover,
 :root[data-theme='mulen-dark'] button.secondary:not(:disabled):hover {
-  color: var(--indigo-600);
+  color: #1561a0;
   border-color: var(--indigo-500);
   background: var(--surface-2);
   box-shadow: 0 8px 18px -12px rgba(26,120,197,.35);
@@ -2382,5 +2400,38 @@ td,th { border-bottom:1px solid #E5EDF5; }
 :root[data-theme='aurora-dark'] .bank-select-option:hover, :root[data-theme='aurora-dark'] .bank-select-option.selected { background: var(--surface-2, #1e293b); color: var(--ink-900, #f8fafc); }
 :root[data-theme='aurora-dark'] .bank-select-placeholder, :root[data-theme='aurora-dark'] .bank-select-caret { color: var(--ink-400, #94a3b8); }
 .country-flag-icon { width: 22px; height: 16px; border-radius: 3px; object-fit: cover; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
+
+/* ============================================================
+   Contraste AA de controles en los seis temas
+   El texto inactivo usaba --ink-400 (~2.6:1) y el idioma activo
+   rellenos claros (~2.25:1). Se usa --ink-600 y azules de botón,
+   con el mismo aspecto visual pero legibles.
+   ============================================================ */
+.tab:not(.active),
+.filter-tab:not(.active),
+.language-option:not(.active):not(:hover) {
+  color: var(--ink-600) !important;
+  /* Los temas con degradado en button también teñían estos controles;
+     deben permanecer transparentes sobre su contenedor. */
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.language-option.active,
+.language-option:hover {
+  color: #fff !important;
+  background: #1F46D6 !important;
+}
+:root[data-theme='dark'] .language-option.active,
+:root[data-theme='dark'] .language-option:hover { background: #3E5BC7 !important; }
+:root[data-theme='aurora'] .language-option.active,
+:root[data-theme='aurora'] .language-option:hover,
+:root[data-theme='aurora-dark'] .language-option.active,
+:root[data-theme='aurora-dark'] .language-option:hover { background: #1d4ed8 !important; }
+:root[data-theme='mulen'] .language-option.active,
+:root[data-theme='mulen'] .language-option:hover,
+:root[data-theme='mulen-dark'] .language-option.active,
+:root[data-theme='mulen-dark'] .language-option:hover { background: #1561a0 !important; }
+
 .bank-logo-image { background: #fff; padding: 2px; border-radius: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
 :root[data-theme='dark'] .bank-logo-image, :root[data-theme='mulen-dark'] .bank-logo-image, :root[data-theme='aurora-dark'] .bank-logo-image { background: #ffffff; }
