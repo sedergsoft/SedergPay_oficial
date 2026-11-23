@@ -1507,8 +1507,36 @@ function Logo({ language, monochrome = false }: { language: Language; monochrome
 function Brand({ language }: { language: Language }) { return <Logo language={language} />; }
 function LanguageSwitch({ language, onChange }: { language: Language; onChange: (language: Language) => void }) {
   const t = useT();
-  return <div className="language-switch" role="group" aria-label="Idioma">
-    {(Object.keys(languageLabels) as Language[]).map((option) => <button key={option} type="button" className={language === option ? 'language-option active' : 'language-option'} onClick={() => onChange(option)} aria-pressed={language === option}>{languageLabels[option]}</button>)}
+  const options = Object.keys(languageLabels) as Language[];
+  const nameOf = (option: Language) => t(option === 'es' ? 'common.languageSpanish' : 'common.languageRussian');
+
+  // WAI-ARIA radiogroup: una sola opción entra en el orden de tabulación y
+  // las flechas/Home/End cambian el idioma sin obligar a tabular dos veces.
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const current = options.indexOf(language);
+    let next = current;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (current + 1) % options.length;
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (current - 1 + options.length) % options.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = options.length - 1;
+    else return;
+    event.preventDefault();
+    const group = event.currentTarget;
+    onChange(options[next]);
+    group.querySelector<HTMLButtonElement>(`[data-language-option="${options[next]}"]`)?.focus();
+  };
+
+  return <div className="language-switch" role="radiogroup" aria-label={t('common.language')} data-language={language} onKeyDown={handleKeyDown}>
+    <span className="language-switch-indicator" aria-hidden="true" />
+    {options.map((option) => {
+      const active = language === option;
+      const name = nameOf(option);
+      return <button key={option} type="button" role="radio" aria-checked={active} aria-label={name} title={name}
+        tabIndex={active ? 0 : -1} data-language-option={option}
+        className={`language-option${active ? ' active' : ''}`} onClick={() => onChange(option)}>
+        <span aria-hidden="true">{languageLabels[option]}</span>
+      </button>;
+    })}
   </div>;
 }
 function ThemeToggle({ theme, onChange }: { theme: ThemeId; onChange: (theme: ThemeId) => void }) {
