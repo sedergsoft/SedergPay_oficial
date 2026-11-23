@@ -51,6 +51,37 @@ if (( ${#missing[@]} > 0 )); then
   exit 1
 fi
 
+# Si se va a operar con dinero real, exigir la configuración completa antes de
+# desplegar. En sandbox no se exige nada adicional.
+if grep -Eq '^YOOKASSA_ENVIRONMENT=production' .env; then
+  log "Validando configuración de YooKassa producción"
+  yk_missing=()
+  for key in YOOKASSA_SHOP_ID YOOKASSA_SECRET_KEY YOOKASSA_RETURN_URL SEDERG_TRUSTED_PROXIES; do
+    grep -Eq "^${key}=.+" .env || yk_missing+=("${key}")
+  done
+  if (( ${#yk_missing[@]} > 0 )); then
+    printf 'Faltan variables obligatorias para YooKassa producción: %s\n' "${yk_missing[*]}" >&2
+    exit 1
+  fi
+  if grep -Eq '^SEDERG_AUTH_MODE=development' .env; then
+    echo "SEDERG_AUTH_MODE=development está prohibido con YOOKASSA_ENVIRONMENT=production" >&2
+    exit 1
+  fi
+fi
+
+install_reconciliation_cron() {
+  local cron_file="backend/deploy/sederg-payments.cron"
+  if ! command -v crontab >/dev/null 2>&1 || [[ ! -f "$cron_file" ]]; then
+    warn "No se pudo instalar automáticamente el cron; instala $cron_file manualmente."
+    return 0
+  fi
+  if crontab -l 2>/dev/null | grep -q 'payments/sync-yookassa'; then
+    return 0
+  fi
+  sed "s#/home/deploy/sederg-pay#${PWD}#g" "$cron_file" | crontab -
+  log "Cron de conciliación YooKassa instalado (cada 5 minutos)"
+}
+
 domain="$(grep -E '^API_DOMAIN=' .env | cut -d= -f2- | tr -d '"')"
 
 log "Actualizando imágenes base (postgres, clamav, caddy)"
@@ -105,6 +136,7 @@ log "Esperando /health en https://${domain}/health"
 for i in $(seq 1 "${HEALTH_RETRIES}"); do
   if curl -fsS "https://${domain}/health" >/dev/null 2>&1; then
     trap - ERR
+    install_reconciliation_cron
     echo "OK: https://${domain}/health"
     curl -fsS "https://${domain}/health"; echo
     "${COMPOSE[@]}" ps

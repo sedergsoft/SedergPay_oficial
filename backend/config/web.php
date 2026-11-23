@@ -2,6 +2,17 @@
 
 declare(strict_types=1);
 
+// Detrás de Caddy/load balancer, Yii debe tomar la IP real del cliente de los
+// headers reenviados; si no, el allowlist del webhook vería la IP del proxy.
+$trustedProxies = array_values(array_filter(
+    array_map('trim', explode(',', (string) getenv('SEDERG_TRUSTED_PROXIES'))),
+    static fn (string $value): bool => $value !== ''
+));
+$trustedHosts = [];
+foreach ($trustedProxies as $cidr) {
+    $trustedHosts[$cidr] = ['X-Forwarded-For', 'X-Forwarded-Host', 'X-Forwarded-Proto', 'Forwarded'];
+}
+
 return [
     'id' => 'sederg-pay-web',
     'basePath' => dirname(__DIR__),
@@ -9,7 +20,7 @@ return [
         'request' => [
             'cookieValidationKey' => getenv('SEDERG_COOKIE_KEY') ?: 'local-development-only',
             'parsers' => ['application/json' => 'yii\web\JsonParser'],
-        ],
+        ] + ($trustedHosts !== [] ? ['trustedHosts' => $trustedHosts] : []),
         'response' => ['format' => yii\web\Response::FORMAT_JSON],
         'db' => [
             'class' => yii\db\Connection::class,
@@ -58,6 +69,8 @@ return [
                 'GET api/v1/admin/funding-accounts' => 'funding/admin-accounts',
                 'POST api/v1/admin/funding-accounts' => 'funding/admin-create-account',
                 'PUT api/v1/admin/funding-accounts/<publicId:[0-9a-fA-F-]{36}>' => 'funding/admin-update-account',
+                'GET api/v1/admin/bank-connections' => 'funding/admin-connections',
+                'PUT api/v1/admin/bank-connections/<id:\d+>' => 'funding/admin-update-connection',
                 'GET api/v1/admin/users' => 'admin/users',
                 'PUT api/v1/admin/users/<publicId:[0-9a-fA-F-]{36}>/toggle' => 'admin/user-toggle',
                 'GET api/v1/admin/rates/history' => 'admin/rate-history',

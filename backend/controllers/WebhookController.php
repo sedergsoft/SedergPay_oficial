@@ -65,7 +65,7 @@ final class WebhookController extends Controller
         } catch (DomainException $exception) {
             Yii::error('YooKassa webhook received but credentials are missing: ' . $exception->getMessage(), __METHOD__);
 
-            throw new HttpException(503,30, 'Payment provider is not configured', 0, $exception);
+            throw new HttpException(503, 'Payment provider is not configured', 0, $exception);
         }
 
         $connectionId = Yii::$app->db->createCommand(
@@ -77,7 +77,7 @@ final class WebhookController extends Controller
         if ($connectionId === false) {
             Yii::error('YooKassa bank connection is not configured for environment ' . $config->environment, __METHOD__);
 
-            throw new HttpException(503,30, 'Payment provider connection is not configured');
+            throw new HttpException(503, 'Payment provider connection is not configured');
         }
 
         $processor = new YooKassaWebhookProcessor(
@@ -91,11 +91,11 @@ final class WebhookController extends Controller
         } catch (YooKassaTransientException $exception) {
             Yii::warning('YooKassa webhook transient failure: ' . $exception->getMessage(), __METHOD__);
 
-            throw new HttpException(503,30, 'Temporary provider failure; retry later', 0, $exception);
+            throw new HttpException(503, 'Temporary provider failure; retry later', 0, $exception);
         } catch (\Throwable $exception) {
             Yii::error('YooKassa webhook processing failure: ' . $exception->getMessage(), __METHOD__);
 
-            throw new HttpException(503,30, 'Webhook processing failure; retry later', 0, $exception);
+            throw new HttpException(503, 'Webhook processing failure; retry later', 0, $exception);
         }
 
         if (in_array($result['outcome'], ['rejected'], true)) {

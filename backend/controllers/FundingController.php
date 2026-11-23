@@ -7,6 +7,7 @@ namespace app\controllers;
 use app\Infrastructure\Auth\UserAuthenticator;
 use app\Infrastructure\Payment\FundingPaymentProviderFactory;
 use app\Infrastructure\Payment\YooKassa\YooKassaConfig;
+use app\Infrastructure\Payment\YooKassa\YooKassaProductionGate;
 use app\Infrastructure\Remittance\RemittanceExpiryService;
 use Yii;
 use yii\filters\ContentNegotiator;
@@ -101,35 +102,60 @@ final class FundingController extends Controller
             throw new BadRequestHttpException('is_active must be a boolean');
         }
         $db = Yii::$app->db;
-        $configuration = null;
-        if (array_key_exists('configuration', $payload) && is_array($payload['configuration'])) {
-            $configuration = $payload['configuration'];
-        }
-        $method = $db->createCommand('SELECT code,is_active FROM {{%funding_payment_methods}} WHERE code=:code', [':code' => $code])->queryOne();
+        $method = $db->createCommand(
+            'SELECT code,is_active,configuration FROM {{%funding_payment_methods}} WHERE code=:code',
+            [':code' => $code]
+        )->queryOne();
         if (!$method) {
             throw new NotFoundHttpException('Funding method not found');
         }
+
+        // Solo YooKassa puede operar en producción en esta fase; el resto de
+        // métodos sigue anclado a sandbox.
+        $isYooKassa = str_starts_with($code, 'ru_yookassa_');
+        $environment = $isYooKassa
+            ? strtolower(trim((string) (getenv(YooKassaConfig::ENV_ENVIRONMENT) ?: 'sandbox')))
+            : 'sandbox';
+        $configuration = array_replace(
+            YooKassaProductionGate::decode($method['configuration'] ?? null),
+            array_key_exists('configuration', $payload) && is_array($payload['configuration'])
+                ? $payload['configuration']
+                : []
+        );
+
         if ($payload['is_active']) {
+            try {
+                YooKassaProductionGate::assertMethodAllowed($environment, $configuration);
+            } catch (\DomainException $exception) {
+                throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
+            }
             $accounts = (int) $db->createCommand(
                 'SELECT COUNT(*) FROM {{%funding_account_methods}} fam
                  INNER JOIN {{%platform_funding_accounts}} a ON a.id=fam.funding_account_id
                  INNER JOIN {{%funding_payment_methods}} m ON m.code=fam.payment_method_code
                  WHERE fam.payment_method_code=:code AND a.status=:status AND a.environment=:env
                    AND a.account_holder_name=:holder AND a.currency_code=m.currency_code AND a.country_id=m.country_id',
-                [':code' => $code, ':status' => 'active', ':env' => 'sandbox', ':holder' => 'SEDERG_PAY']
+                [':code' => $code, ':status' => 'active', ':env' => $environment, ':holder' => 'SEDERG_PAY']
             )->queryScalar();
             if ($accounts < 1) {
-                throw new UnprocessableEntityHttpException('Configure at least one active SEDERG_PAY sandbox account for this method first');
+                throw new UnprocessableEntityHttpException(
+                    'Configure at least one active SEDERG_PAY ' . $environment . ' account for this method first'
+                );
             }
         }
+
         $updateColumns = ['is_active' => $payload['is_active']];
-        if ($configuration !== null) {
+        if (array_key_exists('configuration', $payload) && is_array($payload['configuration'])) {
             $updateColumns['configuration'] = json_encode($configuration, JSON_THROW_ON_ERROR);
         }
         $db->createCommand()->update('{{%funding_payment_methods}}', $updateColumns, ['code' => $code])->execute();
-        $this->audit($userId, 'funding_method.updated', 'funding_method', $code, ['is_active' => $payload['is_active'], 'configuration' => $configuration]);
-        $response = ['code' => $code, 'is_active' => $payload['is_active']];
-        if ($configuration !== null) {
+        $this->audit($userId, 'funding_method.updated', 'funding_method', $code, [
+            'is_active' => $payload['is_active'],
+            'environment' => $environment,
+            'configuration' => $configuration,
+        ]);
+        $response = ['code' => $code, 'is_active' => $payload['is_active'], 'environment' => $environment];
+        if (array_key_exists('configuration', $payload) && is_array($payload['configuration'])) {
             $response['configuration'] = $configuration;
         }
         return $response;
@@ -261,6 +287,78 @@ final class FundingController extends Controller
         return ['public_id' => $publicId, 'status' => $status];
     }
 
+    /** Lista conexiones de pasarela para permitir la activación controlada de producción. */
+    public function actionAdminConnections(): array
+    {
+        $this->requireAdmin();
+        $rows = Yii::$app->db->createCommand(
+            'SELECT id,bank_code,connection_name,environment,status,account_mask,account_currency,configuration
+             FROM {{%bank_connections}} ORDER BY bank_code,environment'
+        )->queryAll();
+        foreach ($rows as &$row) {
+            $row['configuration'] = YooKassaProductionGate::decode($row['configuration'] ?? null);
+        }
+        unset($row);
+
+        return ['connections' => $rows];
+    }
+
+    /**
+     * Activa o desactiva una conexión. YooKassa producción solo puede activarse
+     * si la configuración lleva production_enabled=true y el proceso va a
+     * operar con YOOKASSA_ENVIRONMENT=production.
+     */
+    public function actionAdminUpdateConnection(int $id): array
+    {
+        $userId = $this->requireAdmin();
+        $p = Yii::$app->request->bodyParams;
+        $status = $p['status'] ?? null;
+        if (!in_array($status, ['active','inactive'], true)) {
+            throw new BadRequestHttpException('status must be active or inactive');
+        }
+        $db = Yii::$app->db;
+        $connection = $db->createCommand(
+            'SELECT id,bank_code,environment,status,configuration FROM {{%bank_connections}} WHERE id=:id',
+            [':id' => $id]
+        )->queryOne();
+        if (!$connection) {
+            throw new NotFoundHttpException('Bank connection not found');
+        }
+
+        $configuration = YooKassaProductionGate::decode($connection['configuration'] ?? null);
+        $hasConfiguration = array_key_exists('configuration', $p) && is_array($p['configuration']);
+        if ($hasConfiguration) {
+            $configuration = array_replace($configuration, $p['configuration']);
+        }
+
+        if ($connection['bank_code'] === 'yookassa' && $connection['environment'] === 'production' && $status === 'active') {
+            try {
+                YooKassaProductionGate::assertMethodAllowed('production', $configuration);
+            } catch (\DomainException $exception) {
+                throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
+            }
+            $requestedEnvironment = strtolower(trim((string) (getenv(YooKassaConfig::ENV_ENVIRONMENT) ?: 'sandbox')));
+            if ($requestedEnvironment !== 'production') {
+                throw new UnprocessableEntityHttpException(
+                    'YOOKASSA_ENVIRONMENT must be production before activating the production connection'
+                );
+            }
+        }
+
+        $update = ['status' => $status, 'updated_at' => date('Y-m-d H:i:s')];
+        if ($hasConfiguration) {
+            $update['configuration'] = json_encode($configuration, JSON_THROW_ON_ERROR);
+        }
+        $db->createCommand()->update('{{%bank_connections}}', $update, ['id' => $id])->execute();
+        $this->audit($userId, 'bank_connection.status_changed', 'bank_connection', (string) $id, [
+            'bank_code' => $connection['bank_code'],
+            'environment' => $connection['environment'],
+            'status' => $status,
+        ]);
+
+        return ['id' => $id, 'status' => $status, 'environment' => $connection['environment']];
+    }
+
     /**
      * Responde 405 en lugar de 404 cuando se abre la URL de depósito con un
      * método distinto de POST (por ejemplo, al navegar a ella en el navegador).
@@ -349,6 +447,11 @@ final class FundingController extends Controller
         $providerCode = (string) ($account['provider_code'] ?? '');
         $environment = (string) $account['environment'];
         if ($providerCode === 'yookassa') {
+            try {
+                YooKassaProductionGate::assertMethodAllowed($environment, $account['configuration'] ?? null);
+            } catch (\DomainException $exception) {
+                throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
+            }
             $connectionId = $db->createCommand(
                 "SELECT id FROM {{%bank_connections}}
                  WHERE bank_code = 'yookassa' AND environment = :environment AND status = 'active'

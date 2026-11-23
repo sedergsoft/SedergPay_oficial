@@ -392,3 +392,32 @@ Para un negocio de remesas con márgenes de 2–5%, **cobrar con tarjeta al 4,3�
 - **Autenticación del webhook**: YooKassa no firma; se mitiga con IP + re-consulta. El bypass `YOOKASSA_WEBHOOK_IP_CHECK=disabled` solo se acepta junto a `SEDERG_AUTH_MODE=development`.
 - **Pruebas pendientes de ejecución**: el smoke test de integración ya está escrito, pero requiere PostgreSQL/`pdo_pgsql` (ejecutarlo dentro del contenedor del backend). Tampoco se probó dedup bajo concurrencia real, solo la reentrega secuencial del mismo evento.
 - **Validación de YooKassa pendiente**: los rangos de IP y el formato exacto de `confirmation_data`/`confirmation_url` deben contrastarse con el panel/documentación vigente antes de producción.
+
+### 12.5 Checklist para producción (lo que ya no depende del repositorio)
+
+El código ya tiene las barreras; falta ejecutar estos pasos en el entorno real. **No se puede activar YooKassa desde el repositorio sin credenciales y acceso al servidor.**
+
+1. **Contrato y alta**: firmar con YooKassa, verificar el sitio y obtener `shopId` + `secretKey` de producción. Sin esto no hay cobro real posible.
+2. **Secretos en el servidor**: añadir al `.env` de UpCloud (secret `DEPLOY_ENV` del workflow):
+   - `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY`
+   - `YOOKASSA_ENVIRONMENT=production`
+   - `YOOKASSA_RETURN_URL` → URL HTTPS existente del frontend (el SPA no tiene una ruta `/pago/retorno`; usar la raíz o añadir esa ruta).
+   - `SEDERG_TRUSTED_PROXIES=172.16.0.0/12` (o el CIDR real de la red Docker donde corre Caddy); sin esto el webhook verá la IP del proxy y será rechazado.
+   - `SEDERG_AUTH_MODE=production`, `YOOKASSA_WEBHOOK_IP_CHECK=enforce`.
+   `docker-compose.yml` ya propaga todas estas variables al contenedor del backend. El script de deploy falla antes de desplegar si falta alguna con `YOOKASSA_ENVIRONMENT=production`.
+3. **Migración**: desplegar a `main` (el workflow de deploy aplica migraciones) o ejecutar `php yii migrate` manualmente. La migración siembra la conexión de producción y los métodos, todos inactivos.
+4. **Activación controlada en el back-office** (requiere admin autenticado):
+   - Listar conexiones con `GET /api/v1/admin/bank-connections` y activar la de producción con
+     `PUT /api/v1/admin/bank-connections/{id}` y
+     `{"status":"active","configuration":{"production_enabled":true}}`. El backend exige además que `YOOKASSA_ENVIRONMENT=production`.
+   - Activar la cuenta receptora `yookassa` de producción (`PUT /api/v1/admin/funding-accounts/{publicId}` con `status=active`).
+   - Activar **primero solo la tarjeta**: `PUT /api/v1/admin/funding-methods/ru_yookassa_card` con
+     `{"is_active":true,"configuration":{"provider":"yookassa","payment_method":"bank_card","confirmation":"redirect","production_enabled":true}}`.
+     El backend rechaza la activación si `production_enabled` no es `true`.
+   - Activar `ru_yookassa_sbp` después de que YooKassa confirme la cotización individual de СБП.
+5. **Webhook en el panel de YooKassa**: registrar `https://<API_DOMAIN>/api/v1/webhooks/yookassa` y los eventos `payment.succeeded`, `payment.canceled`, `refund.succeeded`.
+6. **Cron de conciliación**: `deploy/deploy-upcloud.sh` lo instala automáticamente al desplegar (idempotente). Si se desplegó manualmente, ejecutar `crontab backend/deploy/sederg-payments.cron` en el servidor.
+7. **Prueba real mínima**: una transacción pequeña con tarjeta, verificar webhook → `confirmed` → `compliance_review` → asiento, y luego un reembolso de prueba.
+8. **Monitorización**: alertar si `bank_webhook_events.processing_status='failed'`, si hay `reconciliation_cases` abiertos o si el cron no corre.
+
+**Barreras ya implementadas**: `YOOKASSA_ENVIRONMENT` debe coincidir con el entorno pedido, `production_enabled` debe ser `true`, la conexión debe estar activa, el webhook se re-consulta por API y los importes se validan antes de asentar. Si falta cualquiera, el pago se rechaza o queda en conciliación, nunca se acredita.

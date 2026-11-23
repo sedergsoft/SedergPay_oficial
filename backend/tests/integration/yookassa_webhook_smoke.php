@@ -24,6 +24,7 @@ require __DIR__ . '/../../vendor/autoload.php';
 
 use app\Infrastructure\Payment\YooKassa\YooKassaApiException;
 use app\Infrastructure\Payment\YooKassa\YooKassaGateway;
+use app\Infrastructure\Payment\YooKassa\YooKassaProductionGate;
 use app\Infrastructure\Payment\YooKassaWebhookProcessor;
 use yii\db\Connection;
 
@@ -103,6 +104,20 @@ try {
          ORDER BY id DESC LIMIT 1"
     )->queryScalar();
     assertTrue($connectionId !== false, 'la conexión sandbox de YooKassa existe (ejecuta la migración 000020)');
+
+    $productionConfig = $db->createCommand(
+        "SELECT configuration FROM {{%bank_connections}}
+         WHERE bank_code='yookassa' AND environment='production' LIMIT 1"
+    )->queryScalar();
+    assertTrue(
+        YooKassaProductionGate::flag($productionConfig) === false,
+        'la conexión de producción se siembra con production_enabled=false'
+    );
+    $activeProductionMethods = (int) $db->createCommand(
+        "SELECT COUNT(*) FROM {{%funding_payment_methods}} WHERE code LIKE 'ru_yookassa_%' AND is_active=TRUE
+         AND country_id IN (SELECT id FROM {{%countries}} WHERE iso2='RU')"
+    )->queryScalar();
+    assertTrue($activeProductionMethods === 0, 'los métodos YooKassa siguen inactivos hasta activación explícita');
 
     $ruCountryId = $db->createCommand("SELECT id FROM {{%countries}} WHERE iso2='RU' LIMIT 1")->queryScalar();
     $ledgerAccounts = $db->createCommand(
