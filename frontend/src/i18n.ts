@@ -7,7 +7,7 @@ export const languageLabels: Record<Language, string> = {
 
 const messages: Record<Language, Record<string, string>> = {
   es: {
-    'brand.slogan': 'Conectando personas, sin fronteras',
+    'brand.slogan': 'Tu remesa, más cerca.',
     'brand.secondary': 'Más cerca de ti',
     'common.login': 'Iniciar sesión',
     'common.register': 'Crear cuenta',
@@ -149,7 +149,7 @@ const messages: Record<Language, Record<string, string>> = {
     'security.oidcPasswordNote': 'La contraseña se gestiona mediante el proveedor de identidad configurado.',
   },
   ru: {
-    'brand.slogan': 'Соединяем людей без границ',
+    'brand.slogan': 'Tu remesa, más cerca.',
     'brand.secondary': 'Всегда рядом',
     'common.login': 'Войти',
     'common.register': 'Создать аккаунт',

@@ -115,18 +115,23 @@ code {
 /* ---------- Cabecera y marca ---------- */
 header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 28px; }
 .header-tools { display: flex; align-items: center; gap: 16px; }
-.logo { display: inline-flex; align-items: center; gap: 12px; color: var(--ink-900); }
-.logo-brand-image {
-  width: auto;
-  height: 44px;
-  max-width: 220px;
-  object-fit: contain;
-  filter: drop-shadow(0 6px 14px rgba(13,27,51,.12));
-  transition: transform .25s var(--ease), filter .25s var(--ease);
+/* Marca: SVG vectorial en línea, sin sombras, filtros ni transformaciones. */
+.brand-logo { width: auto; height: auto; max-width: 100%; overflow: visible; }
+.brand-logo-responsive { display: inline-flex; align-items: center; }
+.brand-logo-responsive-wide, .brand-logo-responsive-small { display: inline-flex; align-items: center; }
+.brand-logo-responsive-small { display: none; }
+@media (max-width: 480px) {
+  .brand-logo-responsive-wide { display: none; }
+  .brand-logo-responsive-small { display: inline-flex; }
 }
-.logo:hover .logo-brand-image { transform: translateY(-1px); filter: drop-shadow(0 10px 20px rgba(13,27,51,.18)); }
-.logo-monochrome .logo-brand-image { filter: grayscale(1) brightness(.35) contrast(1.1); }
-.logo-wordmark-accessible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+.brand-logo--symbol { display: block; }
+.header-start .brand-logo { display: block; }
+.landing-brand { margin: 0 0 22px; }
+.landing-brand .brand-logo { max-width: min(100%, 380px); }
+.menu-head { display: flex; align-items: center; gap: 10px; }
+.menu-head .brand-logo { order: -1; }
+.brand-state { display: flex; align-items: center; gap: 12px; }
+.brand-state .brand-logo { opacity: .9; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
 /* Selector de idioma — segmented control con indicador deslizante.
@@ -692,7 +697,7 @@ footer { padding-top: 18px; text-align: center; }
 }
 
 @media (max-width: 420px) {
-  .logo-brand-image { height: 32px; }
+  .app-header .brand-logo { height: 24px; }
   .header-tools { gap: 8px; }
   .header-tools .sandbox { display: none; }
   .sandbox { padding: 5px 8px; font-size: .65rem; }
@@ -726,6 +731,10 @@ footer { padding-top: 18px; text-align: center; }
   --jade-600:#008A45; --jade-500:#00C553; --jade-100:#E8F9EF;
   --amber-500:#E69A19; --amber-100:#FFF5DF;
   --surface-0:#FFFFFF; --surface-1:#F4F6F9; --surface-2:#EAF0F7; --line:#DCE5F0;
+  /* Tokens de identidad aprobados (no sustituyen a los tokens funcionales de tema). */
+  --brand-navy:#102A56; --brand-blue:#2569D8; --brand-red:#D93645;
+  --brand-white:#FFFFFF; --brand-gray:#667085; --brand-soft:#EFF4FA;
+  --font-brand:"Montserrat","Inter",system-ui,sans-serif;
   --font-display:"Inter","Roboto",system-ui,sans-serif; --font-ui:"Inter","Roboto",system-ui,sans-serif;
   --radius-s:10px; --radius-m:16px; --radius-l:22px;
   --shadow-1:0 2px 8px rgba(16,38,77,.05),0 12px 28px rgba(16,38,77,.06);
@@ -738,8 +747,7 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:3px soli
 button.secondary,.secondary { color:var(--indigo-600); border:1px solid #A9C8E8; background:#fff; box-shadow:none; }
 button.secondary:hover,.secondary:hover { color:#083E80; background:#F0F7FD; }
 header { margin-bottom:24px; }
-.logo { gap:12px; }
-.logo-brand-image { height:40px; width:auto; max-width:200px; object-fit:contain; }
+.header-start .brand-logo { height: 34px; }
 /* El selector de idioma usa los tokens --language-* definidos arriba y al final. */
 .sandbox,.badge { color:#765000; background:#FFF5DF; }
 .hero { background:linear-gradient(118deg,#0B3F8C 0%,#0B4F9C 58%,#007BDA 100%); }
@@ -794,7 +802,6 @@ td,th { border-bottom:1px solid #E5EDF5; }
   button { transition:none; }
 }
 
-.logo-brand-image { height:40px; width:auto; max-width:200px; object-fit:contain; }
 
 .ui-icon { width:19px; height:19px; flex:0 0 19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 .nav-button { display:flex; align-items:center; gap:11px; text-align:left; }
@@ -2354,16 +2361,15 @@ td,th { border-bottom:1px solid #E5EDF5; }
     border-bottom: 1px solid var(--border, rgba(148,163,184,.18));
   }
   .app-header .header-start { gap: 8px; }
-  .app-header .brand, .app-header .logo, .app-header [class*="brand"] { max-width: 140px; }
-  .app-header .brand img, .app-header .logo img { max-height: 32px; width: auto; }
+  .app-header .brand-logo { height: 30px; }
 }
 @media (max-width: 720px) {
   .shell > header.app-header.has-menu-toggle { padding-top: 8px; padding-bottom: 8px; }
-  .app-header .brand img, .app-header .logo img { max-height: 28px; }
+  .app-header .brand-logo { height: 26px; }
 }
 @media (max-width: 420px) {
   .app-header .header-start { gap: 6px; }
-  .app-header .brand img, .app-header .logo img { max-height: 26px; }
+  .app-header .brand-logo { height: 24px; }
   .header-tools { gap: 4px; }
 }
 

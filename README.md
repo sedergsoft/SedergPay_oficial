@@ -377,6 +377,15 @@ SEDERG_PAY/
 | [`PLAN_DESPLIEGUE_GRATUITO.md`](./PLAN_DESPLIEGUE_GRATUITO.md) | Plan de publicación con coste mínimo |
 | `SEDERG_PAY_Presentacion_Comercial.docx` | Presentación comercial (ES) |
 | `SEDERG_PAY_Memoria_Tecnica.docx` | Memoria técnica con diagramas |
+| `SEDERG_PAY_Informe_Junta_Academica_ES.docx` | Informe académico completo (ES), capítulos 1–6 |
+| `SEDERG_PAY_Informe_Junta_Academica_RU.docx` | Informe académico completo (RU), capítulos 1–6 |
+
+Los informes académicos se regeneran con:
+
+```bash
+python docs/academic_report/diagrams.py          # figuras ES/RU en docs/academic_report/img
+python docs/generate_academic_board_report.py    # ambos idiomas (o «es» / «ru»)
+```
 
 ---
 

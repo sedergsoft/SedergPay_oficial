@@ -1,0 +1,32 @@
+{
+  "name": "SEDERG_PAY — Tu remesa, más cerca.",
+  "short_name": "SEDERG_PAY",
+  "description": "Remesas entre Rusia y Cuba con tasas transparentes y seguimiento en tiempo real.",
+  "lang": "es",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#EFF4FA",
+  "theme_color": "#102A56",
+  "icons": [
+    {
+      "src": "assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

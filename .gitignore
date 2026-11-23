@@ -8,6 +8,7 @@
 /.env.*
 !.env.example
 *.log
+__pycache__/
 SEDERG_PAY_SVG_Assets.zip
 /9drive/
 .vscode/

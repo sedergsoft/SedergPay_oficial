@@ -142,7 +142,7 @@ export function applyTheme(id: ThemeId, options: { persist?: PersistMode } = {})
     document.documentElement.dataset.theme = theme;
     const themeColor = themeById(theme).mode === 'dark'
       ? (themeById(theme).family === 'mulen' ? '#03131B' : '#090D16')
-      : (themeById(theme).family === 'mulen' ? '#1A78C5' : '#0B4F9C');
+      : (themeById(theme).family === 'mulen' ? '#1A78C5' : '#102A56');
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeColor);
   }
 

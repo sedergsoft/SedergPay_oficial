@@ -7,6 +7,8 @@ import { ToastHost } from './ToastHost';
 import { notify, notifyError, notifySuccess } from './toast';
 import { getButtonMode, onButtonModeChange, setButtonMode, ButtonMode } from './buttonMode';
 import { ThemeId, THEMES, THEME_EVENT, THEME_SETTING_KEY, applyTheme, fetchPlatformTheme, getInitialTheme, getStoredOverride, normalizeTheme, themeById, toggleMode } from './theme';
+import { Logo } from './brand/Logo';
+import { LogoContext } from './brand/logoAssets';
 
 // Lightweight Charts (~171 kB) viaja en su propio chunk: se descarga solo al
 // montar el historial de tasas, no al abrir la aplicacion.
@@ -203,7 +205,7 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = previous; };
   }, [menuOpen]);
 
-  if (!authReady) return <main className="shell narrow"><Header language={language} onLanguageChange={onLanguageChange} theme={theme} onThemeChange={onThemeChange} /><section className="card"><p className="muted">{t('app.restoringSession')}</p></section></main>;
+  if (!authReady) return <main className="shell narrow"><Header language={language} onLanguageChange={onLanguageChange} theme={theme} onThemeChange={onThemeChange} /><section className="card brand-state"><Logo context="loading" decorative /><p className="muted">{t('app.restoringSession')}</p></section></main>;
   if (!user && publicView === 'landing') return <Landing language={language} onLanguageChange={onLanguageChange} theme={theme} onThemeChange={onThemeChange} onLogin={() => { setAuthView('login'); setPublicView('auth'); }} onRegister={() => { setAuthView('register'); setPublicView('auth'); }} />;
   if (!user) return <AuthScreen language={language} onLanguageChange={onLanguageChange} theme={theme} onThemeChange={onThemeChange} mode={authView} setMode={setAuthView} busy={busy} message={message} run={run} onBack={() => setPublicView('landing')} onAuthenticated={(next) => {
     localStorage.setItem('sederg_user', next.public_id);
@@ -221,7 +223,7 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
     <div className="workspace">
       <div className={`menu-overlay ${menuOpen ? 'is-open' : ''}`} onClick={() => setMenuOpen(false)} aria-hidden="true" />
       <nav id="app-menu" className={`menu ${menuOpen ? 'is-open' : ''}`} aria-label={t("nav.platform")}>
-        <div className="menu-head"><strong>{t('nav.platform')}</strong><button type="button" className="menu-close" aria-label={t('nav.closeMenu')} onClick={() => setMenuOpen(false)}>×</button></div>
+        <div className="menu-head"><Logo context="sidebar" decorative /><strong>{t('nav.platform')}</strong><button type="button" className="menu-close" aria-label={t('nav.closeMenu')} onClick={() => setMenuOpen(false)}>×</button></div>
         <div className="menu-preferences menu-preferences-mobile-only" aria-label={t('nav.preferences')}>
           <ThemeToggle theme={theme} onChange={onThemeChange} />
           <LanguageSwitch language={language} onChange={onLanguageChange} />
@@ -459,6 +461,7 @@ function Landing({ language, onLanguageChange, onLogin, onRegister, theme, onThe
     <RateTicker />
     <section className="landing-hero">
       <div className="landing-copy">
+        <div className="landing-brand"><Logo context="landing" theme="auto" responsive /></div>
         <div className="eyebrow">{text('landing.eyebrow')}</div>
         <h1>{text('landing.title')} <em>{text('landing.titleAccent')}</em></h1>
         <p>{text('landing.description')}</p>
@@ -498,7 +501,7 @@ function Landing({ language, onLanguageChange, onLogin, onRegister, theme, onThe
       <div className="feature-grid"><Feature icon="transfer" title={text('landing.featureClear')} text={text('landing.featureClearText')} /><Feature icon="shield" title={text('landing.featureSecure')} text={text('landing.featureSecureText')} /><Feature icon="history" title={text('landing.featureTrack')} text={text('landing.featureTrackText')} /></div>
     </section>
     <section className="landing-steps"><div className="section-intro"><span className="eyebrow">{text('landing.stepsEyebrow')}</span><h2>{text('landing.stepsTitle')}<br /><em>{text('landing.stepsAccent')}</em></h2></div><div className="steps"><Step number="01" title={text('landing.stepOne')} text={text('landing.stepOneText')} /><Step number="02" title={text('landing.stepTwo')} text={text('landing.stepTwoText')} /><Step number="03" title={text('landing.stepThree')} text={text('landing.stepThreeText')} /></div></section>
-    <footer className="landing-footer"><Brand language={language} /><span>{text('brand.slogan')}</span><span>© 2026 SEDERG_PAY</span></footer>
+    <footer className="landing-footer"><Brand context="footer" /><span>{text('brand.slogan')}</span><span>© 2026 SEDERG_PAY</span></footer>
   </main>;
 }
 
@@ -1599,30 +1602,8 @@ function StatusBadge({status}:{status:string}) {
 }
 
 function NavButton({ active, onClick, children, icon }: { active: boolean; onClick: () => void; children: React.ReactNode; icon?: string }) { return <button className={active ? 'nav-button active' : 'nav-button'} onClick={onClick}>{icon && <Icon name={icon} />}<span className="nav-button-label">{children}</span></button>; }
-function Logo({ language, monochrome = false }: { language: Language; monochrome?: boolean }) {
-  const slogan = translate(language, 'brand.slogan');
-  // El repositorio solo publica los logotipos en SVG (no hay PNG), por eso se
-  // usa el horizontal y, si falla, se cae al isotipo. La variante monocroma
-  // se aplica con el filtro CSS de .logo-monochrome.
-  const logoFile = "sederg-pay-horizontal.svg";
-  const logoFallback = "sederg-pay-isotipo.svg";
-  return <div className={monochrome ? 'logo logo-monochrome' : 'logo'} aria-label={`SEDERG_PAY — ${slogan}`}>
-    <img
-      className="logo-brand-image"
-      src={import.meta.env.BASE_URL + "assets/sederg-pay/logos/" + logoFile}
-      alt="SEDERG_PAY"
-      onError={(event) => {
-        const image = event.currentTarget;
-        if (!image.dataset.fallback) {
-          image.dataset.fallback = '1';
-          image.src = import.meta.env.BASE_URL + "assets/sederg-pay/logos/" + logoFallback;
-        }
-      }}
-    />
-    <span className="sr-only">{slogan}</span>
-  </div>;
-}
-function Brand({ language }: { language: Language }) { return <Logo language={language} />; }
+/** Wrapper del sistema centralizado de logos; el contexto resuelve la variante. */
+function Brand({ context = 'header', responsive = false }: { context?: LogoContext; responsive?: boolean }) { return <Logo context={context} responsive={responsive} />; }
 function LanguageSwitch({ language, onChange }: { language: Language; onChange: (language: Language) => void }) {
   const t = useT();
   const options = Object.keys(languageLabels) as Language[];
@@ -1752,7 +1733,7 @@ function Header({ language, onLanguageChange, theme, onThemeChange, notification
   return <header className={menuControl ? 'app-header has-menu-toggle' : 'app-header'}>
     <div className="header-start">
       {menuControl && <button type="button" className="menu-toggle header-menu-toggle" aria-label={menuControl.open ? t('nav.closeMenu') : t('nav.openMenu')} aria-expanded={menuControl.open} aria-controls="app-menu" onClick={menuControl.toggle}><span /><span /><span /></button>}
-      <Brand language={language} />
+      <Brand responsive />
     </div>
     <div className="header-tools">
       {notification && <NotificationBell userId={notification.userId} unreadCount={notification.unreadCount} onUnreadChange={notification.onUnreadChange} onViewAll={notification.onViewAll} />}
@@ -1772,8 +1753,8 @@ function RateTicker() {
     window.addEventListener('sederg:rates-updated', load);
     return () => window.removeEventListener('sederg:rates-updated', load);
   }, []);
-  if (error) return <p className="alert">{t('rate.unavailable')}</p>;
-  if (!rubToCup || !cupToRub) return <p className="muted">{t('rate.loading')}</p>;
+  if (error) return <div className="alert brand-state"><Logo context="error" decorative /><span>{t('rate.unavailable')}</span></div>;
+  if (!rubToCup || !cupToRub) return <div className="muted brand-state"><Logo context="loading" decorative /><span>{t('rate.loading')}</span></div>;
   const groups = [0, 1].map((copy) => (
     <div className="rate-ticker-group" key={copy} aria-hidden={copy === 1}>
       <span className="rate-ticker-item"><strong>{t('rate.rubToCup')}: {rubToCup.rate} CUP por RUB</strong><span>{rubToCup.source_label} · {rubToCup.effective_date}</span></span>
@@ -1782,7 +1763,7 @@ function RateTicker() {
   ));
   return <div className="rate-ticker" role="status"><div className="rate-ticker-track">{groups}</div></div>;
 }
-function Alert({ text }: { text: string }) { return <p className="alert">{text}</p>; }
+function Alert({ text }: { text: string }) { return <div className="alert brand-state"><Logo context="error" decorative /><span>{text}</span></div>; }
 function isValidCardNumber(value: string) {
   const digits = value.replace(/\D/g, '');
   if (!/^\d{12,19}$/.test(digits)) return false;
