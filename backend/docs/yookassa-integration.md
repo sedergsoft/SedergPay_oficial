@@ -424,22 +424,23 @@ El código ya tiene las barreras; falta ejecutar estos pasos en el entorno real.
 
 ### 12.6 Estado desplegado con datos de prueba (2026-11-23)
 
-Se ejecutaron los pasos 1-4 y 6 del checklist anterior en el servidor UpCloud usando **credenciales falsas**, dejando el sistema cableado pero **sin cobros reales**:
+Se ejecutaron los pasos 1-4 y 6 del checklist anterior en el servidor UpCloud usando el **`shopId` real de la tienda de prueba** y una **clave `test_`** (no mueve dinero real):
 
-- `.env` del servidor respaldado en `~/sederg-pay/.env.bak-yookassa-20261123-104704`.
-- Valores de prueba: `YOOKASSA_SHOP_ID=test-shop-00000001`, `YOOKASSA_SECRET_KEY=test-secret-REPLACE-ME-00000001`, `YOOKASSA_ENVIRONMENT=production`, `YOOKASSA_API_BASE=https://api.yookassa.ru/v3`, `YOOKASSA_RETURN_URL=https://5-22-219-30.sslip.io/`, `YOOKASSA_WEBHOOK_IP_CHECK=enforce`, `SEDERG_TRUSTED_PROXIES=172.16.0.0/12`.
+- `.env` del servidor respaldado en `~/sederg-pay/.env.bak-yookassa-20261123-104704` (y copias adicionales antes de cada rotación). El secreto **nunca se guarda en el repositorio**.
+- Valores activos: `YOOKASSA_SHOP_ID=1540253`, `YOOKASSA_SECRET_KEY` = clave temporal `test_…` del usuario (rotación pendiente), `YOOKASSA_ENVIRONMENT=production`, `YOOKASSA_API_BASE=https://api.yookassa.ru/v3`, `YOOKASSA_RETURN_URL=https://5-22-219-30.sslip.io/`, `YOOKASSA_WEBHOOK_IP_CHECK=enforce`, `SEDERG_TRUSTED_PROXIES=172.16.0.0/12`.
 - Conexión de producción (id 3) activa con `production_enabled=true`; cuenta receptora de producción activa.
 - `ru_yookassa_card` activo con `production_enabled=true`; `ru_yookassa_sbp` dejado **inactivo** a la espera de confirmación comercial.
 - Cron de conciliación instalado y verificado (cada 5 min).
-- Webhook verificado: una petición desde IP no autorizada devuelve **403**.
+- Webhook registrado en el panel de YooKassa y **verificado con un evento real**: llegó `payment.succeeded` del pago `32963352-000f-5001-a000-1d4fab7cc7ae`, con `verification_method=ip_allowlist+api_refetch`, `verification_result=verified` y `processing_status=processed`. Una petición desde IP no autorizada devuelve **403**.
+- Pago real contra la API (tienda de prueba): creado en `pending`, re-consultado correctamente y confirmado después como `succeeded` / `paid=true`, con `metadata.payment_reference` conservado. Al tener `capture=true`, no se puede cancelar (`400` de YooKassa); se cancelaría con un reembolso.
+- Los datos generados por esa comprobación se eliminaron: `bank_webhook_events=0`, `bank_transactions=0`, `reconciliation_cases=0`.
 - Smoke test ejecutado contra la BD de producción con `SEDERG_SMOKE_ENVIRONMENT=production`: pago, duplicado, importe erróneo, pago tardío, reembolso y asientos contables en verde. Todo se ejecutó en una transacción revertida, **sin dejar filas**.
 
 **Pendiente (requiere tu cuenta de YooKassa):**
 
-1. Registrar `https://5-22-219-30.sslip.io/api/v1/webhooks/yookassa` con `payment.succeeded`, `payment.canceled` y `refund.succeeded` en el panel de YooKassa.
-2. Reemplazar `YOOKASSA_SHOP_ID` y `YOOKASSA_SECRET_KEY` por los reales en `.env` **y en el secret `DEPLOY_ENV` de GitHub** (si está configurado, un deploy posterior sobrescribe el `.env` del servidor).
-3. Ajustar `YOOKASSA_RETURN_URL` al dominio definitivo y confirmar el CIDR real de `SEDERG_TRUSTED_PROXIES`.
-4. Hacer una transacción pequeña real con tarjeta y verificar webhook → `confirmed` → `compliance_review` → asiento; después activar СБП.
+1. Reemplazar la clave `test_…` por la definitiva de producción en `.env` **y en el secret `DEPLOY_ENV` de GitHub** (si está configurado, un deploy posterior sobrescribe el `.env` del servidor). El `shopId=1540253` ya está instalado.
+2. Ajustar `YOOKASSA_RETURN_URL` al dominio definitivo y confirmar el CIDR real de `SEDERG_TRUSTED_PROXIES` (el actual `172.16.0.0/12` cubre la red interna de Docker).
+3. Hacer una transacción pequeña real con la tienda de producción y verificar webhook → `confirmed` → `compliance_review` → asiento; después activar СБП.
 
 Para repetir la comprobación sin dejar datos:
 
