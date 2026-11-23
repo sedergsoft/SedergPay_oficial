@@ -421,3 +421,29 @@ El código ya tiene las barreras; falta ejecutar estos pasos en el entorno real.
 8. **Monitorización**: alertar si `bank_webhook_events.processing_status='failed'`, si hay `reconciliation_cases` abiertos o si el cron no corre.
 
 **Barreras ya implementadas**: `YOOKASSA_ENVIRONMENT` debe coincidir con el entorno pedido, `production_enabled` debe ser `true`, la conexión debe estar activa, el webhook se re-consulta por API y los importes se validan antes de asentar. Si falta cualquiera, el pago se rechaza o queda en conciliación, nunca se acredita.
+
+### 12.6 Estado desplegado con datos de prueba (2026-11-23)
+
+Se ejecutaron los pasos 1-4 y 6 del checklist anterior en el servidor UpCloud usando **credenciales falsas**, dejando el sistema cableado pero **sin cobros reales**:
+
+- `.env` del servidor respaldado en `~/sederg-pay/.env.bak-yookassa-20261123-104704`.
+- Valores de prueba: `YOOKASSA_SHOP_ID=test-shop-00000001`, `YOOKASSA_SECRET_KEY=test-secret-REPLACE-ME-00000001`, `YOOKASSA_ENVIRONMENT=production`, `YOOKASSA_API_BASE=https://api.yookassa.ru/v3`, `YOOKASSA_RETURN_URL=https://5-22-219-30.sslip.io/`, `YOOKASSA_WEBHOOK_IP_CHECK=enforce`, `SEDERG_TRUSTED_PROXIES=172.16.0.0/12`.
+- Conexión de producción (id 3) activa con `production_enabled=true`; cuenta receptora de producción activa.
+- `ru_yookassa_card` activo con `production_enabled=true`; `ru_yookassa_sbp` dejado **inactivo** a la espera de confirmación comercial.
+- Cron de conciliación instalado y verificado (cada 5 min).
+- Webhook verificado: una petición desde IP no autorizada devuelve **403**.
+- Smoke test ejecutado contra la BD de producción con `SEDERG_SMOKE_ENVIRONMENT=production`: pago, duplicado, importe erróneo, pago tardío, reembolso y asientos contables en verde. Todo se ejecutó en una transacción revertida, **sin dejar filas**.
+
+**Pendiente (requiere tu cuenta de YooKassa):**
+
+1. Registrar `https://5-22-219-30.sslip.io/api/v1/webhooks/yookassa` con `payment.succeeded`, `payment.canceled` y `refund.succeeded` en el panel de YooKassa.
+2. Reemplazar `YOOKASSA_SHOP_ID` y `YOOKASSA_SECRET_KEY` por los reales en `.env` **y en el secret `DEPLOY_ENV` de GitHub** (si está configurado, un deploy posterior sobrescribe el `.env` del servidor).
+3. Ajustar `YOOKASSA_RETURN_URL` al dominio definitivo y confirmar el CIDR real de `SEDERG_TRUSTED_PROXIES`.
+4. Hacer una transacción pequeña real con tarjeta y verificar webhook → `confirmed` → `compliance_review` → asiento; después activar СБП.
+
+Para repetir la comprobación sin dejar datos:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T \
+  -e SEDERG_SMOKE_ENVIRONMENT=production backend php tests/integration/yookassa_webhook_smoke.php
+```
