@@ -42,6 +42,16 @@ services:
       SEDERG_OIDC_PUBLIC_KEY: ${SEDERG_OIDC_PUBLIC_KEY:-}
       SEDERG_OIDC_JWKS_URI: ${SEDERG_OIDC_JWKS_URI:-}
       SEDERG_CORS_ORIGINS: ${SEDERG_CORS_ORIGINS:-http://localhost:5173}
+      # YooKassa: el contenedor debe recibir estas variables explícitamente;
+      # el .env del host solo se usa para la sustitución de docker compose.
+      YOOKASSA_SHOP_ID: ${YOOKASSA_SHOP_ID:-}
+      YOOKASSA_SECRET_KEY: ${YOOKASSA_SECRET_KEY:-}
+      YOOKASSA_ENVIRONMENT: ${YOOKASSA_ENVIRONMENT:-sandbox}
+      YOOKASSA_API_BASE: ${YOOKASSA_API_BASE:-https://api.yookassa.ru/v3}
+      YOOKASSA_RETURN_URL: ${YOOKASSA_RETURN_URL:-}
+      YOOKASSA_WEBHOOK_IP_CHECK: ${YOOKASSA_WEBHOOK_IP_CHECK:-enforce}
+      # Redes de proxies de las que se aceptan X-Forwarded-* (para el allowlist).
+      SEDERG_TRUSTED_PROXIES: ${SEDERG_TRUSTED_PROXIES:-}
     depends_on:
       postgres: {condition: service_healthy}
       clamav: {condition: service_healthy}

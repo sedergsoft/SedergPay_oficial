@@ -6,6 +6,8 @@ namespace app\controllers;
 
 use app\Infrastructure\Auth\UserAuthenticator;
 use app\Infrastructure\Payment\FundingPaymentProviderFactory;
+use app\Infrastructure\Payment\YooKassa\YooKassaConfig;
+use app\Infrastructure\Payment\YooKassa\YooKassaProductionGate;
 use app\Infrastructure\Remittance\RemittanceExpiryService;
 use Yii;
 use yii\filters\ContentNegotiator;
@@ -15,7 +17,7 @@ use yii\web\Controller;
 use yii\web\MethodNotAllowedHttpException;
 use yii\web\NotFoundHttpException;
 use yii\web\Response;
-use yii\web\ServiceUnavailableHttpException;
+use yii\web\HttpException;
 use yii\web\TooManyRequestsHttpException;
 use yii\web\UnprocessableEntityHttpException;
 use yii\db\IntegrityException;
@@ -100,35 +102,60 @@ final class FundingController extends Controller
             throw new BadRequestHttpException('is_active must be a boolean');
         }
         $db = Yii::$app->db;
-        $configuration = null;
-        if (array_key_exists('configuration', $payload) && is_array($payload['configuration'])) {
-            $configuration = $payload['configuration'];
-        }
-        $method = $db->createCommand('SELECT code,is_active FROM {{%funding_payment_methods}} WHERE code=:code', [':code' => $code])->queryOne();
+        $method = $db->createCommand(
+            'SELECT code,is_active,configuration FROM {{%funding_payment_methods}} WHERE code=:code',
+            [':code' => $code]
+        )->queryOne();
         if (!$method) {
             throw new NotFoundHttpException('Funding method not found');
         }
+
+        // Solo YooKassa puede operar en producción en esta fase; el resto de
+        // métodos sigue anclado a sandbox.
+        $isYooKassa = str_starts_with($code, 'ru_yookassa_');
+        $environment = $isYooKassa
+            ? strtolower(trim((string) (getenv(YooKassaConfig::ENV_ENVIRONMENT) ?: 'sandbox')))
+            : 'sandbox';
+        $configuration = array_replace(
+            YooKassaProductionGate::decode($method['configuration'] ?? null),
+            array_key_exists('configuration', $payload) && is_array($payload['configuration'])
+                ? $payload['configuration']
+                : []
+        );
+
         if ($payload['is_active']) {
+            try {
+                YooKassaProductionGate::assertMethodAllowed($environment, $configuration);
+            } catch (\DomainException $exception) {
+                throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
+            }
             $accounts = (int) $db->createCommand(
                 'SELECT COUNT(*) FROM {{%funding_account_methods}} fam
                  INNER JOIN {{%platform_funding_accounts}} a ON a.id=fam.funding_account_id
                  INNER JOIN {{%funding_payment_methods}} m ON m.code=fam.payment_method_code
                  WHERE fam.payment_method_code=:code AND a.status=:status AND a.environment=:env
                    AND a.account_holder_name=:holder AND a.currency_code=m.currency_code AND a.country_id=m.country_id',
-                [':code' => $code, ':status' => 'active', ':env' => 'sandbox', ':holder' => 'SEDERG_PAY']
+                [':code' => $code, ':status' => 'active', ':env' => $environment, ':holder' => 'SEDERG_PAY']
             )->queryScalar();
             if ($accounts < 1) {
-                throw new UnprocessableEntityHttpException('Configure at least one active SEDERG_PAY sandbox account for this method first');
+                throw new UnprocessableEntityHttpException(
+                    'Configure at least one active SEDERG_PAY ' . $environment . ' account for this method first'
+                );
             }
         }
+
         $updateColumns = ['is_active' => $payload['is_active']];
-        if ($configuration !== null) {
+        if (array_key_exists('configuration', $payload) && is_array($payload['configuration'])) {
             $updateColumns['configuration'] = json_encode($configuration, JSON_THROW_ON_ERROR);
         }
         $db->createCommand()->update('{{%funding_payment_methods}}', $updateColumns, ['code' => $code])->execute();
-        $this->audit($userId, 'funding_method.updated', 'funding_method', $code, ['is_active' => $payload['is_active'], 'configuration' => $configuration]);
-        $response = ['code' => $code, 'is_active' => $payload['is_active']];
-        if ($configuration !== null) {
+        $this->audit($userId, 'funding_method.updated', 'funding_method', $code, [
+            'is_active' => $payload['is_active'],
+            'environment' => $environment,
+            'configuration' => $configuration,
+        ]);
+        $response = ['code' => $code, 'is_active' => $payload['is_active'], 'environment' => $environment];
+        if (array_key_exists('configuration', $payload) && is_array($payload['configuration'])) {
             $response['configuration'] = $configuration;
         }
         return $response;
@@ -178,7 +205,7 @@ final class FundingController extends Controller
         }
         $key = (string) getenv('SEDERG_ACCOUNT_ENCRYPTION_KEY');
         if (strlen($key) < 32) {
-            throw new ServiceUnavailableHttpException('Configure SEDERG_ACCOUNT_ENCRYPTION_KEY (at least 32 characters) before saving bank account details');
+            throw new HttpException(503, 'Configure SEDERG_ACCOUNT_ENCRYPTION_KEY (at least 32 characters) before saving bank account details');
         }
         $db = Yii::$app->db;
         $countryId = $db->createCommand('SELECT id FROM {{%countries}} WHERE iso2=:code AND is_active = TRUE', [':code' => $countryCode])->queryScalar();
@@ -260,6 +287,78 @@ final class FundingController extends Controller
         return ['public_id' => $publicId, 'status' => $status];
     }
 
+    /** Lista conexiones de pasarela para permitir la activación controlada de producción. */
+    public function actionAdminConnections(): array
+    {
+        $this->requireAdmin();
+        $rows = Yii::$app->db->createCommand(
+            'SELECT id,bank_code,connection_name,environment,status,account_mask,account_currency,configuration
+             FROM {{%bank_connections}} ORDER BY bank_code,environment'
+        )->queryAll();
+        foreach ($rows as &$row) {
+            $row['configuration'] = YooKassaProductionGate::decode($row['configuration'] ?? null);
+        }
+        unset($row);
+
+        return ['connections' => $rows];
+    }
+
+    /**
+     * Activa o desactiva una conexión. YooKassa producción solo puede activarse
+     * si la configuración lleva production_enabled=true y el proceso va a
+     * operar con YOOKASSA_ENVIRONMENT=production.
+     */
+    public function actionAdminUpdateConnection(int $id): array
+    {
+        $userId = $this->requireAdmin();
+        $p = Yii::$app->request->bodyParams;
+        $status = $p['status'] ?? null;
+        if (!in_array($status, ['active','inactive'], true)) {
+            throw new BadRequestHttpException('status must be active or inactive');
+        }
+        $db = Yii::$app->db;
+        $connection = $db->createCommand(
+            'SELECT id,bank_code,environment,status,configuration FROM {{%bank_connections}} WHERE id=:id',
+            [':id' => $id]
+        )->queryOne();
+        if (!$connection) {
+            throw new NotFoundHttpException('Bank connection not found');
+        }
+
+        $configuration = YooKassaProductionGate::decode($connection['configuration'] ?? null);
+        $hasConfiguration = array_key_exists('configuration', $p) && is_array($p['configuration']);
+        if ($hasConfiguration) {
+            $configuration = array_replace($configuration, $p['configuration']);
+        }
+
+        if ($connection['bank_code'] === 'yookassa' && $connection['environment'] === 'production' && $status === 'active') {
+            try {
+                YooKassaProductionGate::assertMethodAllowed('production', $configuration);
+            } catch (\DomainException $exception) {
+                throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
+            }
+            $requestedEnvironment = strtolower(trim((string) (getenv(YooKassaConfig::ENV_ENVIRONMENT) ?: 'sandbox')));
+            if ($requestedEnvironment !== 'production') {
+                throw new UnprocessableEntityHttpException(
+                    'YOOKASSA_ENVIRONMENT must be production before activating the production connection'
+                );
+            }
+        }
+
+        $update = ['status' => $status, 'updated_at' => date('Y-m-d H:i:s')];
+        if ($hasConfiguration) {
+            $update['configuration'] = json_encode($configuration, JSON_THROW_ON_ERROR);
+        }
+        $db->createCommand()->update('{{%bank_connections}}', $update, ['id' => $id])->execute();
+        $this->audit($userId, 'bank_connection.status_changed', 'bank_connection', (string) $id, [
+            'bank_code' => $connection['bank_code'],
+            'environment' => $connection['environment'],
+            'status' => $status,
+        ]);
+
+        return ['id' => $id, 'status' => $status, 'environment' => $connection['environment']];
+    }
+
     /**
      * Responde 405 en lugar de 404 cuando se abre la URL de depósito con un
      * método distinto de POST (por ejemplo, al navegar a ella en el navegador).
@@ -326,6 +425,11 @@ final class FundingController extends Controller
                 . '). No es posible generar una nueva; si no se recibe el depósito dentro de la ventana de pago, la remesa se cancelará automáticamente.'
             );
         }
+        // Los métodos YooKassa siguen el entorno del proceso; el resto de métodos
+        // permanece en sandbox hasta que exista contrato bancario.
+        $accountEnvironment = str_starts_with($methodCode, 'ru_yookassa_')
+            ? strtolower(trim((string) (getenv(YooKassaConfig::ENV_ENVIRONMENT) ?: 'sandbox')))
+            : 'sandbox';
         $account = $db->createCommand(
             'SELECT a.id,a.public_id,a.bank_code,a.bank_name,a.account_holder_name,a.account_mask,a.routing_mask,a.currency_code,a.environment,
                     m.code,m.name,m.method_type,m.supports_dynamic_qr,m.provider_code,m.configuration
@@ -337,82 +441,133 @@ final class FundingController extends Controller
                AND (a.valid_from IS NULL OR a.valid_from<=CURRENT_TIMESTAMP)
                AND (a.valid_until IS NULL OR a.valid_until>CURRENT_TIMESTAMP)
              ORDER BY a.updated_at DESC LIMIT 1',
-            [':method' => $methodCode, ':status' => 'active', ':env' => 'sandbox', ':holder' => 'SEDERG_PAY', ':currency' => $remittance['send_currency']]
+            [':method' => $methodCode, ':status' => 'active', ':env' => $accountEnvironment, ':holder' => 'SEDERG_PAY', ':currency' => $remittance['send_currency']]
         )->queryOne();
         if (!$account) throw new UnprocessableEntityHttpException('No active SEDERG_PAY account is configured for this payment method and currency');
-        $connectionId = $db->createCommand("SELECT id FROM {{%bank_connections}} WHERE bank_code='simulator' AND environment='sandbox' AND status='active' LIMIT 1")->queryScalar();
-        if (!$connectionId) throw new ServiceUnavailableHttpException('Sandbox payment simulator is not configured');
+        $providerCode = (string) ($account['provider_code'] ?? '');
+        $environment = (string) $account['environment'];
+        if ($providerCode === 'yookassa') {
+            try {
+                YooKassaProductionGate::assertMethodAllowed($environment, $account['configuration'] ?? null);
+            } catch (\DomainException $exception) {
+                throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
+            }
+            $connectionId = $db->createCommand(
+                "SELECT id FROM {{%bank_connections}}
+                 WHERE bank_code = 'yookassa' AND environment = :environment AND status = 'active'
+                 ORDER BY id DESC LIMIT 1",
+                [':environment' => $environment]
+            )->queryScalar();
+            if ($connectionId === false) {
+                throw new HttpException(503,'YooKassa is not configured for this environment');
+            }
+        } else {
+            $connectionId = $db->createCommand("SELECT id FROM {{%bank_connections}} WHERE bank_code='simulator' AND environment='sandbox' AND status='active' LIMIT 1")->queryScalar();
+            if (!$connectionId) throw new HttpException(503, 'Sandbox payment simulator is not configured');
+        }
         $reference = 'PAY-' . strtoupper(bin2hex(random_bytes(5)));
         $depositId = $this->uuid();
         $expires = (new \DateTimeImmutable('+24 hours'))->format('Y-m-d H:i:s');
         $qrPayload = null;
         $qrType = 'none';
         $providerPaymentId = null;
+        $confirmationUrl = null;
         $payeePhone = '';
-        if (filter_var($account['supports_dynamic_qr'], FILTER_VALIDATE_BOOLEAN) && $account['method_type'] === 'instant_qr') {
-            if ($account['provider_code'] === 'sbp_c2b_sandbox') {
-                $issued = (new FundingPaymentProviderFactory())->create((string) $account['provider_code'], (string) $account['environment'])->createDynamicQr(
+        try {
+            if ($providerCode === 'yookassa' && $account['method_type'] === 'hosted_redirect') {
+                $issued = (new FundingPaymentProviderFactory())->createHosted($providerCode, $environment)->createPayment(
                     (string) $remittance['total_debit_amount'],
                     (string) $remittance['send_currency'],
                     $reference,
-                    $expires,
-                    'SEDERG_PAY'
+                    (string) ($p['return_url'] ?? ''),
+                    ['deposit_public_id' => $depositId, 'remittance_public_id' => $publicId]
                 );
-                $qrPayload = $issued['payload'];
+                $confirmationUrl = $issued['confirmation_url'];
                 $providerPaymentId = $issued['provider_payment_id'];
-                $qrType = 'sbp_c2b_sandbox';
-            } elseif ($account['provider_code'] === 'sbp_c2p_sandbox') {
-                $configuration = $account['configuration'] ?? [];
-                if (is_string($configuration)) {
-                    $decoded = json_decode($configuration, true);
-                    if (is_string($decoded)) {
-                        $decoded = json_decode($decoded, true);
+                $qrType = 'hosted_redirect';
+            } elseif (filter_var($account['supports_dynamic_qr'], FILTER_VALIDATE_BOOLEAN) && $account['method_type'] === 'instant_qr') {
+                if ($providerCode === 'yookassa') {
+                    $issued = (new FundingPaymentProviderFactory())->create($providerCode, $environment)->createDynamicQr(
+                        (string) $remittance['total_debit_amount'],
+                        (string) $remittance['send_currency'],
+                        $reference,
+                        $expires,
+                        'SEDERG_PAY'
+                    );
+                    $qrPayload = $issued['payload'];
+                    $providerPaymentId = $issued['provider_payment_id'];
+                    $qrType = 'yookassa_sbp';
+                } elseif ($providerCode === 'sbp_c2b_sandbox') {
+                    $issued = (new FundingPaymentProviderFactory())->create((string) $account['provider_code'], (string) $account['environment'])->createDynamicQr(
+                        (string) $remittance['total_debit_amount'],
+                        (string) $remittance['send_currency'],
+                        $reference,
+                        $expires,
+                        'SEDERG_PAY'
+                    );
+                    $qrPayload = $issued['payload'];
+                    $providerPaymentId = $issued['provider_payment_id'];
+                    $qrType = 'sbp_c2b_sandbox';
+                } elseif ($providerCode === 'sbp_c2p_sandbox') {
+                    $configuration = $account['configuration'] ?? [];
+                    if (is_string($configuration)) {
+                        $decoded = json_decode($configuration, true);
+                        if (is_string($decoded)) {
+                            $decoded = json_decode($decoded, true);
+                        }
+                        $configuration = is_array($decoded) ? $decoded : [];
                     }
-                    $configuration = is_array($decoded) ? $decoded : [];
+                    if (!is_array($configuration)) {
+                        $configuration = [];
+                    }
+                    $payeePhone = (string) preg_replace('/\D/', '', (string) ($configuration['payee_phone'] ?? ''));
+                    $purpose = trim((string) ($configuration['purpose'] ?? 'Fondeo SEDERG_PAY'));
+                    if ($payeePhone === '') {
+                        throw new UnprocessableEntityHttpException('SBP C2P payee phone is not configured for this funding method');
+                    }
+                    $issued = (new FundingPaymentProviderFactory())->createPersonalQr('sbp_c2p_sandbox', 'sandbox')->createPersonalQr(
+                        (string) $remittance['total_debit_amount'],
+                        (string) $remittance['send_currency'],
+                        $reference,
+                        $expires,
+                        'SEDERG_PAY',
+                        $payeePhone,
+                        $purpose
+                    );
+                    $qrPayload = $issued['payload'];
+                    $providerPaymentId = $issued['provider_payment_id'];
+                    $qrType = 'sbp_c2p_sandbox';
+                } else {
+                    $qrPayload = 'sedergpay-sandbox://cuba-instant-qr?reference=' . rawurlencode($reference)
+                        . '&amount=' . rawurlencode((string) $remittance['total_debit_amount'])
+                        . '&currency=' . rawurlencode((string) $remittance['send_currency'])
+                        . '&account=' . rawurlencode((string) $account['account_mask']);
+                    $qrType = 'sedergpay_sandbox';
                 }
-                if (!is_array($configuration)) {
-                    $configuration = [];
-                }
-                $payeePhone = (string) preg_replace('/\D/', '', (string) ($configuration['payee_phone'] ?? ''));
-                $purpose = trim((string) ($configuration['purpose'] ?? 'Fondeo SEDERG_PAY'));
-                if ($payeePhone === '') {
-                    throw new UnprocessableEntityHttpException('SBP C2P payee phone is not configured for this funding method');
-                }
-                $issued = (new FundingPaymentProviderFactory())->createPersonalQr('sbp_c2p_sandbox', 'sandbox')->createPersonalQr(
-                    (string) $remittance['total_debit_amount'],
-                    (string) $remittance['send_currency'],
-                    $reference,
-                    $expires,
-                    'SEDERG_PAY',
-                    $payeePhone,
-                    $purpose
-                );
-                $qrPayload = $issued['payload'];
-                $providerPaymentId = $issued['provider_payment_id'];
-                $qrType = 'sbp_c2p_sandbox';
-            } else {
-                $qrPayload = 'sedergpay-sandbox://cuba-instant-qr?reference=' . rawurlencode($reference)
-                    . '&amount=' . rawurlencode((string) $remittance['total_debit_amount'])
-                    . '&currency=' . rawurlencode((string) $remittance['send_currency'])
-                    . '&account=' . rawurlencode((string) $account['account_mask']);
-                $qrType = 'sedergpay_sandbox';
             }
+        } catch (\app\Infrastructure\Payment\YooKassa\YooKassaTransientException $exception) {
+            throw new HttpException(503,'La pasarela de pago no está disponible. Inténtalo de nuevo.', 0, $exception);
+        } catch (\app\Infrastructure\Payment\YooKassa\YooKassaApiException | \DomainException $exception) {
+            throw new UnprocessableEntityHttpException('La pasarela rechazó la creación del pago: ' . $exception->getMessage(), 0, $exception);
         }
         $snapshot = [
-            'platform' => 'SEDERG_PAY', 'bank_code' => $account['bank_code'], 'bank_name' => $account['bank_name'],
+            'platform' => 'SEDERG_PAY', 'provider' => $providerCode !== '' ? $providerCode : 'simulator',
+            'bank_code' => $account['bank_code'], 'bank_name' => $account['bank_name'],
             'account_holder_name' => 'SEDERG_PAY', 'account_mask' => $account['account_mask'], 'routing_mask' => $account['routing_mask'],
             'currency_code' => $remittance['send_currency'], 'amount' => $remittance['total_debit_amount'],
             'method_code' => $methodCode, 'method_name' => $account['name'], 'reference' => $reference,
-            'environment' => 'sandbox', 'qr_type' => $qrType, 'provider_payment_id' => $providerPaymentId,
+            'environment' => $environment, 'qr_type' => $qrType, 'provider_payment_id' => $providerPaymentId,
+            'confirmation_url' => $confirmationUrl,
             'payee_phone' => $account['provider_code'] === 'sbp_c2p_sandbox' ? $payeePhone : null,
         ];
         $response = [
-            'public_id' => $depositId, 'provider' => 'simulator', 'status' => 'pending',
+            'public_id' => $depositId, 'provider' => $providerCode !== '' ? $providerCode : 'simulator', 'status' => 'pending',
             'expected_amount' => $remittance['total_debit_amount'], 'currency_code' => $remittance['send_currency'],
             'payment_reference' => $reference, 'expires_at' => (new \DateTimeImmutable($expires))->format(DATE_ATOM),
             'method_code' => $methodCode, 'method_name' => $account['name'], 'bank_name' => $account['bank_name'],
             'account_holder_name' => 'SEDERG_PAY', 'account_mask' => $account['account_mask'], 'routing_mask' => $account['routing_mask'],
             'qr_payload' => $qrPayload, 'qr_type' => $qrType, 'provider_payment_id' => $providerPaymentId,
+            'confirmation_url' => $confirmationUrl,
             'payee_phone' => $account['provider_code'] === 'sbp_c2p_sandbox' ? $payeePhone : null,
         ];
         $tx = $db->beginTransaction();
