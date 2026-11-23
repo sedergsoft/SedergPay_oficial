@@ -17,5 +17,12 @@
         -Server
     }
 
+    # Retornos antiguos de YooKassa apuntaban a la raíz de la API; nunca
+    # debemos mostrar ahí el JSON crudo al pagador.
+    @provider_return path /
+    handle @provider_return {
+        redir https://sedergsoft.github.io/SedergPay_oficial/ 302
+    }
+
     reverse_proxy backend:8080
 }
