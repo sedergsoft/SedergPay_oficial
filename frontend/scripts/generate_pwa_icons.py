@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -89,24 +90,43 @@ def resize(source: Path, target: Path, size: int) -> None:
     Image.open(source).resize((size, size), Image.Resampling.LANCZOS).save(target)
 
 
-def negative_lockup(data: dict) -> str:
-    """Compact SVG usado en fondos oscuros (social preview)."""
+def lockup(data: dict, *, inverted: bool = False) -> str:
+    """Lockup compacto compartido por social preview y correos."""
     sederg = data["wordmark"]["sederg"]
     pay = data["wordmark"]["pay"]
     word_size = 34.0
     scale = word_size / sederg["upem"]
     pay_x = 85 + sederg["width"] * scale + word_size * 0.1
     symbol_scale = 52 / data["isotipo"]["viewBox"][3]
-    paths = "".join(f'<path d="{p["d"]}" fill="#FFFFFF"/>' for p in data["isotipo"]["paths"])
-    return (
-        '<svg width="330" height="72" viewBox="0 0 330 72" overflow="visible">'
-        f'<g transform="translate(8 10) scale({symbol_scale:.6f})">{paths}</g>'
-        f'<g transform="translate(85 48) scale({scale:.6f} {-scale:.6f})" fill="#FFFFFF">'
-        f'<path d="{sederg["d"]}"/></g>'
-        f'<g transform="translate({pay_x:.3f} 48) scale({scale:.6f} {-scale:.6f})" fill="#FFFFFF">'
-        f'<path d="{pay["d"]}"/></g>'
-        "</svg>"
+    if inverted:
+        defs_markup = ""
+        symbol_fill = "#FFFFFF"
+        primary = "#FFFFFF"
+        accent = "#FFFFFF"
+    else:
+        defs_markup = defs(data)
+        symbol_fill = None
+        primary = NAVY
+        accent = "#D93645"
+    symbol_paths = "".join(
+        f'<path d="{p["d"]}" fill="{symbol_fill or f"url(#{p["fill"]})"}"/>'
+        for p in data["isotipo"]["paths"]
     )
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="330" height="72" viewBox="0 0 330 72" overflow="visible">'
+        + defs_markup
+        + f'<g transform="translate(8 10) scale({symbol_scale:.6f})">{symbol_paths}</g>'
+        + f'<g transform="translate(85 48) scale({scale:.6f} {-scale:.6f})" fill="{primary}">'
+        + f'<path d="{sederg["d"]}"/></g>'
+        + f'<g transform="translate({pay_x:.3f} 48) scale({scale:.6f} {-scale:.6f})" fill="{accent}">'
+        + f'<path d="{pay["d"]}"/></g>'
+        + "</svg>"
+    )
+
+
+def negative_lockup(data: dict) -> str:
+    """Compact SVG usado en fondos oscuros (social preview)."""
+    return lockup(data, inverted=True)
 
 
 def update_social_preview(data: dict) -> None:
@@ -180,7 +200,29 @@ def main() -> None:
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     update_social_preview(data)
-    print("OK: favicon, manifest, iconos PWA y social preview generados")
+    generate_email_logos(data)
+    print("OK: favicon, manifest, iconos PWA, social preview y logos de correo generados")
+
+
+def generate_email_logos(data: dict) -> None:
+    """Lockups raster para correos: se sirven por HTTPS, nunca como data URI.
+
+    El correo no puede usar SVG en todos los clientes, asi que aqui se genera
+    el PNG desde las mismas rutas del componente `Logo`. Las copias del backend
+    se mantienen sincronizadas como respaldo del transporte SMTP.
+    """
+    email_dir = PUBLIC / "assets" / "sederg-pay"
+    email_dir.mkdir(parents=True, exist_ok=True)
+    targets = [
+        ("logo-email.png", False, "sederg-pay-logo.png"),
+        ("logo-email-inverted.png", True, "sederg-pay-logo-inverted.png"),
+    ]
+    for name, inverted, backend_name in targets:
+        source = email_dir / name
+        raster_svg(lockup(data, inverted=inverted), source, 990, 216)
+        for base in (ROOT / "backend" / "resources" / "brand", ROOT / "backend" / "web" / "assets"):
+            if base.is_dir():
+                shutil.copyfile(source, base / backend_name)
 
 
 if __name__ == "__main__":

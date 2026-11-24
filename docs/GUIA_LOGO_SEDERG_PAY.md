@@ -19,6 +19,8 @@ Ninguna vista debe escribir rutas de logo ni colores de marca directamente.
 | Estados de carga, error, avisos | claro / oscuro | símbolo decorativo | `loading`, `error` + `decorative` | 18 px |
 | Favicon, manifest, Apple touch, Safari | — | símbolo solo (nunca el logo completo) | assets generados | 16–512 px |
 | Social preview / Open Graph sobre fondo navy | oscuro | horizontal negativo sin lema | `social-preview.svg` + PNG derivado | 64 px |
+| Correos transaccionales sobre fondo claro | claro | horizontal con color (navy + rojo) | `logo-email.png`, servido por URL HTTPS | 72 px |
+| Cabeceras de correo sobre navy/azul | oscuro | horizontal negativo (blanco) | `logo-email-inverted.png`, servido por URL HTTPS | 72 px |
 
 `showTagline` solo tiene efecto en la variante `full`. En tamaños reducidos el
 wordmark y el lema **se eliminan**, nunca se comprimen. El componente calcula
@@ -65,8 +67,16 @@ tipográfica existente en `index.html`, sin duplicar estilos.
 
 ```bash
 python frontend/scripts/generate_brand_paths.py   # contornos del wordmark/lema
-python frontend/scripts/generate_pwa_icons.py     # favicon, manifest, iconos y social preview
+python frontend/scripts/generate_pwa_icons.py     # favicon, PWA, social preview y logos de correo
 ```
+
+Los PNG de correo se publican en `frontend/public/assets/sederg-pay/` y se
+referencian desde `VerificationMailer` mediante URL absoluta (variables
+`SEDERG_EMAIL_LOGO_URL` y `SEDERG_EMAIL_LOGO_INVERTED_URL`, o derivadas de
+`SEDERG_APP_URL`). **Nunca se incrustan como `data:` URI**: Gmail, Outlook y
+Apple Mail las bloquean y los proveedores como Brevo las eliminan al sanitizar
+el HTML. Tampoco se usa `cid:` sin adjuntar la pieza `multipart/related`, que
+era el caso anterior y dejaba la imagen rota.
 
 ## Pendiente de aprobación de diseño
 

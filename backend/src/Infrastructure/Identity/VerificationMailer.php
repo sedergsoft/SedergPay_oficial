@@ -9,7 +9,6 @@ use Yii;
 
 final class VerificationMailer
 {
-private const LOGO_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAALQAAACKCAIAAACM3/e4AAAAAXNSR0IB2cksfwAAAAlwSFlzAAALEwAACxMBAJqcGAAAjv5JREFUeJyEfQecXUW9/5Rzzu13+256JQmpJAECCAIiHQUFpCqC2EB9+lf5q/hUfMVn4+mzI6KCoIACIoj0gPTQkhASEtKTTXazfW8/ZeY//cy5u7z//Ww2d0+ZMzO/9v2VmeMEEQWUAgCB+lD+l/7Of0F5Cqp/7CAVJ6A+Ss0Jc0ncBEjebD9I3xIfMm3b98mbeS+S/Yy7Zn8oiHsEgd2cPDKha+a0OqcvsLsmf9u3UgiSz4bJ8VHVN2j1Euq+6EvMtIhZ5B9AxGMITZBB9c+0rPtrDxtaUywvpvFIzHPNVKqx6rutbqkj/Lwjm4CQqs7qUSky2XQDMDE4M1+wqWFFSetGEN9rBmc3ZMYB7Um3qWQYj0KrNTlA1nk1UgjlBJjZb6IgjduEMXPCmKGhZBIQz4Zmf6D/1j2n9mP0leIH0vi8ZDeo2BTGc6tnSgydGvZBQFJCThMVTKgfINkXWhIjHhbLZMxB9pgtJlMDZf0R3GONzJJK8UTRtGNaiBlfPQ3qeaExw8T9iEkOEydochKtfpvb6CTj0ISAk97YREc5mxanqoHCxI00MU9UjZomxFXQRo/Pun4Ci8IJDcLEF3O/EYLmp1ttKdk1o6OUEAqRYG0kTlOpSGBS1WmGSeiexGzTpueCWCMmu5NU0PaVMJ5bx3CelkKoGVJKrGRkamkxJSNS0JSKo01PgVT3QTOZ1g6GErSZjRKzrXWPJRdGg1hqFcbq0aanmH1bHGIlasahWpYzQuMBJkwXtNXeZBNqM7m+CBpWS8hR3EP5NGhZMYQhJWL2acxAyraIyZTTpdW8mSilLanmG6v372CVJucMqJjMkhFuVgwZEm3aQvQOht1i/iT7QouqcrJo0kKKudGqN9GoNZkTbUJC9dj8pR5q2Ss1iQl+U7ygWDIhjs0DjC1gQu1BJSmTffSlsQBQxVOSnDBxlW5HEBVxPiiPwHybAB1E9lPNKjAka9apWmFZnZ3wrUk+m2cjntIJzCKZQ0hO09X2E6lBMVRxuiXr2lonbDy1Jl+YN5tXVDtJ1KdPxUekFqcwBnOUJtCGdat5LGzSInTCNbEtmsjwRi4tQBDPgurVJLeZm4FUVwmKJm4yIFHrI0AJQAg0hvr3fuXr835xE/IwoQTGE5GY+bjzsZ4zRyaaE3028XQ9TqPwaWJc4lHxBDt6EiCN5wTGV7zjbCTO2FybEK7JbtdoOeYym1SKu5KEaDKuCeUHLU4W9q7pcZZrBZQafgfxh8knxDf/L58YcCQ0bPw9qTHlf6JDiJ1BSJwerQw+8ODs75RxdwtwXE47gVJlx2ksDhZ8aOKGBO5JiLrW0E2dU4rLGvIkEM0Rs0ulGpOCl4S3xkzG00a1pU7KFJR6JlZEyhjGOgNYnGexoGFbbTOsDki2gNACzNQoCApNu1oEqH2NltCYkaD1xNgu6tM0nmDzdD12qAdknzFGyVKdseMaT6K+mELpsLIfxL5Gle1bQWnIf+CRKSGt3fwz/8gjnCWLvVnzOX8QMREQGeADtCOm5oIm3FeJUZLevi1ittUFiXHC5IXWQcfGsvIOY0qApc5ijtSj11aVmpkG2gIBmzT//481HmONbL6UhhMmrpBdaCK17qNl+JIzlZg5rUWaqWhAbNyXRO+S7SshUUi/SZ02a0RxEfNMCGU6g4T+vttvqvz+Tz2VsBU75R98dyBdWPTY3xEAUUQs62aZBC3yNrpVbB73s0m2qBEPzet26CpxTxP7OFSRWd6jzJkRbjF4PXLQpLGE6MNmnpTtqBuVNbAI8I5BqPiMmfEEh1gnre9ab9pTF0uqzbRNWqr5iPluFDrV4Y4J7AESBIDxqIGaLvEFmv5pqVGMzn4IiSD0sov/7SeVQnb0f35...';
 
 public function send(string $email, string $firstName, string $token, int $ttlMinutes = 30): bool
 {
@@ -37,7 +36,7 @@ public function send(string $email, string $firstName, string $token, int $ttlMi
     $safeFirstName = htmlspecialchars($firstName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $safeEmail = htmlspecialchars($email, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $safeUrl = htmlspecialchars($verificationUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    $logoSrc = $this->logoSource();
+    $logoSrc = $this->logoSource(true);
     $ttlMinutes = max(1, $ttlMinutes);
     $ttlText = $ttlMinutes . ' minutos';
     $subject = 'Activa tu cuenta de SEDERG_PAY';
@@ -50,7 +49,7 @@ public function send(string $email, string $firstName, string $token, int $ttlMi
     <tr><td align="center">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:680px;background:#ffffff;border-radius:30px;overflow:hidden;box-shadow:0 32px 96px rgba(10,43,107,.15);">
         <tr><td style="padding:48px 48px 36px;background:linear-gradient(135deg,#0a2b6c 0%,#1d4ed8 48%,#06b6d4 100%);border-radius:24px 24px 0 0;text-align:center;">
-          <img src="{$logoSrc}" alt="SEDERG_PAY" style="height:56;width:auto;display:block;margin:0 auto 24px;filter:drop-shadow(0 8px 24px rgba(0,0,0,.3));border-radius:8px;" />
+          <img src="{$logoSrc}" alt="SEDERG_PAY" style="height:56;width:auto;display:block;margin:0 auto 24px;border-radius:8px;" />
           <p style="margin:0;color:rgba(255,255,255,.9);font-size:14px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;">SEDERG_PAY</p>
         </td></tr>
         <tr><td style="padding:36px 48px 48px;">
@@ -104,7 +103,7 @@ public function sendPasswordReset(string $email, string $firstName, string $toke
     $safeFirstName = htmlspecialchars($firstName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $safeEmail = htmlspecialchars($email, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $safeUrl = htmlspecialchars($resetUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    $logoSrc = $this->logoSource();
+    $logoSrc = $this->logoSource(true);
     $ttlMinutes = max(1, $ttlMinutes);
     $subject = 'Restablece tu contraseña de SEDERG_PAY';
     $body = "Hola {$firstName},\n\nRestablece tu contraseña con este enlace:\n{$resetUrl}\n\nEl enlace vence en {$ttlMinutes} minutos y solo puede utilizarse una vez.\nSi no solicitaste este cambio, ignora este mensaje.";
@@ -200,13 +199,13 @@ public function sendRemittanceReceipt(string $email, string $firstName, array $r
     $safeFirstName = $esc($firstName);
     $safeReference = $esc((string) ($remittance['reference'] ?? ''));
     $safeQrPayload = $esc((string) ($remittance['payment_qr_payload'] ?? ''));
-    $logoSrc = $this->logoSource();
+    $logoSrc = $this->logoSource(true);
     $html = <<<HTML
 <!doctype html><html lang="es"><body style="margin:0;background:#eef3fa;color:#0f1f3d;font-family:'Inter',Arial,Helvetica,sans-serif;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:36px 12px;background:#eef3fa;"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#ffffff;border-radius:24px;overflow:hidden;border:1px solid #dde6f2;box-shadow:0 24px 60px rgba(15,31,61,.12);">
 <tr><td style="padding:26px 40px;background:linear-gradient(135deg,#0a2b6b 0%,#0b4f9c 52%,#00aeef 100%);">
-  <img src="{$logoSrc}" alt="SEDERG_PAY" style="height:42px;width:auto;display:block;filter:drop-shadow(0 4px 12px rgba(0,0,0,.25));" />
+  <img src="{$logoSrc}" alt="SEDERG_PAY" style="height:42px;width:auto;display:block;" />
   <p style="margin:10px 0 0;color:rgba(255,255,255,.82);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;">Comprobante de operación</p>
 </td></tr>
 <tr><td style="padding:34px 40px;">
@@ -247,7 +246,7 @@ public function sendNotification(string $email, string $firstName, string $title
     $safeTitle = $esc($title);
     $safeBody = $esc($body);
     $safeAppUrl = $esc($this->appUrl());
-    $logoSrc = $this->logoSource();
+    $logoSrc = $this->logoSource(true);
     $subject = 'SEDERG_PAY — ' . $title;
 
     $lines = ["Hola {$firstName}", '', $body, '', 'Puedes consultar los detalles en tu cuenta de SEDERG_PAY.'];
@@ -258,7 +257,7 @@ public function sendNotification(string $email, string $firstName, string $title
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:36px 12px;background:#eef3fa;"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#ffffff;border-radius:24px;overflow:hidden;border:1px solid #dde6f2;box-shadow:0 24px 60px rgba(15,31,61,.12);">
 <tr><td style="padding:26px 40px;background:linear-gradient(135deg,#0a2b6b 0%,#0b4f9c 52%,#00aeef 100%);">
-  <img src="{$logoSrc}" alt="SEDERG_PAY" style="height:42px;width:auto;display:block;filter:drop-shadow(0 4px 12px rgba(0,0,0,.25));" />
+  <img src="{$logoSrc}" alt="SEDERG_PAY" style="height:42px;width:auto;display:block;" />
   <p style="margin:10px 0 0;color:rgba(255,255,255,.82);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;">Notificacion</p>
 </td></tr>
 <tr><td style="padding:34px 40px;">
@@ -367,13 +366,13 @@ public function sendKycStatusChange(string $email, string $firstName, string $st
         $noteBlock = '<p style="margin:0 0 20px;font-size:14px;color:#71809d;">' . $esc($note) . '</p>';
     }
 
-    $logoSrc = $this->logoSource();
+    $logoSrc = $this->logoSource(true);
     $html = <<<HTML
 <!doctype html><html lang="es"><body style="margin:0;background:#eef3fa;color:#0f1f3d;font-family:'Inter',Arial,Helvetica,sans-serif;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:36px 12px;background:#eef3fa;"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#ffffff;border-radius:24px;overflow:hidden;border:1px solid #dde6f2;box-shadow:0 24px 60px rgba(15,31,61,.12);">
 <tr><td style="padding:26px 40px;background:linear-gradient(135deg,#0a2b6b 0%,#0b4f9c 52%,#00aeef 100%);">
-  <img src="{$logoSrc}" alt="SEDERG_PAY" style="height:42px;width:auto;display:block;filter:drop-shadow(0 4px 12px rgba(0,0,0,.25));" />
+  <img src="{$logoSrc}" alt="SEDERG_PAY" style="height:42px;width:auto;display:block;" />
   <p style="margin:10px 0 0;color:rgba(255,255,255,.82);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;">Verificacion de identidad</p>
 </td></tr>
 <tr><td style="padding:34px 40px;">
@@ -422,13 +421,13 @@ public function sendKycReviewRequested(array $recipients, string $customerName, 
         . "Documentos adjuntos: {$documentCount}\n\n"
         . "Revisalo en el modulo de administracion: {$appUrl}";
 
-    $logoSrc = $this->logoSource();
+    $logoSrc = $this->logoSource(true);
     $html = <<<HTML
 <!doctype html><html lang="es"><body style="margin:0;background:#eef3fa;color:#0f1f3d;font-family:'Inter',Arial,Helvetica,sans-serif;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:36px 12px;background:#eef3fa;"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#ffffff;border-radius:24px;overflow:hidden;border:1px solid #dde6f2;box-shadow:0 24px 60px rgba(15,31,61,.12);">
 <tr><td style="padding:26px 40px;background:linear-gradient(135deg,#0a2b6b 0%,#0b4f9c 52%,#00aeef 100%);">
-  <img src="{$logoSrc}" alt="SEDERG_PAY" style="height:42px;width:auto;display:block;filter:drop-shadow(0 4px 12px rgba(0,0,0,.25));" />
+  <img src="{$logoSrc}" alt="SEDERG_PAY" style="height:42px;width:auto;display:block;" />
   <p style="margin:10px 0 0;color:rgba(255,255,255,.82);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;">Administracion</p>
 </td></tr>
 <tr><td style="padding:34px 40px;">
@@ -538,52 +537,47 @@ private function buildVerificationUrl(string $email, string $token): string
     return $appUrl . '/?verify_email=' . rawurlencode($email) . '&token=' . rawurlencode($token);
 }
 
-private function getLogoImage(): ?array
+/**
+ * Devuelve una URL HTTPS publica al logotipo del correo.
+ *
+ * Los clientes de correo (Gmail, Outlook, Apple Mail) bloquean las imagenes
+ * `data:` y muchos proveedores las eliminan al sanitarizar el HTML. Una URL
+ * absoluta es la unica forma fiable de que la imagen llegue al destinatario.
+ */
+private function logoSource(bool $inverted = false): string
 {
-    // El logotipo se busca primero en una ruta versionada (resources/brand) y
-    // despues en los assets publicados de Yii. La version invertida se usa en
-    // las cabeceras oscuras de los correos.
-    $candidates = [
-        __DIR__ . '/../../../resources/brand/sederg-pay-logo-inverted.png',
-        __DIR__ . '/../../../resources/brand/sederg-pay-logo.png',
-        __DIR__ . '/../../../web/assets/sederg-pay-logo-inverted.png',
-        __DIR__ . '/../../../web/assets/sederg-pay-logo.png',
-    ];
-    foreach ($candidates as $path) {
-        if (!is_file($path)) {
-            continue;
-        }
-        $data = @file_get_contents($path);
-        if ($data === false || $data === '') {
-            continue;
-        }
-
-        return [
-            'cid' => 'logo',
-            'data' => $data,
-            'mime' => 'image/png',
-            'path' => $path,
-        ];
+    $name = $inverted ? 'logo-email-inverted.png' : 'logo-email.png';
+    $envName = $inverted ? 'SEDERG_EMAIL_LOGO_INVERTED_URL' : 'SEDERG_EMAIL_LOGO_URL';
+    $override = trim((string) getenv($envName));
+    if ($override !== '' && $this->isUsableLogoUrl($override)) {
+        return htmlspecialchars($override, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
-    return null;
+    $appUrl = rtrim((string) (getenv('SEDERG_APP_URL') ?: ''), '/');
+    $derived = $appUrl === '' ? '' : $appUrl . '/assets/sederg-pay/' . $name;
+    if ($this->isUsableLogoUrl($derived)) {
+        return htmlspecialchars($derived, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    // Dominio publico por defecto: el sitio de Pages sirve estos PNG.
+    $fallback = 'https://sedergsoft.github.io/SedergPay_oficial/assets/sederg-pay/' . $name;
+
+    return htmlspecialchars($fallback, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-/**
- * Devuelve el origen de la imagen del logotipo.
- *
- * Se incrusta como data URI (no como cid) porque muchos clientes de correo
- * no renderizan imagenes cid y el logotipo se veria roto o invisible. Si no
- * hay fichero disponible, se usa el logotipo embebido en el propio codigo.
- */
-private function logoSource(): string
+private function isUsableLogoUrl(string $url): bool
 {
-    $logo = $this->getLogoImage();
-    if ($logo !== null) {
-        return 'data:image/png;base64,' . base64_encode($logo['data']);
+    $parts = parse_url($url);
+    if (!is_array($parts)) {
+        return false;
+    }
+    $scheme = (string) ($parts['scheme'] ?? '');
+    $host = (string) ($parts['host'] ?? '');
+    if ($scheme === 'https' && $host !== '') {
+        return true;
     }
 
-    return 'data:image/png;base64,' . self::LOGO_BASE64;
+    return $scheme === 'http' && in_array($host, ['localhost', '127.0.0.1'], true);
 }
 
 private function sendMessage(string $email, string $subject, string $body, string $html, ?array $config = null): void
@@ -733,7 +727,6 @@ private function buildMimeMessage(string $from, string $to, string $subject, str
         'MIME-Version: 1.0',
     ];
 
-    $logo = $this->getLogoImage();
     $headers[] = 'Content-Type: multipart/alternative; boundary="' . $altBoundary . '"';
 
     return implode("\r\n", $headers) . "\r\n\r\n" . $alternative;
