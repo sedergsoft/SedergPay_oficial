@@ -66,9 +66,17 @@ tipográfica existente en `index.html`, sin duplicar estilos.
 ## Regeneración de assets
 
 ```bash
-python frontend/scripts/generate_brand_paths.py   # contornos del wordmark/lema
+python frontend/scripts/generate_brand_paths.py   # isotipo desde sedergpay.png + maestros SVG
 python frontend/scripts/generate_pwa_icons.py     # favicon, PWA, social preview y logos de correo
 ```
+
+El isotipo se traza desde
+`identidad visual/SEDERG_PAY_Master_Contornos_Corregidos/sedergpay.png` (o desde
+la copia embebida en `_raster_embedded_backup/isotipo_master-raster.svg`). El
+trazo separa azul y rojo, los convierte a contornos Bézier con `potrace` y
+normaliza al viewBox `145x120` sin deformar la proporción. El generador también
+reescribe los cinco SVG maestros de esa carpeta. Requiere `numpy`, `Pillow` y
+`potrace`.
 
 Los PNG de correo se publican en `frontend/public/assets/sederg-pay/` y se
 referencian desde `VerificationMailer` mediante URL absoluta (variables
@@ -80,11 +88,9 @@ era el caso anterior y dejaba la imagen rota.
 
 ## Pendiente de aprobación de diseño
 
-- El isotipo se basa en el trazado vectorial de
-  `identidad visual/SEDERG_PAY_Master_Contornos_Corregidos/isotipo_master.svg`,
-  que es la reconstrucción más fiel al tablero Stage 4. Sus propios README
-  advierten que los contornos y los degradados internos requieren retoque manual
-  antes de considerarlo master definitivo de marca registrada.
+- El isotipo se genera desde el PNG aprobado `sedergpay.png`, no desde una
+  reconstrucción manual. El README de la carpeta maestro recomienda revisión
+  vectorial manual antes de usarlo como master definitivo de marca registrada.
 - El wordmark y el lema se generan con Montserrat/Inter siguiendo los maestros
   vectoriales de `SEDERG_PAY_Logo_SVG_y_Prompt`, cuya guía también pide verificar
   el lettering frente al tablero aprobado. No se han alterado proporciones,

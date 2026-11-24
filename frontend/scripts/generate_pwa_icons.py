@@ -42,19 +42,25 @@ def defs(data: dict) -> str:
     ) + "</defs>"
 
 
-def symbol(data: dict, scale: float, dy: float, fill: str | None = None) -> str:
+def symbol(data: dict, height: float, fill: str | None = None) -> str:
+    """Centra el isotipo en un tile de 145 px sin deformar su proporción."""
     paths = data["isotipo"]["paths"]
     body = "".join(
         f'<path d="{p["d"]}" fill="{fill or f"url(#{p["fill"]})"}"/>' for p in paths
     )
-    return f'<g transform="translate({72.5 * (1 - scale):.3f} {dy:.3f}) scale({scale})">{body}</g>'
+    view_width, view_height = data["isotipo"]["viewBox"][2:]
+    scale = height / view_height
+    width = view_width * scale
+    x = (145 - width) / 2
+    y = (145 - height) / 2
+    return f'<g transform="translate({x:.3f} {y:.3f}) scale({scale:.6f})">{body}</g>'
 
 
-def svg(data: dict, *, scale: float, dy: float, background: str | None = None, fill: str | None = None) -> str:
+def svg(data: dict, *, height: float, background: str | None = None, fill: str | None = None) -> str:
     bg = f'<rect width="145" height="145" fill="{background}"/>' if background else ""
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" width="145" height="145" viewBox="0 0 145 145">'
-        + defs(data) + bg + symbol(data, scale, dy, fill) + "</svg>"
+        + defs(data) + bg + symbol(data, height, fill) + "</svg>"
     )
 
 
@@ -155,14 +161,14 @@ def main() -> None:
     ICONS.mkdir(parents=True, exist_ok=True)
 
     # Favicon SVG y máscara Safari: símbolo solo, nunca el logo completo.
-    (PUBLIC / "favicon.svg").write_text(svg(data, scale=0.86, dy=22.6), encoding="utf-8")
+    (PUBLIC / "favicon.svg").write_text(svg(data, height=103), encoding="utf-8")
     (ICONS / "safari-pinned-tab.svg").write_text(
-        svg(data, scale=0.86, dy=22.6, fill=NAVY), encoding="utf-8"
+        svg(data, height=103, fill=NAVY), encoding="utf-8"
     )
 
     # Transparente: favicon PNG y tamaños PWA "any".
     transparent = TEMP / "symbol-transparent-1024.png"
-    raster(svg(data, scale=0.86, dy=22.6), transparent)
+    raster(svg(data, height=103), transparent)
     for size in (16, 32, 48, 192, 512):
         resize(transparent, ICONS / f"icon-{size}.png", size)
     resize(transparent, ICONS / "favicon-16.png", 16)
@@ -171,12 +177,12 @@ def main() -> None:
 
     # Apple touch: tile claro opaco con padding amplio.
     apple = TEMP / "symbol-apple-1024.png"
-    raster(svg(data, scale=0.72, dy=30.7, background=SOFT), apple)
+    raster(svg(data, height=86, background=SOFT), apple)
     resize(apple, ICONS / "apple-touch-icon-180.png", 180)
 
     # Maskable: tile navy con símbolo negativo dentro del área segura central.
     maskable = TEMP / "symbol-maskable-1024.png"
-    raster(svg(data, scale=0.62, dy=36.5, background=NAVY, fill="#FFFFFF"), maskable)
+    raster(svg(data, height=74, background=NAVY, fill="#FFFFFF"), maskable)
     resize(maskable, ICONS / "icon-maskable-512.png", 512)
 
     manifest = {
