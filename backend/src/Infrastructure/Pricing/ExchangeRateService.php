@@ -295,21 +295,43 @@ final class ExchangeRateService
         return $this->normalizeRateRow($row);
     }
 
-    private function findPrevious(string $base, string $quote, string $source, string $beforeValidFrom): ?array
+    /**
+     * Ultima tasa anterior de la misma fuente con un valor distinto del actual.
+     *
+     * La fuente oficial se consulta cada minuto y `saveOfficial()` inserta una
+     * fila nueva aunque el valor no haya cambiado. Comparar contra esa fila
+     * duplicada hacia que toda variacion fuera `flat`. Al excluir las tasas
+     * iguales a la vigente se compara siempre contra el ultimo cambio real.
+     *
+     * @param array{rate: string, valid_from?: string, id?: string|null} $rate
+     */
+    private function findPrevious(string $base, string $quote, string $source, array $rate): ?array
     {
+        $currentRate = (string) $rate['rate'];
+        $currentId = isset($rate['id']) ? (string) $rate['id'] : null;
+        $conditions = "base_currency = :base AND quote_currency = :quote AND source = :source
+               AND rate <> :current_rate";
+        $params = [
+            ':base' => $base,
+            ':quote' => $quote,
+            ':source' => $source,
+            ':current_rate' => $currentRate,
+        ];
+        if ($currentId !== null && $currentId !== '') {
+            $conditions .= ' AND id < :current_id';
+            $params[':current_id'] = $currentId;
+        } else {
+            $conditions .= ' AND valid_from < :before';
+            $params[':before'] = (string) ($rate['valid_from'] ?? 'now');
+        }
+
         $row = $this->db->createCommand(
             "SELECT id, rate, source, valid_from, created_at
              FROM {{%exchange_rates}}
-             WHERE base_currency = :base AND quote_currency = :quote AND source = :source
-               AND valid_from < :before
-             ORDER BY valid_from DESC
+             WHERE {$conditions}
+             ORDER BY valid_from DESC, id DESC
              LIMIT 1",
-            [
-                ':base' => $base,
-                ':quote' => $quote,
-                ':source' => $source,
-                ':before' => $beforeValidFrom,
-            ]
+            $params
         )->queryOne();
 
         if ($row === false) {
@@ -416,21 +438,16 @@ final class ExchangeRateService
         $effectiveDate = isset($rate['effective_date']) ? (string) $rate['effective_date'] : (new DateTimeImmutable($validFrom))->format('Y-m-d');
 
         $previous = null;
-        $variationAbsolute = null;
-        $variationPercent = null;
-        $variationDirection = 'unknown';
+        $variation = RateVariation::calculate((string) $rate['rate'], null);
         if ($source !== '' && isset($rate['valid_from'])) {
-            $previous = $this->findPrevious($base, $quote, $source, (string) $rate['valid_from']);
+            $previous = $this->findPrevious($base, $quote, $source, $rate);
             if ($previous !== null) {
-                $prevRate = (string) $previous['rate'];
-                $currRate = (string) $rate['rate'];
-                $variationAbsolute = bcsub($currRate, $prevRate, 10);
-                $variationDirection = bccomp($variationAbsolute, '0', 10) === 0 ? 'flat' : (bccomp($variationAbsolute, '0', 10) > 0 ? 'up' : 'down');
-                if (bccomp($prevRate, '0', 10) !== 0) {
-                    $variationPercent = bcmul(bcdiv($variationAbsolute, $prevRate, 12), '100', 10);
-                }
+                $variation = RateVariation::calculate((string) $rate['rate'], (string) $previous['rate']);
             }
         }
+        $variationAbsolute = $variation['absolute'];
+        $variationPercent = $variation['percent'];
+        $variationDirection = $variation['direction'];
 
         $stale = !empty($rate['stale']);
         $staleReason = $rate['stale_reason'] ?? null;
