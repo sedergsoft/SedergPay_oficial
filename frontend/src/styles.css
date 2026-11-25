@@ -31,6 +31,18 @@
   --surface-2: #EFEDE7;
   --line:      #E7E4DC;
 
+  /* Cintillo de tasas: se redefine por familia/modo de tema */
+  --rate-ticker-border: var(--coral-100);
+  --rate-ticker-bg: linear-gradient(110deg, var(--coral-100), #FFDAD4);
+  --rate-ticker-fg: #B7331D;
+  --rate-ticker-meta: var(--ink-600);
+  --rate-ticker-up-fg: #047857;
+  --rate-ticker-up-bg: var(--jade-100);
+  --rate-ticker-down-fg: #B7331D;
+  --rate-ticker-down-bg: var(--coral-100);
+  --rate-ticker-flat-fg: var(--ink-600);
+  --rate-ticker-flat-bg: var(--surface-2);
+
   /* Tipografía */
   --font-display: "Manrope", "Inter", system-ui, sans-serif;
   --font-ui:      "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -219,22 +231,22 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 }
 
 /* ---------- Ticker de tipo de cambio (anuncios de bolsa) ---------- */
-.rate-ticker { position: relative; display: flex; overflow: hidden; width: 100%; margin: 0 0 18px; padding: 12px 16px; border: 1px solid var(--coral-100); border-radius: 14px; color: var(--coral-600); background: linear-gradient(110deg, var(--coral-100), var(--coral-500)); font-size: .84rem; }
+.rate-ticker { position: relative; display: flex; overflow: hidden; width: 100%; margin: 0 0 18px; padding: 12px 16px; border: 1px solid var(--rate-ticker-border); border-radius: 14px; color: var(--rate-ticker-fg); background: var(--rate-ticker-bg); font-size: .84rem; }
 .rate-ticker-track { display: flex; width: max-content; flex-shrink: 0; animation: rate-ticker-scroll var(--rate-ticker-duration, 45s) linear infinite; }
 .rate-ticker:hover .rate-ticker-track { animation-play-state: paused; }
 .rate-ticker-group { display: flex; align-items: center; gap: 44px; padding-right: 44px; }
 .rate-ticker-item { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
-.rate-ticker-item strong { color: var(--coral-600); font-weight: 800; font-variant-numeric: tabular-nums; }
-.rate-ticker-item span { color: var(--ink-600); font-size: .76rem; font-variant-numeric: tabular-nums; }
+.rate-ticker-item strong { color: var(--rate-ticker-fg); font-weight: 800; font-variant-numeric: tabular-nums; }
+.rate-ticker-item span { color: var(--rate-ticker-meta); font-size: .76rem; font-variant-numeric: tabular-nums; }
 .rate-ticker-item .rate-ticker-change {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 3px 8px; border-radius: 999px;
-  color: var(--jade-600, #0B8A63); background: var(--jade-100, #E8F9EF);
+  color: var(--rate-ticker-up-fg); background: var(--rate-ticker-up-bg);
   font-size: .74rem; font-weight: 800; font-variant-numeric: tabular-nums;
 }
-.rate-ticker-item .rate-ticker-change.down { color: var(--coral-600, #E8503A); background: var(--coral-100, #FDEDEE); }
+.rate-ticker-item .rate-ticker-change.down { color: var(--rate-ticker-down-fg); background: var(--rate-ticker-down-bg); }
 .rate-ticker-item .rate-ticker-change.flat,
-.rate-ticker-item .rate-ticker-change.unknown { color: var(--ink-400, #8A93A3); background: var(--surface-2, #EAF0F7); }
+.rate-ticker-item .rate-ticker-change.unknown { color: var(--rate-ticker-flat-fg); background: var(--rate-ticker-flat-bg); }
 @keyframes rate-ticker-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) { .rate-ticker-track { animation: none; } }
 
@@ -1056,6 +1068,14 @@ td,th { border-bottom:1px solid #E5EDF5; }
   --amber-500:#F5C05A; --amber-100:#3A2E15;
   --surface-0:#131C2E; --surface-1:#0B1220; --surface-2:#1A2438;
   --line:#232F45;
+  --rate-ticker-border:#4A2A26;
+  --rate-ticker-bg:linear-gradient(105deg,#3A1E1A,#2A1414);
+  --rate-ticker-fg:#FF8A72;
+  --rate-ticker-meta:#A7B0C3;
+  --rate-ticker-up-fg:var(--jade-600);
+  --rate-ticker-down-fg:var(--coral-600);
+  --rate-ticker-down-bg:#4A2A26;
+  --rate-ticker-flat-fg:var(--ink-600);
   --font-display:"Inter","Roboto",system-ui,sans-serif; --font-ui:"Inter","Roboto",system-ui,sans-serif;
   --radius-s:10px; --radius-m:16px; --radius-l:22px;
   --shadow-1:0 2px 8px rgba(2,6,23,.45),0 12px 28px rgba(2,6,23,.5);
@@ -1125,8 +1145,6 @@ td,th { border-bottom:1px solid #E5EDF5; }
 :root[data-theme='dark'] .landing-footer { border-top-color: var(--line); color:#6C7688; }
 :root[data-theme='dark'] .landing-calculator .calculator { background: var(--surface-0); border-color: var(--line); }
 
-:root[data-theme='dark'] .rate-ticker { border-color:#4A2A26; color:#FF8A72; background:linear-gradient(105deg,#3A1E1A,#2A1414); }
-:root[data-theme='dark'] .rate-ticker span { color:#A7B0C3; }
 :root[data-theme='dark'] .menu, :root[data-theme='dark'] .card, :root[data-theme='dark'] .transfer-card, :root[data-theme='dark'] .feature, :root[data-theme='dark'] .landing-rate { background: var(--surface-0); border-color: var(--line); }
 :root[data-theme='dark'] .menu { background: var(--surface-0); }
 :root[data-theme='dark'] .nav-button { color:#A7B0C3; background:transparent !important; }
@@ -1232,6 +1250,13 @@ td,th { border-bottom:1px solid #E5EDF5; }
   --surface-2: #eef4fb;
   --line: rgba(15, 23, 42, .09);
 
+  --rate-ticker-border: var(--glass-border);
+  --rate-ticker-bg: linear-gradient(110deg, rgba(255, 241, 242, .95), rgba(254, 205, 211, .95));
+  --rate-ticker-fg: #9F1239;
+  --rate-ticker-up-fg: var(--jade-600);
+  --rate-ticker-down-fg: #9F1239;
+  --rate-ticker-flat-fg: var(--ink-600);
+
   --radius-s: 12px;
   --radius-m: 18px;
   --radius-l: 26px;
@@ -1280,6 +1305,15 @@ td,th { border-bottom:1px solid #E5EDF5; }
   --surface-1: #0a0f1c;
   --surface-2: #161f31;
   --line: rgba(255, 255, 255, .10);
+
+  --rate-ticker-border: var(--glass-border);
+  --rate-ticker-bg: linear-gradient(110deg, var(--coral-100), var(--indigo-100));
+  --rate-ticker-fg: var(--coral-600);
+  --rate-ticker-meta: var(--ink-600);
+  --rate-ticker-up-fg: var(--jade-600);
+  --rate-ticker-down-fg: var(--coral-600);
+  --rate-ticker-down-bg: var(--surface-2);
+  --rate-ticker-flat-fg: var(--ink-600);
 
   --radius-s: 12px;
   --radius-m: 18px;
@@ -1530,12 +1564,6 @@ td,th { border-bottom:1px solid #E5EDF5; }
   background: var(--glass-bg);
   backdrop-filter: blur(var(--glass-blur));
   -webkit-backdrop-filter: blur(var(--glass-blur));
-}
-
-:root[data-theme='aurora'] .rate-ticker,
-:root[data-theme='aurora-dark'] .rate-ticker {
-  border-color: var(--glass-border);
-  background: linear-gradient(110deg, rgba(255, 241, 242, .95), rgba(254, 205, 211, .95));
 }
 
 :root[data-theme='aurora'] .settings-group,
@@ -1855,6 +1883,13 @@ td,th { border-bottom:1px solid #E5EDF5; }
   --surface-2: #ebf3f9;
   --line: #d8e9f3;
 
+  --rate-ticker-border: var(--line);
+  --rate-ticker-bg: linear-gradient(110deg, rgba(223,242,255,.95), rgba(235,243,249,.95));
+  --rate-ticker-fg: var(--indigo-700);
+  --rate-ticker-down-fg: var(--coral-600);
+  --rate-ticker-down-bg: #fff1e8;
+  --rate-ticker-flat-fg: var(--ink-600);
+
   --font-display: "Manrope", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-ui: "Inter", "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
 
@@ -1896,6 +1931,15 @@ td,th { border-bottom:1px solid #E5EDF5; }
   --surface-1: #03131b;
   --surface-2: #102e48;
   --line: #174e7f;
+
+  --rate-ticker-border: var(--line);
+  --rate-ticker-bg: linear-gradient(110deg, rgba(16,46,72,.95), rgba(17,60,96,.95));
+  --rate-ticker-fg: var(--indigo-700);
+  --rate-ticker-meta: var(--ink-600);
+  --rate-ticker-up-fg: var(--jade-600);
+  --rate-ticker-down-fg: var(--coral-600);
+  --rate-ticker-down-bg: #3a2414;
+  --rate-ticker-flat-fg: var(--ink-600);
 
   --font-display: "Manrope", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-ui: "Inter", "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -2205,16 +2249,6 @@ td,th { border-bottom:1px solid #E5EDF5; }
 
 :root[data-theme='mulen'] .row:hover,
 :root[data-theme='mulen-dark'] .row:hover { background: var(--surface-2); }
-
-:root[data-theme='mulen'] .rate-ticker,
-:root[data-theme='mulen-dark'] .rate-ticker {
-  border-color: var(--line);
-  background: linear-gradient(110deg, rgba(223,242,255,.95), rgba(235,243,249,.95));
-  color: var(--indigo-700);
-}
-:root[data-theme='mulen-dark'] .rate-ticker {
-  background: linear-gradient(110deg, rgba(16,46,72,.95), rgba(17,60,96,.95));
-}
 
 :root[data-theme='mulen'] .status-pill,
 :root[data-theme='mulen-dark'] .status-pill { background: var(--indigo-100); color: var(--indigo-700); }
