@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AreaSeries, ColorType, CrosshairMode, LineSeries, LineStyle, LineType, createChart, createSeriesMarkers } from 'lightweight-charts';
 import type { IChartApi, ISeriesApi, ISeriesMarkersPluginApi, Time } from 'lightweight-charts';
 import type { ExchangeRateHistoryPoint } from './api';
+import { variationArrow, variationFromHistory, variationPercentText } from './rateVariation';
 import { THEME_EVENT } from './theme';
 
 // -----------------------------------------------------------------------------
@@ -15,8 +16,8 @@ import { THEME_EVENT } from './theme';
 //    fuente oficial.
 //  - Administrador (`admin_override`): linea escalonada ambar, el valor fijado
 //    a mano y vigente hasta que se reemplaza.
-// El porcentaje de la cabecera se calcula sobre la serie que esta gobernando
-// las cotizaciones (`activeSource`), nunca sobre una mezcla de ambas.
+// El porcentaje de la cabecera es la variacion entre las dos ultimas tasas
+// distintas de la serie que gobierna (`activeSource`), nunca una mezcla.
 //
 // Otras correcciones respecto al grafico SVG anterior:
 //  - `effective_date` llega como 'YYYY-MM-DD'. Se parsea a mediodia LOCAL:
@@ -299,29 +300,33 @@ export default function RateChart({ points, base, quote, locale, labels, activeS
     chart.timeScale().fitContent();
   }, [data, theme, locale, adminEnabled, showAdminMarkers]);
 
-  // Variacion de la serie que gobierna; si aun no tiene dos puntos, la otra.
-  const primary = adminIsActive
-    ? (adminSeries.length >= 2 ? adminSeries : data.official)
-    : (data.official.length >= 2 ? data.official : adminSeries);
-  const primarySource: RateSource = adminIsActive && adminSeries.length >= 2 ? 'admin' : 'official';
-  const first = primary[0];
-  const last = primary[primary.length - 1];
-  const delta = primary.length >= 2 ? last.value - first.value : 0;
-  const change = primary.length >= 2 && first.value !== 0 ? (delta / first.value) * 100 : 0;
-  const direction = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
+  // Variacion entre las dos ultimas tasas DISTINTAS de la serie que gobierna
+  // las cotizaciones (la misma regla que el badge de la tarjeta). El historial
+  // guarda una fila por minuto con el mismo valor, asi que comparar primera vs.
+  // ultima del periodo daba un porcentaje de periodo, no la variacion real.
+  const governingPoints = points.filter((point) => {
+    const isAdmin = sourceOf(point) === 'admin';
+    return adminIsActive ? isAdmin : !isAdmin;
+  });
+  const variation = variationFromHistory(governingPoints);
+  const direction = variation.direction;
+  const changeText = variationPercentText(variation, locale);
+  const variationTitle = variation.currentRate !== null && variation.previousRate !== null
+    ? `${formatRate(Number(variation.currentRate), locale)} ← ${formatRate(Number(variation.previousRate), locale)}`
+    : undefined;
   const sourceLabel = (source: RateSource) => (source === 'admin' ? labels.admin : labels.official);
 
   const summary = [
     `${base}/${quote}`,
     lastOfficial && `${labels.official} ${formatRate(lastOfficial.value, locale)}`,
     adminEnabled && lastAdmin && `${labels.admin} ${formatRate(lastAdmin.value, locale)}`,
-    primary.length >= 2 && `${change >= 0 ? '+' : ''}${change.toFixed(2)}%`,
+    changeText,
   ].filter(Boolean).join(' · ');
 
   return <div className="rate-chart">
     <div className="rate-chart-header">
       <span className="rate-chart-pair">{base}/{quote}</span>
-      {primary.length >= 2 && <span className={`rate-chart-change ${direction}`}>{direction === 'up' ? '▲' : direction === 'down' ? '▼' : '•'} {change >= 0 ? '+' : ''}{change.toFixed(2)}% <small>{sourceLabel(primarySource)}</small></span>}
+      {variation.percent !== null && <span className={`rate-chart-change ${direction}`} title={variationTitle}>{variationArrow(direction)} {changeText} <small>{sourceLabel(adminIsActive ? 'admin' : 'official')}</small></span>}
       {showHover && hover && <span className="rate-chart-hover">{formatRate(hover.value, locale)} · {sourceLabel(hover.source)} · {formatDay(hover.time, locale, true)}</span>}
     </div>
     {showLegend && (lastOfficial || (showAdmin && lastAdmin)) && <div className="rate-chart-legend">

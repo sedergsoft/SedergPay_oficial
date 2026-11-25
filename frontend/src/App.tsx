@@ -9,6 +9,7 @@ import { getButtonMode, onButtonModeChange, setButtonMode, ButtonMode } from './
 import { ThemeId, THEMES, THEME_EVENT, THEME_SETTING_KEY, applyTheme, fetchPlatformTheme, getInitialTheme, getStoredOverride, normalizeTheme, themeById, toggleMode } from './theme';
 import { Logo } from './brand/Logo';
 import { LogoContext } from './brand/logoAssets';
+import { variationArrow, variationFromApi, variationFromHistory, variationText } from './rateVariation';
 
 // Lightweight Charts (~171 kB) viaja en su propio chunk: se descarga solo al
 // montar el historial de tasas, no al abrir la aplicacion.
@@ -352,14 +353,17 @@ function LandingRateCard({ language }: { language: Language }) {
   const statusText = isStale ? text('landing.rateCached') : text('landing.rateLive');
   const flagBase = `${import.meta.env.BASE_URL}assets/sederg-pay/flags`;
 
-  const renderPair = (pair: ExchangeRate, fromFlag: string, toFlag: string, fromAlt: string, toAlt: string) => {
-    const variation = pair.variation_direction ?? 'unknown';
-    const hasVariation = variation === 'up' || variation === 'down';
-    const variationAbs = pair.variation_absolute ? Number(pair.variation_absolute) : null;
-    const variationPct = pair.variation_percent ? Number(pair.variation_percent) : null;
-    const variationText = hasVariation && variationAbs !== null
-      ? `${variation === 'up' ? '+' : ''}${variationAbs.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 6 })}${variationPct !== null ? ` (${variation === 'up' ? '+' : ''}${variationPct.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%)` : ''}`
-      : text('landing.rateNoVariation');
+  const renderPair = (pair: ExchangeRate, historyPoints: ExchangeRateHistoryPoint[], fromFlag: string, toFlag: string, fromAlt: string, toAlt: string) => {
+    // Tanto el badge como el grafico usan la misma definicion: variacion entre
+    // las dos ultimas tasas distintas del historial de la fuente vigente.
+    const fromHistory = variationFromHistory(historyPoints, pair.source);
+    const variation = fromHistory.direction !== 'unknown' ? fromHistory : variationFromApi(pair);
+    const direction = variation.direction;
+    const shownText = variationText(variation, locale, text('landing.rateNoVariation'));
+    const directionHint = direction === 'up' ? text('landing.rateVariationUp')
+      : direction === 'down' ? text('landing.rateVariationDown')
+        : direction === 'flat' ? text('landing.rateVariationFlat')
+          : text('landing.rateVariationUnknown');
     return (
       <div className="exchange-rate-pair" aria-label={`${pair.base_currency} a ${pair.quote_currency}`}>
         <div className="exchange-rate-main">
@@ -367,7 +371,7 @@ function LandingRateCard({ language }: { language: Language }) {
           <div className="exchange-rate-symbol" aria-hidden="true">⇒</div>
           <div className="exchange-rate-leg"><div><strong className="exchange-rate-value">{Number(pair.rate).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 6 })} {pair.quote_currency}</strong></div><img className="exchange-rate-flag" src={`${flagBase}/${toFlag}`} alt={toAlt} /></div>
         </div>
-        <div className={`exchange-rate-variation ${variation}`}><span className="exchange-rate-arrow" aria-hidden="true">{variation === 'up' ? '↑' : variation === 'down' ? '↓' : '•'}</span><span>{variationText}</span></div>
+        <div className={`exchange-rate-variation ${direction}`} title={directionHint}><span className="exchange-rate-arrow" aria-hidden="true">{variationArrow(direction)}</span><span>{shownText}</span></div>
         <div className="exchange-rate-pair-meta"><span>{text('landing.rateUpdatedAt')}: {pair.effective_date}</span><span className="exchange-rate-sep">·</span><span>{pair.provenance || pair.source_label || '—'}</span></div>
       </div>
     );
@@ -383,8 +387,8 @@ function LandingRateCard({ language }: { language: Language }) {
       <p className="exchange-rate-subtitle"><span>{text('landing.rateUpdatedAt')}: {primary.effective_date}</span><span className="exchange-rate-sep">·</span><span>{provenance}</span></p>
       {isStale && <p className="exchange-rate-stale" role="status"><strong>{text('landing.rateStale')}:</strong> {staleReason || text('landing.rateStaleHint')}</p>}
       <div className="exchange-rate-pairs">
-        {renderPair(rubToCup, 'russia.svg', 'cuba.svg', 'Rusia', 'Cuba')}
-        {renderPair(cupToRub, 'cuba.svg', 'russia.svg', 'Cuba', 'Rusia')}
+        {renderPair(rubToCup, history.rubToCup, 'russia.svg', 'cuba.svg', 'Rusia', 'Cuba')}
+        {renderPair(cupToRub, history.cupToRub, 'cuba.svg', 'russia.svg', 'Cuba', 'Rusia')}
       </div>
       <div className="rate-chart-section">
         <div className="rate-chart-section-head">
