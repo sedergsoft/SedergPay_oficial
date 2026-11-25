@@ -2364,6 +2364,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 .menu-head { display: none; }
 .menu-close { display: none; }
 .menu-overlay { display: none; }
+.menu-appearance { display: none; }
 .toolbar-user { flex: 1; min-width: 0; }
 @media (max-width: 900px) {
   .menu-toggle { display: inline-flex; }
@@ -2374,11 +2375,17 @@ td,th { border-bottom:1px solid #E5EDF5; }
   .menu-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 10px; }
   .menu-head strong { display: block !important; padding: 0; }
   .menu-close { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--border, rgba(148,163,184,.25)); border-radius: 8px; background: transparent; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; }
+  /* Con el menú lateral disponible, tema e idioma viven en la cabecera del menú. */
+  .app-header.has-menu-toggle .header-appearance { display: none; }
+  .app-header.has-menu-toggle .notification-bell { margin-left: auto; }
+  .menu-appearance { display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 0 8px 12px; border-bottom: 1px solid var(--border, rgba(148,163,184,.18)); margin-bottom: 8px; }
+  .menu-appearance .language-switch { --language-option-width: 34px; }
+  .menu-appearance .theme-toggle { width: 36px; height: 36px; }
   .workspace { grid-template-columns: 1fr !important; }
   .toolbar { gap: 10px; }
 }
 @media (min-width: 901px) {
-  .menu-toggle, .menu-overlay, .menu-close { display: none !important; }
+  .menu-toggle, .menu-overlay, .menu-close, .menu-appearance { display: none !important; }
   .menu-head strong { display: block; }
 }
 

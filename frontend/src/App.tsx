@@ -225,6 +225,7 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
       <div className={`menu-overlay ${menuOpen ? 'is-open' : ''}`} onClick={() => setMenuOpen(false)} aria-hidden="true" />
       <nav id="app-menu" className={`menu ${menuOpen ? 'is-open' : ''}`} aria-label={t("nav.platform")}>
         <div className="menu-head"><Logo context="sidebar" decorative /><strong>{t('nav.platform')}</strong><button type="button" className="menu-close" aria-label={t('nav.closeMenu')} onClick={() => setMenuOpen(false)}>×</button></div>
+        <div className="menu-appearance"><LanguageSwitch language={language} onChange={onLanguageChange} /><ThemeToggle theme={theme} onChange={onThemeChange} /></div>
         <NavButton icon="home" active={view === 'summary'} onClick={() => navigate('summary')}>{translate(language, 'nav.summary')}</NavButton>
         <NavButton icon="users" active={view === 'beneficiaries'} onClick={() => navigate('beneficiaries')}>{translate(language, 'nav.beneficiaries')}</NavButton>
         <NavButton icon="send" active={view === 'quote'} onClick={() => navigate('quote')}>{translate(language, 'nav.quote')}</NavButton>
@@ -1741,10 +1742,10 @@ function Header({ language, onLanguageChange, theme, onThemeChange, notification
       <Brand responsive />
     </div>
     <div className="header-tools">
-      {notification && <NotificationBell userId={notification.userId} unreadCount={notification.unreadCount} onUnreadChange={notification.onUnreadChange} onViewAll={notification.onViewAll} />}
       {actions}
       <span className="sandbox"><i /> {translate(language, 'common.sandbox')}</span>
-      <span className="header-appearance"><ThemeToggle theme={theme} onChange={onThemeChange} /><LanguageSwitch language={language} onChange={onLanguageChange} /></span>
+      <span className="header-appearance"><LanguageSwitch language={language} onChange={onLanguageChange} /><ThemeToggle theme={theme} onChange={onThemeChange} /></span>
+      {notification && <NotificationBell userId={notification.userId} unreadCount={notification.unreadCount} onUnreadChange={notification.onUnreadChange} onViewAll={notification.onViewAll} />}
     </div>
   </header>;
 }
