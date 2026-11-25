@@ -225,10 +225,6 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
       <div className={`menu-overlay ${menuOpen ? 'is-open' : ''}`} onClick={() => setMenuOpen(false)} aria-hidden="true" />
       <nav id="app-menu" className={`menu ${menuOpen ? 'is-open' : ''}`} aria-label={t("nav.platform")}>
         <div className="menu-head"><Logo context="sidebar" decorative /><strong>{t('nav.platform')}</strong><button type="button" className="menu-close" aria-label={t('nav.closeMenu')} onClick={() => setMenuOpen(false)}>×</button></div>
-        <div className="menu-preferences menu-preferences-mobile-only" aria-label={t('nav.preferences')}>
-          <ThemeToggle theme={theme} onChange={onThemeChange} />
-          <LanguageSwitch language={language} onChange={onLanguageChange} />
-        </div>
         <NavButton icon="home" active={view === 'summary'} onClick={() => navigate('summary')}>{translate(language, 'nav.summary')}</NavButton>
         <NavButton icon="users" active={view === 'beneficiaries'} onClick={() => navigate('beneficiaries')}>{translate(language, 'nav.beneficiaries')}</NavButton>
         <NavButton icon="send" active={view === 'quote'} onClick={() => navigate('quote')}>{translate(language, 'nav.quote')}</NavButton>
@@ -456,11 +452,16 @@ function Landing({ language, onLanguageChange, onLogin, onRegister, theme, onThe
   const swapCurrencies = () => { setFrom(to); setTo(from); };
   return <main className="landing">
     <header className="landing-header">
-      <Header language={language} onLanguageChange={onLanguageChange} theme={theme} onThemeChange={onThemeChange} />
-      <nav className="landing-actions" aria-label="Acceso">
-        <button className="landing-login" onClick={onLogin}>{text('common.login')}</button>
-        <button onClick={onRegister}>{text('common.register')} <span aria-hidden="true">→</span></button>
-      </nav>
+      <Header
+        language={language}
+        onLanguageChange={onLanguageChange}
+        theme={theme}
+        onThemeChange={onThemeChange}
+        actions={<nav className="landing-actions" aria-label="Acceso">
+          <button className="landing-login" onClick={onLogin}>{text('common.login')}</button>
+          <button onClick={onRegister}>{text('common.register')} <span aria-hidden="true">→</span></button>
+        </nav>}
+      />
     </header>
     <RateTicker />
     <section className="landing-hero">
@@ -1732,7 +1733,7 @@ function NotificationBell({ userId, unreadCount, onUnreadChange, onViewAll }: { 
   </div>;
 }
 
-function Header({ language, onLanguageChange, theme, onThemeChange, notification, menuControl }: { language: Language; onLanguageChange: (language: Language) => void; theme: ThemeId; onThemeChange: (theme: ThemeId) => void; notification?: { userId: string; unreadCount: number; onUnreadChange: (n: number) => void; onViewAll: () => void }; menuControl?: { open: boolean; toggle: () => void } }) {
+function Header({ language, onLanguageChange, theme, onThemeChange, notification, menuControl, actions }: { language: Language; onLanguageChange: (language: Language) => void; theme: ThemeId; onThemeChange: (theme: ThemeId) => void; notification?: { userId: string; unreadCount: number; onUnreadChange: (n: number) => void; onViewAll: () => void }; menuControl?: { open: boolean; toggle: () => void }; actions?: React.ReactNode }) {
   const t = useT();
   return <header className={menuControl ? 'app-header has-menu-toggle' : 'app-header'}>
     <div className="header-start">
@@ -1741,13 +1742,16 @@ function Header({ language, onLanguageChange, theme, onThemeChange, notification
     </div>
     <div className="header-tools">
       {notification && <NotificationBell userId={notification.userId} unreadCount={notification.unreadCount} onUnreadChange={notification.onUnreadChange} onViewAll={notification.onViewAll} />}
-      <span className={menuControl ? 'header-appearance' : undefined}><ThemeToggle theme={theme} onChange={onThemeChange} /><LanguageSwitch language={language} onChange={onLanguageChange} /></span>
+      {actions}
       <span className="sandbox"><i /> {translate(language, 'common.sandbox')}</span>
+      <span className="header-appearance"><ThemeToggle theme={theme} onChange={onThemeChange} /><LanguageSwitch language={language} onChange={onLanguageChange} /></span>
     </div>
   </header>;
 }
 function RateTicker() {
   const t = useT();
+  const language = useLanguage();
+  const locale = localeFor(language);
   const [rubToCup, setRubToCup] = useState<ExchangeRate | null>(null);
   const [cupToRub, setCupToRub] = useState<ExchangeRate | null>(null);
   const [error, setError] = useState('');
@@ -1759,10 +1763,24 @@ function RateTicker() {
   }, []);
   if (error) return <div className="alert brand-state"><Logo context="error" decorative /><span>{t('rate.unavailable')}</span></div>;
   if (!rubToCup || !cupToRub) return <div className="muted brand-state"><Logo context="loading" decorative /><span>{t('rate.loading')}</span></div>;
+  const legs = [
+    { rate: rubToCup, label: t('rate.rubToCup'), quote: 'CUP', base: 'RUB' },
+    { rate: cupToRub, label: t('rate.cupToRub'), quote: 'RUB', base: 'CUP' },
+  ];
   const groups = [0, 1].map((copy) => (
     <div className="rate-ticker-group" key={copy} aria-hidden={copy === 1}>
-      <span className="rate-ticker-item"><strong>{t('rate.rubToCup')}: {rubToCup.rate} CUP por RUB</strong><span>{rubToCup.source_label} · {rubToCup.effective_date}</span></span>
-      <span className="rate-ticker-item"><strong>{t('rate.cupToRub')}: {cupToRub.rate} RUB por CUP</strong><span>{cupToRub.source_label} · {cupToRub.effective_date}</span></span>
+      {legs.map(({ rate, label, quote, base }) => {
+        const variation = variationFromApi(rate);
+        const hintKey = variation.direction === 'up' ? 'landing.rateVariationUp'
+          : variation.direction === 'down' ? 'landing.rateVariationDown'
+            : variation.direction === 'flat' ? 'landing.rateVariationFlat'
+              : 'landing.rateVariationUnknown';
+        return <span className="rate-ticker-item" key={`${copy}-${base}-${quote}`}>
+          <strong>{label}: {rate.rate} {quote} por {base}</strong>
+          <span className={`rate-ticker-change ${variation.direction}`} title={t(hintKey)}>{variationArrow(variation.direction)} {variationText(variation, locale, t(hintKey))}</span>
+          <span>{rate.source_label} · {rate.effective_date}</span>
+        </span>;
+      })}
     </div>
   ));
   return <div className="rate-ticker" role="status"><div className="rate-ticker-track">{groups}</div></div>;
