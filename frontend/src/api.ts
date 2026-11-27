@@ -164,12 +164,14 @@ export type RemittanceDetail = Remittance & {
   state_events: Array<{ from_status: string | null; to_status: string; reason: string; created_at: string }>;
 };
 
+export type UserRole = 'customer' | 'admin' | 'remittance_manager';
+
 export type User = {
   public_id: string;
   email: string;
   first_name: string;
   last_name: string;
-  role: 'customer' | 'admin';
+  role: UserRole;
   status: string;
   two_factor_enabled?: boolean;
 };
@@ -193,7 +195,7 @@ export type AdminUser = {
   public_id: string;
   email: string;
   phone_e164: string | null;
-  role: 'customer' | 'admin';
+  role: UserRole;
   status: string;
   email_verified_at: string | null;
   created_at: string;
@@ -216,6 +218,86 @@ export type AdminDashboard = {
   statuses: Array<{ status: string; operations: number; send_amount: string; currency: string }>;
   total_users: number;
   total_remittances: number;
+};
+
+export type AccountingAccount = {
+  code: string;
+  name: string;
+  account_type: string;
+  currency: string;
+  balance: string;
+  role: string;
+};
+
+export type AccountingOverview = {
+  accounts: AccountingAccount[];
+  balances: Record<string, string>;
+};
+
+export type AccountingEntry = {
+  account_code: string;
+  direction: string;
+  amount: string;
+  currency: string;
+};
+
+export type AccountingMovement = {
+  id: number;
+  event_type: 'funds_received' | 'payout_delivered' | 'reversal';
+  status: string;
+  reason: string | null;
+  created_at: string;
+  reference: string;
+  description: string;
+  remittance_public_id: string;
+  remittance_reference: string;
+  remittance_status: string;
+  direction: string;
+  send_amount: string;
+  send_currency: string;
+  receive_amount: string;
+  receive_currency: string;
+  exchange_rate: string;
+  fee_amount: string;
+  fee_currency: string;
+  total_debit_amount: string;
+  reverses_reference: string | null;
+  entries: AccountingEntry[];
+};
+
+export type AccountingAuditNote = {
+  id: number;
+  note: string;
+  author: string;
+  created_at: string;
+};
+
+export type AccountingAuditItem = {
+  public_id: string;
+  reference: string;
+  direction: string;
+  status: string;
+  send_amount: string;
+  send_currency: string;
+  receive_amount: string;
+  receive_currency: string;
+  exchange_rate: string;
+  fee_amount: string;
+  fee_currency: string;
+  created_at: string;
+  flag_reason: string | null;
+  flagged_at: string | null;
+  notes_count: number;
+  notes: AccountingAuditNote[];
+};
+
+export type AccountingMovementFilters = {
+  event_type?: string;
+  remittance?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
 };
 
 export type FundingMethod = { code: string; name: string; method_type: string; provider_code: string | null; supports_dynamic_qr: boolean | number; requires_reference: boolean | number; country_code?: string; currency_code?: string; is_active?: boolean | number; configuration?: Record<string, unknown> | null };
@@ -358,6 +440,28 @@ export const api = {
   adminFundingAccounts: (userId: string) => request<{ accounts: FundingAccount[] }>('/api/v1/admin/funding-accounts', { headers: authHeaders(userId) }),
   createFundingAccount: (userId: string, body: Record<string, unknown>) => request<{ public_id: string; account_mask: string; routing_mask?: string | null; status: string; environment: string }>('/api/v1/admin/funding-accounts', { method: 'POST', headers: authHeaders(userId), body: JSON.stringify(body) }),
   updateFundingAccount: (userId: string, publicId: string, status: 'active' | 'inactive') => request<{ public_id: string; status: string }>(`/api/v1/admin/funding-accounts/${publicId}`, { method: 'PUT', headers: authHeaders(userId), body: JSON.stringify({ status }) }),
+  updateUserRole: (userId: string, publicId: string, role: UserRole) => request<{ public_id: string; role: UserRole }>(`/api/v1/admin/users/${publicId}/role`, {
+    method: 'PUT', headers: authHeaders(userId), body: JSON.stringify({ role }),
+  }),
+  accountingOverview: (userId: string) => request<AccountingOverview>('/api/v1/accounting/overview', { headers: authHeaders(userId) }),
+  accountingMovements: (userId: string, filters: AccountingMovementFilters = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== '') query.set(key, String(value));
+    });
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{ items: AccountingMovement[] }>(`/api/v1/accounting/movements${suffix}`, { headers: authHeaders(userId) });
+  },
+  accountingAudit: (userId: string) => request<{ items: AccountingAuditItem[] }>('/api/v1/accounting/audit', { headers: authHeaders(userId) }),
+  accountingAddNote: (userId: string, remittancePublicId: string, note: string) => request<{ id: number; note: string }>('/api/v1/accounting/audit/notes', {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify({ remittance_public_id: remittancePublicId, note }),
+  }),
+  accountingFlag: (userId: string, remittancePublicId: string, reason: string) => request<{ ok: boolean }>('/api/v1/accounting/audit/flag', {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify({ remittance_public_id: remittancePublicId, reason }),
+  }),
+  accountingUnflag: (userId: string, remittancePublicId: string) => request<{ ok: boolean }>('/api/v1/accounting/audit/unflag', {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify({ remittance_public_id: remittancePublicId }),
+  }),
   adminOperations: (userId: string) => request<AdminOperation[]>('/api/v1/admin/operations', {
     headers: authHeaders(userId),
   }),

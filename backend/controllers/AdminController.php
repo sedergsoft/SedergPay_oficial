@@ -433,6 +433,53 @@ final class AdminController extends Controller
         return ['public_id' => $publicId, 'status' => $newStatus];
     }
 
+    /**
+     * Cambia el rol de un usuario. Solo administradores. El rol
+     * `remittance_manager` habilita el módulo de contabilidad en modo auditor.
+     */
+    public function actionUserRole(string $publicId): array
+    {
+        $auth = new UserAuthenticator(Yii::$app->db);
+        $actorId = $auth->userId();
+        $auth->requireRole('admin');
+        if (!preg_match('/^[0-9a-f-]{36}$/i', $publicId)) {
+            throw new BadRequestHttpException('Invalid user identifier');
+        }
+        $payload = Yii::$app->request->bodyParams;
+        $role = is_array($payload) ? trim((string) ($payload['role'] ?? '')) : '';
+        if (!in_array($role, ['customer', 'admin', 'remittance_manager'], true)) {
+            throw new UnprocessableEntityHttpException('Role must be customer, admin or remittance_manager');
+        }
+
+        $user = Yii::$app->db->createCommand(
+            'SELECT id, public_id, role FROM {{%users}} WHERE public_id=:id AND deleted_at IS NULL LIMIT 1',
+            [':id' => $publicId]
+        )->queryOne();
+        if ($user === false) {
+            throw new NotFoundHttpException('User not found');
+        }
+        if ((int) $user['id'] === $actorId && $role !== 'admin') {
+            throw new ForbiddenHttpException('No puedes cambiar tu propio rol de administrador');
+        }
+
+        $before = (string) $user['role'];
+        Yii::$app->db->createCommand()
+            ->update('{{%users}}', ['role' => $role], ['public_id' => $publicId])
+            ->execute();
+        Yii::$app->db->createCommand()->insert('{{%audit_logs}}', [
+            'actor_user_id' => $actorId,
+            'action' => 'admin.user.role_changed',
+            'entity_type' => 'user',
+            'entity_id' => $publicId,
+            'ip_address' => Yii::$app->request->userIP,
+            'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
+            'before_data' => new JsonExpression(['role' => $before]),
+            'after_data' => new JsonExpression(['role' => $role]),
+        ])->execute();
+
+        return ['public_id' => $publicId, 'role' => $role];
+    }
+
     public function actionKycDocument(string $publicId)
     {
         $auth = new UserAuthenticator(Yii::$app->db);

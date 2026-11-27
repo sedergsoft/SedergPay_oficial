@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace app\Infrastructure\Payment;
 
+use app\Infrastructure\Accounting\AccountingRepository;
 use app\Infrastructure\Notification\NotificationService;
 use app\Infrastructure\Payment\YooKassa\YooKassaApiException;
 use app\Infrastructure\Payment\YooKassa\YooKassaGateway;
@@ -191,6 +192,7 @@ final class YooKassaWebhookProcessor
                 (string) ($payment['id'] ?? ''),
                 $transactionId
             );
+            (new AccountingRepository($this->db))->postFundsReceived((int) $locked['remittance_id'], $transaction);
             $transaction->commit();
         } catch (\Throwable $exception) {
             if ($transaction->getIsActive()) {
@@ -267,6 +269,11 @@ final class YooKassaWebhookProcessor
                 'payment_id' => $paymentId,
                 'amount' => $amount,
             ]);
+            (new AccountingRepository($this->db))->reverseAll(
+                (int) $deposit['remittance_id'],
+                $transaction,
+                'Reembolso YooKassa'
+            );
             $transaction->commit();
         } catch (\Throwable $exception) {
             if ($transaction->getIsActive()) {

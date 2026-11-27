@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace app\Infrastructure\Remittance;
 
+use app\Infrastructure\Accounting\AccountingRepository;
 use app\Infrastructure\Configuration\PlatformSettings;
 use app\Infrastructure\Notification\NotificationService;
 use Throwable;
@@ -156,6 +157,12 @@ final class RemittanceExpiryService
                  WHERE remittance_id = :id AND status IN ('pending','confirmed')",
                 [':id' => $remittanceId]
             )->execute();
+
+            (new AccountingRepository($this->db))->reverseAll(
+                $remittanceId,
+                $transaction,
+                'Cancelación automática por vencimiento del plazo de pago'
+            );
 
             $transaction->commit();
         } catch (Throwable $exception) {
