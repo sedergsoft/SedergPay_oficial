@@ -75,6 +75,7 @@ return [
                 'PUT api/v1/admin/users/<publicId:[0-9a-fA-F-]{36}>/toggle' => 'admin/user-toggle',
                 'PUT api/v1/admin/users/<publicId:[0-9a-fA-F-]{36}>/role' => 'admin/user-role',
                 'GET api/v1/accounting/overview' => 'accounting/overview',
+                'POST api/v1/accounting/deposits' => 'accounting/deposit',
                 'GET api/v1/accounting/movements' => 'accounting/movements',
                 'GET api/v1/accounting/audit' => 'accounting/audit',
                 'POST api/v1/accounting/audit/notes' => 'accounting/add-note',

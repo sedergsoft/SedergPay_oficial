@@ -35,6 +35,9 @@ export function AccountingPanel({
   const [audit, setAudit] = useState<AccountingAuditItem[]>([]);
   const [eventType, setEventType] = useState('');
   const [remittanceFilter, setRemittanceFilter] = useState('');
+  const [depositAccount, setDepositAccount] = useState('accounting-cash-rub');
+  const [depositAmount, setDepositAmount] = useState('');
+  const [depositDescription, setDepositDescription] = useState('');
   const [error, setError] = useState('');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [flagReasons, setFlagReasons] = useState<Record<string, string>>({});
@@ -82,6 +85,26 @@ export function AccountingPanel({
     });
   };
 
+  const submitDeposit = (): void => {
+    const amount = depositAmount.trim();
+    if (!amount) return;
+    void run(async () => {
+      try {
+        await api.accountingDeposit(userId, {
+          account_code: depositAccount,
+          amount,
+          ...(depositDescription.trim() ? { description: depositDescription.trim() } : {}),
+        });
+        setDepositAmount('');
+        setDepositDescription('');
+        notifySuccess(t('accounting.depositSaved'));
+        await refresh();
+      } catch (issue) {
+        notifyError((issue as Error).message);
+      }
+    });
+  };
+
   const toggleFlag = (item: AccountingAuditItem): void => {
     void run(async () => {
       try {
@@ -117,6 +140,17 @@ export function AccountingPanel({
         <Stat label={t('accounting.commissionRub')} value={money(balances.commission_rub ?? '0.00', 'RUB')} />
         <Stat label={t('accounting.commissionCup')} value={money(balances.commission_cup ?? '0.00', 'CUP')} />
       </div>
+      <h3 className="subheading">{t('accounting.totalBalances')}</h3>
+      <div className="stats totals-row">
+        <Stat label={t('accounting.totalRub')} value={money(overview?.totals?.RUB?.total ?? '0.00', 'RUB')} />
+        <Stat label={t('accounting.totalCup')} value={money(overview?.totals?.CUP?.total ?? '0.00', 'CUP')} />
+        <Stat
+          label={t('accounting.totalGeneral')}
+          value={overview?.consolidated?.total_rub !== null && overview?.consolidated?.total_rub !== undefined
+            ? money(overview.consolidated.total_rub, 'RUB')
+            : t('accounting.rateUnavailable')}
+        />
+      </div>
       <div className="table-wrap">
         <table>
           <thead><tr><th>{t('accounting.account')}</th><th>{t('accounting.currency')}</th><th>{t('accounting.balance')}</th></tr></thead>
@@ -134,6 +168,36 @@ export function AccountingPanel({
     </section>
 
     <section className="card">
+      <div className="section-heading"><div><div className="eyebrow">{t('accounting.deposits')}</div><h2>{t('accounting.depositFunds')}</h2></div></div>
+      <p className="muted">{t('accounting.depositHelp')}</p>
+      <div className="search-users deposit-form">
+        <select value={depositAccount} onChange={(event) => setDepositAccount(event.target.value)} aria-label={t('accounting.account')}>
+          <option value="accounting-cash-rub">{t('accounting.cashRub')} (RUB)</option>
+          <option value="accounting-cash-cup">{t('accounting.cashCup')} (CUP)</option>
+          <option value="accounting-commission-rub">{t('accounting.commissionRub')} (RUB)</option>
+          <option value="accounting-commission-cup">{t('accounting.commissionCup')} (CUP)</option>
+        </select>
+        <input type="number" min="0.01" step="0.01" value={depositAmount} onChange={(event) => setDepositAmount(event.target.value)} placeholder={t('accounting.depositAmount')} aria-label={t('accounting.depositAmount')} />
+        <input value={depositDescription} onChange={(event) => setDepositDescription(event.target.value)} placeholder={t('accounting.depositDescription')} aria-label={t('accounting.depositDescription')} />
+        <button type="button" onClick={submitDeposit} disabled={!depositAmount.trim()}>{t('accounting.deposit')}</button>
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>{t('accounting.date')}</th><th>{t('accounting.account')}</th><th>{t('admin.amount')}</th><th>{t('accounting.depositDescription')}</th></tr></thead>
+          <tbody>
+            {(overview?.deposits ?? []).map((deposit) => <tr key={deposit.public_id}>
+              <td>{new Date(deposit.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}<small>{deposit.actor_email}</small></td>
+              <td><strong>{deposit.account_name}</strong><small>{deposit.account_code}</small></td>
+              <td>{money(deposit.amount, deposit.currency_code)}</td>
+              <td>{deposit.description ?? '—'}</td>
+            </tr>)}
+            {(overview?.deposits.length ?? 0) === 0 ? <tr><td colSpan={4}><em>{t('accounting.noDeposits')}</em></td></tr> : null}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section className="card">
       <div className="section-heading"><div><div className="eyebrow">{t('accounting.ledger')}</div><h2>{t('accounting.movements')}</h2></div><span className="badge">{movements.length}</span></div>
       <div className="search-users">
         <select value={eventType} onChange={(event) => setEventType(event.target.value)} aria-label={t('accounting.event')}>
@@ -141,6 +205,7 @@ export function AccountingPanel({
           <option value="funds_received">{t('accounting.event.funds_received')}</option>
           <option value="payout_delivered">{t('accounting.event.payout_delivered')}</option>
           <option value="reversal">{t('accounting.event.reversal')}</option>
+          <option value="deposit">{t('accounting.event.deposit')}</option>
         </select>
         <input value={remittanceFilter} onChange={(event) => setRemittanceFilter(event.target.value)} placeholder={t('accounting.searchRemittance')} aria-label={t('accounting.searchRemittance')} />
         <button type="button" onClick={() => void refresh()}>{t('common.search')}</button>
@@ -152,11 +217,16 @@ export function AccountingPanel({
             {movements.map((movement) => <tr key={movement.id}>
               <td>{new Date(movement.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</td>
               <td><strong>{movement.reference}</strong><small>{movement.reverses_reference ? `${t('accounting.reverses')} ${movement.reverses_reference}` : movement.description}</small></td>
-              <td>{movement.remittance_reference}<small>{movement.remittance_public_id}</small></td>
+              <td>{movement.remittance_reference ?? '—'}<small>{movement.remittance_public_id ?? ''}</small></td>
               <td><span className="badge">{t('accounting.event.' + movement.event_type)}</span></td>
-              <td>{movement.event_type === 'payout_delivered'
-                ? money(movement.receive_amount, movement.receive_currency)
-                : money(movement.total_debit_amount, movement.send_currency)}<small>{t('accounting.rate')}: {movement.exchange_rate}</small></td>
+              <td>{movement.event_type === 'deposit'
+                ? money(movement.deposit_amount ?? '0.00', movement.deposit_currency ?? '')
+                : movement.event_type === 'payout_delivered'
+                  ? money(movement.receive_amount ?? '0.00', movement.receive_currency ?? '')
+                  : money(movement.total_debit_amount ?? '0.00', movement.send_currency ?? '')}
+                <small>{movement.event_type === 'deposit'
+                  ? movement.deposit_account_code
+                  : `${t('accounting.rate')}: ${movement.exchange_rate}`}</small></td>
               <td><details><summary>{t('accounting.entries')}</summary><ul className="accounting-entries">
                 {movement.entries.map((entry, index) => <li key={`${entry.account_code}-${index}`}>
                   <span className={`badge ${entry.direction}`}>{entry.direction === 'debit' ? t('accounting.debit') : t('accounting.credit')}</span>

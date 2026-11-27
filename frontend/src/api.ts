@@ -229,9 +229,36 @@ export type AccountingAccount = {
   role: string;
 };
 
+export type AccountingTotals = {
+  cash: string;
+  commission: string;
+  clearing: string;
+  total: string;
+};
+
+export type AccountingConsolidated = {
+  currency: string;
+  rate_cup_rub: string | null;
+  total_rub: string | null;
+};
+
+export type AccountingDeposit = {
+  public_id: string;
+  amount: string;
+  currency_code: string;
+  description: string | null;
+  created_at: string;
+  account_code: string;
+  account_name: string;
+  actor_email: string;
+};
+
 export type AccountingOverview = {
   accounts: AccountingAccount[];
   balances: Record<string, string>;
+  totals: Record<'RUB' | 'CUP', AccountingTotals>;
+  consolidated: AccountingConsolidated;
+  deposits: AccountingDeposit[];
 };
 
 export type AccountingEntry = {
@@ -243,24 +270,27 @@ export type AccountingEntry = {
 
 export type AccountingMovement = {
   id: number;
-  event_type: 'funds_received' | 'payout_delivered' | 'reversal';
+  event_type: 'funds_received' | 'payout_delivered' | 'reversal' | 'deposit';
   status: string;
   reason: string | null;
   created_at: string;
   reference: string;
   description: string;
-  remittance_public_id: string;
-  remittance_reference: string;
-  remittance_status: string;
-  direction: string;
-  send_amount: string;
-  send_currency: string;
-  receive_amount: string;
-  receive_currency: string;
-  exchange_rate: string;
-  fee_amount: string;
-  fee_currency: string;
-  total_debit_amount: string;
+  remittance_public_id: string | null;
+  remittance_reference: string | null;
+  remittance_status: string | null;
+  direction: string | null;
+  send_amount: string | null;
+  send_currency: string | null;
+  receive_amount: string | null;
+  receive_currency: string | null;
+  exchange_rate: string | null;
+  fee_amount: string | null;
+  fee_currency: string | null;
+  total_debit_amount: string | null;
+  deposit_amount: string | null;
+  deposit_currency: string | null;
+  deposit_account_code: string | null;
   reverses_reference: string | null;
   entries: AccountingEntry[];
 };
@@ -444,6 +474,18 @@ export const api = {
     method: 'PUT', headers: authHeaders(userId), body: JSON.stringify({ role }),
   }),
   accountingOverview: (userId: string) => request<AccountingOverview>('/api/v1/accounting/overview', { headers: authHeaders(userId) }),
+  accountingDeposit: (userId: string, body: { account_code: string; amount: string; description?: string }) => request<{
+    public_id: string;
+    account_code: string;
+    account_name: string;
+    amount: string;
+    currency: string;
+    description: string | null;
+    balance_after: string;
+    created_at: string;
+  }>('/api/v1/accounting/deposits', {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify(body),
+  }),
   accountingMovements: (userId: string, filters: AccountingMovementFilters = {}) => {
     const query = new URLSearchParams();
     Object.entries(filters).forEach(([key, value]) => {

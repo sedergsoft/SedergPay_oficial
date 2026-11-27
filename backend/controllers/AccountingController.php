@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace app\controllers;
 
+use app\Domain\Accounting\DepositPolicy;
 use app\Infrastructure\Accounting\AccountingRepository;
 use app\Infrastructure\Auth\UserAuthenticator;
+use DomainException;
 use Yii;
 use yii\filters\ContentNegotiator;
 use yii\web\BadRequestHttpException;
@@ -38,6 +40,36 @@ final class AccountingController extends Controller
         $this->requireAccountingAccess();
 
         return (new AccountingRepository(Yii::$app->db))->overview();
+    }
+
+    /**
+     * Deposita dinero desde fuera de la plataforma en una cuenta de la empresa.
+     * El asiento aumenta el saldo de la cuenta elegida y se registra en el ledger.
+     */
+    public function actionDeposit(): array
+    {
+        $auth = $this->requireAccountingAccess();
+        $payload = $this->body();
+        $accountCode = trim((string) ($payload['account_code'] ?? ''));
+        $amount = trim((string) ($payload['amount'] ?? ''));
+        $description = trim((string) ($payload['description'] ?? ''));
+        if (!in_array($accountCode, DepositPolicy::DEPOSITABLE_ACCOUNTS, true)) {
+            throw new UnprocessableEntityHttpException('La cuenta seleccionada no admite depósitos');
+        }
+        if (mb_strlen($description) > 255) {
+            throw new UnprocessableEntityHttpException('La descripción no puede superar 255 caracteres');
+        }
+
+        try {
+            return (new AccountingRepository(Yii::$app->db))->deposit(
+                $accountCode,
+                $amount,
+                $description,
+                $auth->userId()
+            );
+        } catch (DomainException $exception) {
+            throw new UnprocessableEntityHttpException($exception->getMessage());
+        }
     }
 
     public function actionMovements(): array

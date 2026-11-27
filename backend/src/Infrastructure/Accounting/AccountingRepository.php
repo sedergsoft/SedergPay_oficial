@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace app\Infrastructure\Accounting;
 
+use app\Domain\Accounting\DepositPolicy;
 use app\Domain\Accounting\RemittanceAccountingPolicy;
 use app\Domain\Ledger\DoubleEntryValidator;
 use RuntimeException;
@@ -25,6 +26,7 @@ final class AccountingRepository
     public const EVENT_FUNDS_RECEIVED = 'funds_received';
     public const EVENT_PAYOUT_DELIVERED = 'payout_delivered';
     public const EVENT_REVERSAL = 'reversal';
+    public const EVENT_DEPOSIT = 'deposit';
 
     public function __construct(private readonly Connection $db)
     {
@@ -38,6 +40,87 @@ final class AccountingRepository
     public function postPayoutDelivered(int $remittanceId, Transaction $transaction): void
     {
         $this->postEvent($remittanceId, self::EVENT_PAYOUT_DELIVERED, $transaction);
+    }
+
+    /**
+     * Ingresa dinero desde fuera de la plataforma en una cuenta de la empresa.
+     *
+     * @return array<string,mixed>
+     */
+    public function deposit(string $accountCode, string $amount, string $description, int $actorUserId): array
+    {
+        $entries = (new DepositPolicy())->entries($accountCode, $amount);
+        $normalized = $entries[0]['amount'];
+        $currency = $entries[0]['currency'];
+        $account = $this->db->createCommand(
+            'SELECT id, code, name, currency_code FROM {{%ledger_accounts}}
+             WHERE code = :code AND status = :status LIMIT 1',
+            [':code' => $accountCode, ':status' => 'active']
+        )->queryOne();
+        if ($account === false || (string) $account['currency_code'] !== $currency) {
+            throw new RuntimeException('La cuenta de destino del depósito no está disponible');
+        }
+
+        $publicId = $this->uuid();
+        $transaction = $this->db->beginTransaction();
+        try {
+            $postingId = $this->insertPosting(
+                null,
+                self::EVENT_DEPOSIT,
+                'ACC-DEPOSIT-' . $publicId,
+                $description !== '' ? 'Depósito en cuenta de la empresa: ' . $description : 'Depósito en cuenta de la empresa',
+                $entries,
+                'accounting-deposit:' . $publicId,
+                ['reason' => $description !== '' ? $description : null]
+            );
+            $this->db->createCommand()->insert('{{%accounting_deposits}}', [
+                'public_id' => $publicId,
+                'posting_id' => $postingId,
+                'ledger_account_id' => (int) $account['id'],
+                'actor_user_id' => $actorUserId,
+                'amount' => $normalized,
+                'currency_code' => $currency,
+                'description' => $description !== '' ? $description : null,
+            ])->execute();
+            $this->db->createCommand()->insert('{{%audit_logs}}', [
+                'actor_user_id' => $actorUserId,
+                'action' => 'accounting.deposit.created',
+                'entity_type' => 'account',
+                'entity_id' => $accountCode,
+                'ip_address' => Yii::$app->request->userIP,
+                'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
+                'after_data' => new JsonExpression([
+                    'public_id' => $publicId,
+                    'amount' => $normalized,
+                    'currency' => $currency,
+                    'description' => $description !== '' ? $description : null,
+                ]),
+            ])->execute();
+
+            $ledgerTransactionId = (int) $this->db->createCommand(
+                'SELECT ledger_transaction_id FROM {{%accounting_postings}} WHERE id = :id',
+                [':id' => $postingId]
+            )->queryScalar();
+            $balance = $this->balanceForAccount((int) $account['id']);
+            $transaction->commit();
+
+            return [
+                'public_id' => $publicId,
+                'account_code' => $accountCode,
+                'account_name' => (string) $account['name'],
+                'amount' => $normalized,
+                'currency' => $currency,
+                'description' => $description !== '' ? $description : null,
+                'balance_after' => $balance,
+                'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+                'ledger_transaction_id' => $ledgerTransactionId,
+            ];
+        } catch (\Throwable $exception) {
+            if ($transaction->getIsActive()) {
+                $transaction->rollBack();
+            }
+            throw $exception;
+        }
     }
 
     /**
@@ -82,7 +165,7 @@ final class AccountingRepository
         return $reversed;
     }
 
-    /** @return array{accounts:list<array<string,mixed>>,balances:array<string,string>} */
+    /** @return array{accounts:list<array<string,mixed>>,balances:array<string,string>,totals:array<string,array<string,string>>,consolidated:array<string,string|null>,deposits:list<array<string,mixed>>} */
     public function overview(): array
     {
         $rows = $this->db->createCommand(
@@ -90,10 +173,10 @@ final class AccountingRepository
                     COALESCE(SUM(CASE WHEN le.direction = \'debit\' THEN le.amount ELSE -le.amount END), 0::numeric) AS balance
              FROM {{%ledger_accounts}} a
              LEFT JOIN {{%ledger_entries}} le ON le.ledger_account_id = a.id
-             WHERE a.code LIKE :prefix AND a.status = :status
+             WHERE a.code LIKE :prefix AND a.status = :status AND a.code NOT LIKE :exclude
              GROUP BY a.id, a.code, a.name, a.account_type, a.currency_code
              ORDER BY a.code',
-            [':prefix' => 'accounting-%', ':status' => 'active']
+            [':prefix' => 'accounting-%', ':status' => 'active', ':exclude' => 'accounting-capital-%']
         )->queryAll();
 
         $balances = [
@@ -104,9 +187,14 @@ final class AccountingRepository
             'clearing_rub' => '0.00',
             'clearing_cup' => '0.00',
         ];
+        $totals = [
+            'RUB' => ['cash' => '0.00', 'commission' => '0.00', 'clearing' => '0.00', 'total' => '0.00'],
+            'CUP' => ['cash' => '0.00', 'commission' => '0.00', 'clearing' => '0.00', 'total' => '0.00'],
+        ];
         $accounts = [];
         foreach ($rows as $row) {
             $code = (string) $row['code'];
+            $currency = (string) $row['currency_code'];
             $key = match ($code) {
                 'accounting-cash-rub' => 'cash_rub',
                 'accounting-cash-cup' => 'cash_cup',
@@ -120,17 +208,61 @@ final class AccountingRepository
             if ($key !== null) {
                 $balances[$key] = $balance;
             }
+            $bucket = match (true) {
+                str_starts_with($code, 'accounting-cash-') => 'cash',
+                str_starts_with($code, 'accounting-commission-') => 'commission',
+                str_starts_with($code, 'accounting-clearing-') => 'clearing',
+                default => null,
+            };
+            if ($bucket !== null && isset($totals[$currency])) {
+                $totals[$currency][$bucket] = bcadd($totals[$currency][$bucket], $balance, 2);
+            }
             $accounts[] = [
                 'code' => $code,
                 'name' => (string) $row['name'],
                 'account_type' => (string) $row['account_type'],
-                'currency' => (string) $row['currency_code'],
+                'currency' => $currency,
                 'balance' => $balance,
                 'role' => $key ?? 'other',
             ];
         }
+        foreach ($totals as $currency => $parts) {
+            $totals[$currency]['total'] = bcadd($parts['cash'], $parts['commission'], 2);
+        }
 
-        return ['accounts' => $accounts, 'balances' => $balances];
+        $rate = $this->db->createCommand(
+            'SELECT rate FROM {{%exchange_rates}}
+             WHERE base_currency = :base AND quote_currency = :quote AND valid_until IS NULL
+             ORDER BY valid_from DESC, id DESC LIMIT 1',
+            [':base' => 'CUP', ':quote' => 'RUB']
+        )->queryScalar();
+        $consolidated = [
+            'currency' => 'RUB',
+            'rate_cup_rub' => $rate === false ? null : (string) $rate,
+            'total_rub' => $rate === false ? null : bcadd(
+                $totals['RUB']['total'],
+                bcmul($totals['CUP']['total'], (string) $rate, 2),
+                2
+            ),
+        ];
+
+        $deposits = $this->db->createCommand(
+            'SELECT d.public_id, d.amount, d.currency_code, d.description, d.created_at,
+                    la.code AS account_code, la.name AS account_name, u.email AS actor_email
+             FROM {{%accounting_deposits}} d
+             INNER JOIN {{%ledger_accounts}} la ON la.id = d.ledger_account_id
+             INNER JOIN {{%users}} u ON u.id = d.actor_user_id
+             ORDER BY d.created_at DESC, d.id DESC
+             LIMIT 20'
+        )->queryAll();
+
+        return [
+            'accounts' => $accounts,
+            'balances' => $balances,
+            'totals' => $totals,
+            'consolidated' => $consolidated,
+            'deposits' => $deposits,
+        ];
     }
 
     /** @return list<array<string,mixed>> */
@@ -144,7 +276,12 @@ final class AccountingRepository
     ): array {
         $where = ['1 = 1'];
         $params = [];
-        if (in_array($eventType, [self::EVENT_FUNDS_RECEIVED, self::EVENT_PAYOUT_DELIVERED, self::EVENT_REVERSAL], true)) {
+        if (in_array($eventType, [
+            self::EVENT_FUNDS_RECEIVED,
+            self::EVENT_PAYOUT_DELIVERED,
+            self::EVENT_REVERSAL,
+            self::EVENT_DEPOSIT,
+        ], true)) {
             $where[] = 'p.event_type = :event';
             $params[':event'] = $eventType;
         }
@@ -172,10 +309,14 @@ final class AccountingRepository
                     r.status AS remittance_status, r.direction,
                     r.send_amount, r.send_currency, r.receive_amount, r.receive_currency,
                     r.exchange_rate, r.fee_amount, r.fee_currency, r.total_debit_amount,
+                    d.amount AS deposit_amount, d.currency_code AS deposit_currency,
+                    da.code AS deposit_account_code,
                     rlt.reference AS reverses_reference
              FROM {{%accounting_postings}} p
              INNER JOIN {{%ledger_transactions}} lt ON lt.id = p.ledger_transaction_id
-             INNER JOIN {{%remittances}} r ON r.id = p.remittance_id
+             LEFT JOIN {{%remittances}} r ON r.id = p.remittance_id
+             LEFT JOIN {{%accounting_deposits}} d ON d.posting_id = p.id
+             LEFT JOIN {{%ledger_accounts}} da ON da.id = d.ledger_account_id
              LEFT JOIN {{%accounting_postings}} rp ON rp.id = p.reverses_posting_id
              LEFT JOIN {{%ledger_transactions}} rlt ON rlt.id = rp.ledger_transaction_id
              WHERE ' . implode(' AND ', $where) . '
@@ -358,7 +499,7 @@ final class AccountingRepository
      * @param array<string,mixed> $extra
      */
     private function insertPosting(
-        int $remittanceId,
+        ?int $remittanceId,
         string $eventType,
         string $reference,
         string $description,
@@ -415,6 +556,17 @@ final class AccountingRepository
         return (int) $this->db->createCommand(
             "SELECT currval(pg_get_serial_sequence('accounting_postings', 'id'))"
         )->queryScalar();
+    }
+
+    private function balanceForAccount(int $accountId): string
+    {
+        $value = $this->db->createCommand(
+            'SELECT COALESCE(SUM(CASE WHEN direction = \'debit\' THEN amount ELSE -amount END), 0::numeric)
+             FROM {{%ledger_entries}} WHERE ledger_account_id = :id',
+            [':id' => $accountId]
+        )->queryScalar();
+
+        return bcadd((string) $value, '0.00', 2);
     }
 
     /** @return array<string,int> */

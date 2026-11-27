@@ -38,6 +38,36 @@ Al entregar: haber en efectivo de destino por `receive_amount + fee_amount`,
 debe en comisión de destino por `fee_amount` y debe en liquidación de destino
 por `receive_amount`.
 
+## Depósitos en cuentas de la empresa
+
+`POST /api/v1/accounting/deposits` registra dinero que entra desde fuera de la
+plataforma. Se puede depositar en `accounting-cash-rub`, `accounting-cash-cup`,
+`accounting-commission-rub` o `accounting-commission-cup`.
+
+| Cuenta | Dirección | Importe |
+| --- | --- | --- |
+| Cuenta elegida | debe | `amount` |
+| Cuenta de capital de la misma moneda | haber | `amount` |
+
+La contrapartida son las cuentas `accounting-capital-rub` /
+`accounting-capital-cup` (tipo `equity`). Cada depósito crea un asiento en el
+ledger, una fila en `accounting_deposits` y una entrada en `audit_logs`, todo en
+la misma transacción.
+
+## Saldos totales
+
+`GET /api/v1/accounting/overview` devuelve:
+
+- `accounts`: saldo por cuenta;
+- `balances`: atajos para las seis cuentas operativas;
+- `totals`: total por moneda (efectivo + comisiones) y detalle por tipo de cuenta;
+- `consolidated`: total general equivalente en RUB usando el último tipo de
+  cambio CUP/RUB almacenado (puede ser `null` si no hay tasa);
+- `deposits`: últimos depósitos registrados.
+
+Las cuentas de liquidación se muestran por separado porque son contrapartidas
+de la conversión, no dinero disponible de la empresa.
+
 ## Cancelación, rechazo o reembolso
 
 `AccountingRepository::reverseAll()` crea un asiento inverso por cada asiento
@@ -63,11 +93,13 @@ El rol se asigna desde Administración → Usuarios (`PUT /api/v1/admin/users/<i
 
 | Método | Ruta | Uso |
 | --- | --- | --- |
-| GET | `/api/v1/accounting/overview` | Saldos de todas las cuentas |
-| GET | `/api/v1/accounting/movements` | Asientos con filtros `event_type`, `remittance`, `from`, `to` |
+| GET | `/api/v1/accounting/overview` | Saldos de todas las cuentas y totales |
+| POST | `/api/v1/accounting/deposits` | Depositar dinero en una cuenta de la empresa |
+| GET | `/api/v1/accounting/movements` | Asientos con filtros `event_type`, `remittance`, `from`, `to` (`deposit` incluido) |
 | GET | `/api/v1/accounting/audit` | Remesas, marcas y notas de auditoría |
 | POST | `/api/v1/accounting/audit/notes` | Añadir nota |
 | POST | `/api/v1/accounting/audit/flag` | Marcar para revisión |
 | POST | `/api/v1/accounting/audit/unflag` | Quitar marca |
 
-Migración: `m261127_000021_create_accounting_module.php` (reversible).
+Migraciones: `m261127_000021_create_accounting_module.php` y
+`m261127_000022_add_accounting_deposits.php` (ambas reversibles).

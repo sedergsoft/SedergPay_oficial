@@ -270,13 +270,16 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 .card h2::before { content: ""; display: inline-block; width: 4px; height: 20px; border-radius: 99px; background: linear-gradient(var(--indigo-600), var(--coral-500)); }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
 .accounting-panel .stats { grid-template-columns: repeat(4, 1fr); }
+.accounting-panel .stats.totals-row { grid-template-columns: repeat(3, 1fr); }
+.accounting-panel .subheading { margin: 4px 0 10px; font-size: .95rem; }
+.accounting-panel .deposit-form input, .accounting-panel .deposit-form select { min-width: 160px; }
 .accounting-panel .search-users { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .accounting-panel .search-users input, .accounting-panel .search-users select { min-width: 180px; }
 .accounting-entries, .accounting-notes { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
 .accounting-entries li, .accounting-notes li { font-size: .78rem; color: var(--ink-500); }
 .accounting-panel .badge.debit { color: var(--indigo-700); }
 .accounting-panel .badge.credit { color: var(--coral-500); }
-@media (max-width: 900px) { .accounting-panel .stats { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 900px) { .accounting-panel .stats, .accounting-panel .stats.totals-row { grid-template-columns: repeat(2, 1fr); } }
 .stat { display: grid; gap: 5px; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface-0); box-shadow: var(--shadow-1); }
 .stat span { color: var(--ink-400); font-size: .76rem; }
 .stat strong { color: var(--indigo-700); font-family: var(--font-display); font-size: 1.55rem; font-variant-numeric: tabular-nums; }
