@@ -280,6 +280,60 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 .accounting-panel .badge.debit { color: var(--indigo-700); }
 .accounting-panel .badge.credit { color: var(--coral-500); }
 @media (max-width: 900px) { .accounting-panel .stats, .accounting-panel .stats.totals-row { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---------- Cola de revisión de remesas ---------- */
+.audit-heading { align-items: flex-start; }
+.audit-heading .muted { margin: 6px 0 0; max-width: 720px; }
+.audit-counters { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.audit-counters .badge { white-space: nowrap; font-size: .75rem; }
+.audit-flagged-counter { color: var(--indigo-700) !important; background: var(--indigo-100) !important; }
+.audit-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0; }
+.audit-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface-1); }
+.audit-tab { padding: 8px 12px; border-radius: var(--radius-s); background: transparent; color: var(--ink-600); font-size: .8rem; font-weight: 600; }
+.audit-tab:hover, .audit-tab.active:hover { transform: none; box-shadow: none; background: var(--indigo-100); color: var(--indigo-700); }
+.audit-tab.active { color: var(--indigo-700); background: var(--surface-0); box-shadow: var(--shadow-1); }
+.audit-toolbar > input { flex: 0 1 280px; min-width: 200px; }
+.audit-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.audit-card { display: grid; align-content: start; gap: 14px; min-width: 0; padding: 18px; border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: var(--radius-m); background: var(--surface-0); box-shadow: var(--shadow-1); }
+.audit-card.is-flagged { border-left-color: var(--coral-500); }
+.audit-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.audit-ident { display: grid; gap: 3px; min-width: 0; }
+.audit-ident strong { color: var(--ink-900); font-size: 1rem; overflow-wrap: anywhere; }
+.audit-ident small { color: var(--ink-400); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; overflow-wrap: anywhere; }
+.audit-status { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.audit-status .badge { font-size: .72rem; text-transform: capitalize; }
+.audit-direction { text-transform: uppercase !important; letter-spacing: .04em; }
+.audit-route { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--radius-s); background: var(--surface-1); }
+.audit-route > div { display: grid; gap: 4px; min-width: 0; }
+.audit-route span { color: var(--ink-400); font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; }
+.audit-route strong { color: var(--ink-900); font-size: 1rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.audit-arrow { color: var(--indigo-500); font-size: 1.25rem; }
+.audit-metrics { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ink-500); font-size: .78rem; }
+.audit-metrics strong { color: var(--ink-600); font-variant-numeric: tabular-nums; }
+.audit-review { display: grid; gap: 4px; padding: 12px 14px; border-left: 3px solid var(--line); border-radius: var(--radius-s); background: var(--surface-1); }
+.audit-review.flagged { border-left-color: var(--coral-500); }
+.audit-review-label { color: var(--ink-400); font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.audit-review p { margin: 0; color: var(--ink-600); font-size: .86rem; overflow-wrap: anywhere; }
+.audit-review small { color: var(--ink-400); font-size: .72rem; }
+.audit-notes-list { display: grid; gap: 8px; }
+.audit-note { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface-0); }
+.audit-note header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-bottom: 4px; color: var(--ink-400); font-size: .72rem; }
+.audit-note p { margin: 0; color: var(--ink-600); font-size: .84rem; overflow-wrap: anywhere; }
+.audit-actions { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.audit-field { display: grid; gap: 6px; min-width: 0; }
+.audit-field label { color: var(--ink-500); font-size: .74rem; }
+.audit-field .quick-actions input { flex: 1 1 auto; min-width: 0; }
+.audit-field textarea { width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); outline: none; color: var(--ink-900); background: var(--surface-0); font: inherit; resize: vertical; }
+.audit-field textarea:focus { border-color: var(--indigo-600); box-shadow: 0 0 0 4px rgba(31, 70, 214, .14); }
+.audit-field-actions { display: flex; justify-content: flex-end; }
+.audit-empty { grid-column: 1 / -1; padding: 28px; border: 1px dashed var(--line); border-radius: var(--radius-m); color: var(--ink-400); text-align: center; }
+@media (max-width: 1100px) { .audit-list { grid-template-columns: 1fr; } }
+@media (max-width: 640px) {
+  .audit-toolbar > input { flex: 1 1 100%; }
+  .audit-card-top { flex-direction: column; }
+  .audit-status { justify-content: flex-start; }
+}
+
 .stat { display: grid; gap: 5px; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface-0); box-shadow: var(--shadow-1); }
 .stat span { color: var(--ink-400); font-size: .76rem; }
 .stat strong { color: var(--indigo-700); font-family: var(--font-display); font-size: 1.55rem; font-variant-numeric: tabular-nums; }

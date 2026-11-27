@@ -18,6 +18,11 @@ function money(amount: string, currency: string): string {
   return `${amount} ${currency}`;
 }
 
+function statusLabel(label: string, status: string): string {
+  const translated = label === `status.${status}` ? status : label;
+  return translated.charAt(0).toUpperCase() + translated.slice(1);
+}
+
 export function AccountingPanel({
   userId,
   role,
@@ -41,6 +46,8 @@ export function AccountingPanel({
   const [error, setError] = useState('');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [flagReasons, setFlagReasons] = useState<Record<string, string>>({});
+  const [auditFilter, setAuditFilter] = useState<'all' | 'flagged' | 'unflagged' | 'notes'>('all');
+  const [auditSearch, setAuditSearch] = useState('');
 
   const load = async (): Promise<void> => {
     const [nextOverview, nextMovements, nextAudit] = await Promise.all([
@@ -125,6 +132,16 @@ export function AccountingPanel({
 
   const balances = overview?.balances ?? {};
   const roleLabel = role === 'admin' ? t('role.admin') : t('role.remittance_manager');
+  const flaggedCount = audit.filter((item) => Boolean(item.flagged_at)).length;
+  const query = auditSearch.trim().toLowerCase();
+  const visibleAudit = audit.filter((item) => {
+    if (auditFilter === 'flagged' && !item.flagged_at) return false;
+    if (auditFilter === 'unflagged' && item.flagged_at) return false;
+    if (auditFilter === 'notes' && item.notes.length === 0) return false;
+    if (query === '') return true;
+    return [item.reference, item.public_id, item.direction, item.status]
+      .some((value) => String(value ?? '').toLowerCase().includes(query));
+  });
 
   return <div className="accounting-panel">
     <section className="card">
@@ -235,34 +252,87 @@ export function AccountingPanel({
     </section>
 
     <section className="card">
-      <div className="section-heading"><div><div className="eyebrow">{t('accounting.audit')}</div><h2>{t('accounting.auditQueue')}</h2></div><span className="badge">{audit.length}</span></div>
-      <p className="muted">{t('accounting.auditHelp')}</p>
-      <div className="table-wrap">
-        <table>
-          <thead><tr><th>{t('admin.reference')}</th><th>{t('admin.status')}</th><th>{t('admin.amount')}</th><th>{t('accounting.review')}</th><th>{t('accounting.actions')}</th></tr></thead>
-          <tbody>
-            {audit.map((item) => <tr key={item.public_id}>
-              <td><strong>{item.reference}</strong><small>{item.public_id}</small></td>
-              <td><span className="badge">{t('status.' + item.status) === 'status.' + item.status ? item.status : t('status.' + item.status)}</span><small>{money(item.send_amount, item.send_currency)} → {money(item.receive_amount, item.receive_currency)}</small></td>
-              <td>{t('accounting.rate')}: {item.exchange_rate}<small>{t('accounting.commission')}: {money(item.fee_amount, item.fee_currency)}</small></td>
-              <td>
-                {item.flagged_at ? <span className="badge">{t('accounting.flagged')} · {item.flag_reason}</span> : <span className="muted">{t('accounting.notFlagged')}</span>}
-                {item.notes.length > 0 ? <ul className="accounting-notes">{item.notes.map((note) => <li key={note.id}><small>{note.author} · {new Date(note.created_at).toLocaleString()}</small><br />{note.note}</li>)}</ul> : null}
-              </td>
-              <td>
-                <div className="quick-actions">
-                  <input value={flagReasons[item.public_id] ?? ''} onChange={(event) => setFlagReasons((current) => ({ ...current, [item.public_id]: event.target.value }))} placeholder={t('accounting.flagReasonPlaceholder')} aria-label={t('accounting.flagReasonPlaceholder')} />
-                  <button type="button" className={item.flagged_at ? 'secondary' : ''} onClick={() => toggleFlag(item)}>{item.flagged_at ? t('accounting.unflag') : t('accounting.flag')}</button>
-                </div>
-                <div className="quick-actions">
-                  <input value={noteDrafts[item.public_id] ?? ''} onChange={(event) => setNoteDrafts((current) => ({ ...current, [item.public_id]: event.target.value }))} placeholder={t('accounting.notePlaceholder')} aria-label={t('accounting.notePlaceholder')} />
-                  <button type="button" onClick={() => addNote(item.public_id)} disabled={!(noteDrafts[item.public_id] ?? '').trim()}><Icon name="check" className="action-button-icon" /> {t('accounting.addNote')}</button>
-                </div>
-              </td>
-            </tr>)}
-            {audit.length === 0 ? <tr><td colSpan={5}><em>{t('accounting.noAuditItems')}</em></td></tr> : null}
-          </tbody>
-        </table>
+      <div className="section-heading audit-heading">
+        <div>
+          <div className="eyebrow">{t('accounting.audit')}</div>
+          <h2>{t('accounting.auditQueue')}</h2>
+          <p className="muted">{t('accounting.auditHelp')}</p>
+        </div>
+        <div className="audit-counters">
+          <span className="badge">{audit.length} {t('accounting.queueTotal')}</span>
+          <span className="badge audit-flagged-counter">{flaggedCount} {t('accounting.queueFlagged')}</span>
+        </div>
+      </div>
+
+      <div className="audit-toolbar">
+        <div className="audit-tabs" role="group" aria-label={t('accounting.review')}>
+          <button type="button" className={`audit-tab ${auditFilter === 'all' ? 'active' : ''}`} onClick={() => setAuditFilter('all')}>{t('accounting.filterAll')}</button>
+          <button type="button" className={`audit-tab ${auditFilter === 'flagged' ? 'active' : ''}`} onClick={() => setAuditFilter('flagged')}>{t('accounting.filterFlagged')}</button>
+          <button type="button" className={`audit-tab ${auditFilter === 'unflagged' ? 'active' : ''}`} onClick={() => setAuditFilter('unflagged')}>{t('accounting.filterUnflagged')}</button>
+          <button type="button" className={`audit-tab ${auditFilter === 'notes' ? 'active' : ''}`} onClick={() => setAuditFilter('notes')}>{t('accounting.filterNotes')}</button>
+        </div>
+        <input value={auditSearch} onChange={(event) => setAuditSearch(event.target.value)} placeholder={t('accounting.searchQueue')} aria-label={t('accounting.searchQueue')} />
+      </div>
+
+      <div className="audit-list">
+        {visibleAudit.map((item) => <article key={item.public_id} className={`audit-card ${item.flagged_at ? 'is-flagged' : ''}`}>
+          <div className="audit-card-top">
+            <div className="audit-ident">
+              <strong>{item.reference}</strong>
+              <small>{item.public_id}</small>
+            </div>
+            <div className="audit-status">
+              <span className="badge">{statusLabel(t(`status.${item.status}`), item.status)}</span>
+              <span className="badge audit-direction">{item.direction}</span>
+            </div>
+          </div>
+
+          <div className="audit-route">
+            <div><span>{t('accounting.sendAmount')}</span><strong>{money(item.send_amount, item.send_currency)}</strong></div>
+            <span className="audit-arrow" aria-hidden="true">→</span>
+            <div><span>{t('accounting.receiveAmount')}</span><strong>{money(item.receive_amount, item.receive_currency)}</strong></div>
+          </div>
+
+          <div className="audit-metrics">
+            <span>{t('accounting.rate')}: <strong>{item.exchange_rate}</strong></span>
+            <span>{t('accounting.commission')}: <strong>{money(item.fee_amount, item.fee_currency)}</strong></span>
+            <span>{t('accounting.date')}: <strong>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span>
+          </div>
+
+          <div className={`audit-review ${item.flagged_at ? 'flagged' : ''}`}>
+            <span className="audit-review-label">{t('accounting.review')}</span>
+            {item.flagged_at ? <>
+              <strong>{t('accounting.flagged')}</strong>
+              <p>{item.flag_reason}</p>
+              <small>{new Date(item.flagged_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</small>
+            </> : <span className="muted">{t('accounting.notFlagged')}</span>}
+          </div>
+
+          {item.notes.length > 0 ? <div className="audit-notes-list">
+            {item.notes.map((note) => <div key={note.id} className="audit-note">
+              <header><span>{note.author}</span><time>{new Date(note.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</time></header>
+              <p>{note.note}</p>
+            </div>)}
+          </div> : null}
+
+          <div className="audit-actions">
+            <div className="audit-field">
+              <label htmlFor={`flag-${item.public_id}`}>{t('accounting.flagReasonPlaceholder')}</label>
+              <div className="quick-actions">
+                <input id={`flag-${item.public_id}`} value={flagReasons[item.public_id] ?? ''} onChange={(event) => setFlagReasons((current) => ({ ...current, [item.public_id]: event.target.value }))} placeholder={t('accounting.flagReasonPlaceholder')} />
+                <button type="button" className={item.flagged_at ? 'secondary' : ''} onClick={() => toggleFlag(item)}>{item.flagged_at ? t('accounting.unflag') : t('accounting.flag')}</button>
+              </div>
+            </div>
+            <div className="audit-field">
+              <label htmlFor={`note-${item.public_id}`}>{t('accounting.notePlaceholder')}</label>
+              <textarea id={`note-${item.public_id}`} rows={2} value={noteDrafts[item.public_id] ?? ''} onChange={(event) => setNoteDrafts((current) => ({ ...current, [item.public_id]: event.target.value }))} placeholder={t('accounting.notePlaceholder')} />
+              <div className="audit-field-actions">
+                <button type="button" onClick={() => addNote(item.public_id)} disabled={!(noteDrafts[item.public_id] ?? '').trim()}><Icon name="check" className="action-button-icon" /> {t('accounting.addNote')}</button>
+              </div>
+            </div>
+          </div>
+        </article>)}
+        {visibleAudit.length === 0 ? <div className="audit-empty">{audit.length === 0 ? t('accounting.noAuditItems') : t('accounting.noQueueResults')}</div> : null}
       </div>
     </section>
   </div>;
