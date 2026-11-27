@@ -144,12 +144,6 @@ export function AccountingPanel({
       <div className="stats totals-row">
         <Stat label={t('accounting.totalRub')} value={money(overview?.totals?.RUB?.total ?? '0.00', 'RUB')} />
         <Stat label={t('accounting.totalCup')} value={money(overview?.totals?.CUP?.total ?? '0.00', 'CUP')} />
-        <Stat
-          label={t('accounting.totalGeneral')}
-          value={overview?.consolidated?.total_rub !== null && overview?.consolidated?.total_rub !== undefined
-            ? money(overview.consolidated.total_rub, 'RUB')
-            : t('accounting.rateUnavailable')}
-        />
       </div>
       <div className="table-wrap">
         <table>
