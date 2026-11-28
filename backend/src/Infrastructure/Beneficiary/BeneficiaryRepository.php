@@ -17,7 +17,7 @@ final class BeneficiaryRepository
     public function findIdempotency(string $scope, string $key): ?array
     {
         $row = $this->db->createCommand(
-            'SELECT * FROM {{%idempotency_keys}} WHERE scope = :scope AND idempotency_key = :key AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP()) LIMIT 1',
+            'SELECT * FROM {{%idempotency_keys}} WHERE scope = :scope AND idempotency_key = :key AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) LIMIT 1',
             [':scope' => $scope, ':key' => $key]
         )->queryOne();
 
@@ -37,7 +37,7 @@ final class BeneficiaryRepository
     public function countryId(string $iso2): ?int
     {
         $id = $this->db->createCommand(
-            'SELECT id FROM {{%countries}} WHERE iso2 = :iso2 AND is_active = 1 LIMIT 1',
+            'SELECT id FROM {{%countries}} WHERE iso2 = :iso2 AND is_active = TRUE LIMIT 1',
             [':iso2' => $iso2]
         )->queryScalar();
 
@@ -47,7 +47,7 @@ final class BeneficiaryRepository
     public function paymentMethodExists(string $code): bool
     {
         return (bool) $this->db->createCommand(
-            'SELECT 1 FROM {{%payment_methods}} WHERE code = :code AND is_active = 1 LIMIT 1',
+            'SELECT 1 FROM {{%payment_methods}} WHERE code = :code AND is_active = TRUE LIMIT 1',
             [':code' => $code]
         )->queryScalar();
     }
@@ -68,7 +68,7 @@ final class BeneficiaryRepository
             'phone_e164' => $payload['phone_e164'] ?? null,
             'email' => isset($payload['email']) ? strtolower($payload['email']) : null,
             'payout_method_code' => $payload['payout_method_code'],
-            'payout_provider' => $payload['payout_provider'] ?? $current['payout_provider'],
+            'payout_provider' => $payload['payout_provider'] ?? null,
             'payout_account_token' => $payload['payout_account_token'] ?? null,
             'payout_account_last4' => $payload['payout_account_last4'] ?? null,
             'payout_card_token' => $payload['payout_card_token'] ?? null,
@@ -122,6 +122,17 @@ final class BeneficiaryRepository
             'payout_card_token' => $cardToken,
             'payout_card_last4' => $cardLast4,
         ], ['public_id' => $publicId, 'sender_user_id' => $userId])->execute();
+    }
+
+    /**
+     * Borrado logico: el beneficiario conserva su historial pero deja de
+     * ofrecerse en las cotizaciones.
+     */
+    public function softDeleteForUser(string $publicId, int $userId): bool
+    {
+        return $this->db->createCommand()->update('{{%beneficiaries}}', [
+            'status' => 'deleted',
+        ], ['public_id' => $publicId, 'sender_user_id' => $userId, 'status' => 'active'])->execute() > 0;
     }
 
     public function findForUser(string $publicId, int $userId): ?array

@@ -6,8 +6,10 @@ namespace app\Infrastructure\Pricing;
 
 use DateTimeImmutable;
 use DomainException;
+use RuntimeException;
 use app\Infrastructure\Configuration\PlatformSettings;
 use yii\db\Connection;
+use yii\db\Expression;
 use yii\db\Transaction;
 
 final class ExchangeRateService
@@ -28,7 +30,6 @@ final class ExchangeRateService
      *   source: string,
      *   source_label: string,
      *   effective_date: string,
-     *   source_url: ?string,
      *   manual_override: bool
      * }
      */
@@ -39,34 +40,47 @@ final class ExchangeRateService
         if ($baseCurrency === $quoteCurrency
             || !in_array($baseCurrency, ['RUB', 'CUP'], true)
             || !in_array($quoteCurrency, ['RUB', 'CUP'], true)) {
-            throw new DomainException('Only RUB/CUP exchange rates are supported');
+            throw new DomainException('Solo se admiten las tasas RUB/CUP y CUP/RUB');
         }
 
-        $activeSource = PlatformSettings::get($this->db, 'pricing.exchange_rate_source');
+        $activeSource = $this->activeSourceForPair($baseCurrency, $quoteCurrency);
         $direct = $activeSource === 'admin_override'
-            ? $this->findEffective('RUB', 'CUP', self::ADMIN_SOURCE)
-            : $this->findEffectiveOfficial();
+            ? $this->findEffective($baseCurrency, $quoteCurrency, self::ADMIN_SOURCE)
+            : $this->findEffectiveOfficial($baseCurrency, $quoteCurrency);
         if ($direct === null && $activeSource === 'admin_override') {
-            throw new DomainException('No existe una tasa manual activa. Seleccione la tasa oficial o defina una tasa manual.');
+            throw new DomainException('No existe una tasa manual activa para este par (' . $baseCurrency . '/' . $quoteCurrency . '). Seleccione la tasa oficial o defina una tasa manual.');
         }
         if ($direct === null) {
-            $official = $this->officialClient->fetchRubCup();
-            $this->saveOfficial($official);
-            $direct = [
-                'rate' => $official['rate'],
-                'source' => $official['source'],
-                'effective_date' => $official['effective_date'],
-                'source_url' => $official['source_url'],
-                'manual_override' => false,
-            ];
+            try {
+                $official = $this->officialClient->fetchRubCup();
+                // Save RUB/CUP (buy/compra: CUP per RUB from tasaEspecial)
+                $this->saveOfficial('RUB', 'CUP', $official['rate_rub_cup'], $official['source'], $official['effective_date']);
+                // Save CUP/RUB (sell/venta: RUB per CUP from tasaOficial)
+                $this->saveOfficial('CUP', 'RUB', $official['rate_cup_rub'], $official['source'], $official['effective_date']);
+                $direct = $this->findEffectiveOfficial($baseCurrency, $quoteCurrency);
+                if ($direct === null) {
+                    $now = new DateTimeImmutable();
+                    $direct = $this->normalizeRateRow([
+                        'rate' => $baseCurrency === 'RUB' ? $official['rate_rub_cup'] : $official['rate_cup_rub'],
+                        'source' => $official['source'],
+                        'valid_from' => $now->format('Y-m-d H:i:s'),
+                        'created_at' => $now->format('Y-m-d H:i:s'),
+                        'manual_override' => false,
+                    ]);
+                }
+            } catch (\Throwable $exception) {
+                $stale = $this->findLatestStoredOfficial($baseCurrency, $quoteCurrency);
+                if ($stale !== null) {
+                    $stale['stale'] = true;
+                    $stale['stale_reason'] = 'La fuente oficial no está disponible; se muestra el último valor válido almacenado.';
+                    $direct = $stale;
+                } else {
+                    throw $exception;
+                }
+            }
         }
 
-        if ($baseCurrency === 'RUB') {
-            return $this->format($baseCurrency, $quoteCurrency, $direct);
-        }
-
-        $direct['rate'] = bcdiv('1', $direct['rate'], 10);
-        return $this->format($baseCurrency, $quoteCurrency, $direct);
+        return $this->format($baseCurrency, $quoteCurrency, $direct, $activeSource);
     }
 
     /**
@@ -77,84 +91,102 @@ final class ExchangeRateService
      *   source: string,
      *   source_label: string,
      *   effective_date: string,
-     *   source_url: ?string,
      *   manual_override: bool
      * }
      */
     public function refreshOfficial(): array
     {
         $official = $this->officialClient->fetchRubCup();
-        $this->saveOfficial($official);
+        // Save RUB/CUP (buy/compra: CUP per RUB from tasaEspecial)
+        $this->saveOfficial('RUB', 'CUP', $official['rate_rub_cup'], $official['source'], $official['effective_date']);
+        // Save CUP/RUB (sell/venta: RUB per CUP from tasaOficial)
+        $this->saveOfficial('CUP', 'RUB', $official['rate_cup_rub'], $official['source'], $official['effective_date']);
 
-        return $this->format('RUB', 'CUP', [
-            'rate' => $official['rate'],
-            'source' => $official['source'],
-            'effective_date' => $official['effective_date'],
-            'source_url' => $official['source_url'],
-            'manual_override' => false,
-        ]);
-    }
-
-    public function saveAdminOverride(string $rate, int $userId): array
-    {
-        $rate = trim($rate);
-        if (!preg_match('/^\d+(?:\.\d{1,10})?$/', $rate) || bccomp($rate, '0', 10) <= 0) {
-            throw new DomainException('Exchange rate must be a positive decimal');
+        $direct = $this->findEffectiveOfficial('RUB', 'CUP');
+        if ($direct === null) {
+            $now = new DateTimeImmutable();
+            $direct = $this->normalizeRateRow([
+                'rate' => $official['rate_rub_cup'],
+                'source' => $official['source'],
+                'valid_from' => $now->format('Y-m-d H:i:s'),
+                'created_at' => $now->format('Y-m-d H:i:s'),
+                'manual_override' => false,
+            ]);
         }
 
-        $now = new DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        return $this->format('RUB', 'CUP', $direct, 'official');
+    }
+
+    public function saveAdminOverride(string $rate, int $userId, string $baseCurrency = 'RUB', string $quoteCurrency = 'CUP'): array
+    {
+        $baseCurrency = strtoupper(trim($baseCurrency));
+        $quoteCurrency = strtoupper(trim($quoteCurrency));
+        if ($baseCurrency === $quoteCurrency
+            || !in_array($baseCurrency, ['RUB', 'CUP'], true)
+            || !in_array($quoteCurrency, ['RUB', 'CUP'], true)) {
+            throw new DomainException('Solo se admiten las tasas RUB/CUP y CUP/RUB');
+        }
+        $rate = $this->decimal($rate, 'rate');
+        if ($rate <= '0') {
+            throw new DomainException('La tasa debe ser mayor a cero.');
+        }
+
+        $now = new DateTimeImmutable();
         $transaction = $this->db->beginTransaction();
         try {
-            $this->db->createCommand()->update(
-                '{{%exchange_rates}}',
-                ['valid_until' => $now->format('Y-m-d H:i:s')],
+            $this->db->createCommand(
+                "UPDATE {{%exchange_rates}} SET valid_until = :valid_until
+                 WHERE base_currency = :base AND quote_currency = :quote AND source = :source AND valid_until IS NULL",
                 [
-                    'base_currency' => 'RUB',
-                    'quote_currency' => 'CUP',
-                    'source' => self::ADMIN_SOURCE,
-                    'valid_until' => null,
+                    ':valid_until' => $now->format('Y-m-d H:i:s'),
+                    ':base' => $baseCurrency,
+                    ':quote' => $quoteCurrency,
+                    ':source' => self::ADMIN_SOURCE,
                 ]
             )->execute();
-            $this->db->createCommand()->insert('{{%exchange_rates}}', [
-                'base_currency' => 'RUB',
-                'quote_currency' => 'CUP',
-                'rate' => $rate,
-                'source' => self::ADMIN_SOURCE,
-                'valid_from' => $now->format('Y-m-d H:i:s'),
-                'created_by_user_id' => $userId,
-            ])->execute();
+
+            $this->db->createCommand(
+                "INSERT INTO {{%exchange_rates}}
+                 (base_currency, quote_currency, rate, source, valid_from, valid_until, created_by_user_id)
+                 VALUES (:base, :quote, :rate, :source, :valid_from, NULL, :user_id)",
+                [
+                    ':base' => $baseCurrency,
+                    ':quote' => $quoteCurrency,
+                    ':rate' => $rate,
+                    ':source' => self::ADMIN_SOURCE,
+                    ':valid_from' => $now->format('Y-m-d H:i:s'),
+                    ':user_id' => $userId,
+                ]
+            )->execute();
             $transaction->commit();
-        } catch (\Throwable $exception) {
-            if ($transaction->getIsActive()) {
-                $transaction->rollBack();
-            }
-            throw $exception;
+        } catch (\Throwable $e) {
+            $transaction->rollBack();
+            throw $e;
         }
 
-        $this->db->createCommand()->upsert('{{%platform_settings}}', [
-            'setting_key' => 'pricing.exchange_rate_source',
-            'setting_value' => 'admin_override',
-            'value_type' => 'enum',
-            'updated_by_user_id' => $userId,
-        ], [
-            'setting_value' => 'admin_override',
-            'value_type' => 'enum',
-            'updated_by_user_id' => $userId,
-        ])->execute();
-
-        return $this->resolve('RUB', 'CUP');
+        $activeSource = $this->activeSourceForPair($baseCurrency, $quoteCurrency);
+        return $this->format($baseCurrency, $quoteCurrency, $this->normalizeRateRow([
+            'id' => $this->db->getLastInsertID(),
+            'rate' => $rate,
+            'source' => self::ADMIN_SOURCE,
+            'valid_from' => $now->format('Y-m-d H:i:s'),
+            'created_at' => $now->format('Y-m-d H:i:s'),
+            'manual_override' => true,
+        ]), $activeSource);
     }
 
-    public function setActiveSource(string $source, int $userId): array
+    public function setActiveSource(string $source, int $userId, string $baseCurrency = 'RUB', string $quoteCurrency = 'CUP'): array
     {
+        $baseCurrency = strtoupper(trim($baseCurrency));
+        $quoteCurrency = strtoupper(trim($quoteCurrency));
         if (!in_array($source, ['official', 'admin_override'], true)) {
             throw new DomainException('La fuente debe ser official o admin_override.');
         }
-        if ($source === 'admin_override' && $this->findEffective('RUB', 'CUP', self::ADMIN_SOURCE) === null) {
-            throw new DomainException('No hay una tasa manual guardada para activar.');
+        if ($source === 'admin_override' && $this->findEffective($baseCurrency, $quoteCurrency, self::ADMIN_SOURCE) === null) {
+            throw new DomainException('No existe una tasa manual activa para el par ' . $baseCurrency . '/' . $quoteCurrency . '. Defina primero una tasa manual para este par.');
         }
         $this->db->createCommand()->upsert('{{%platform_settings}}', [
-            'setting_key' => 'pricing.exchange_rate_source',
+            'setting_key' => $this->pairSourceKey($baseCurrency, $quoteCurrency),
             'setting_value' => $source,
             'value_type' => 'enum',
             'updated_by_user_id' => $userId,
@@ -164,119 +196,301 @@ final class ExchangeRateService
             'updated_by_user_id' => $userId,
         ])->execute();
 
-        return $this->resolve('RUB', 'CUP');
+        return $this->resolve($baseCurrency, $quoteCurrency);
+    }
+
+    private function pairSourceKey(string $baseCurrency, string $quoteCurrency): string
+    {
+        return 'pricing.exchange_rate_source_' . strtoupper($baseCurrency) . '_' . strtoupper($quoteCurrency);
+    }
+
+    private function activeSourceForPair(string $baseCurrency, string $quoteCurrency): string
+    {
+        $pair = $this->db->createCommand(
+            'SELECT setting_value FROM {{%platform_settings}} WHERE setting_key = :k LIMIT 1',
+            [':k' => $this->pairSourceKey($baseCurrency, $quoteCurrency)]
+        )->queryScalar();
+        if (is_string($pair) && in_array($pair, ['official', 'admin_override'], true)) {
+            return $pair;
+        }
+        $global = PlatformSettings::get($this->db, 'pricing.exchange_rate_source');
+        return in_array($global, ['official', 'admin_override'], true) ? $global : 'official';
+    }
+
+    public function getRateHistory(string $baseCurrency, string $quoteCurrency, int $limit = 30): array
+    {
+        $baseCurrency = strtoupper(trim($baseCurrency));
+        $quoteCurrency = strtoupper(trim($quoteCurrency));
+        if (!in_array($baseCurrency, ['RUB', 'CUP'], true) || !in_array($quoteCurrency, ['RUB', 'CUP'], true)) {
+            throw new DomainException('Par de monedas no válido.');
+        }
+
+        $rows = $this->db->createCommand(
+            "SELECT rate, source, valid_from, valid_until, created_by_user_id
+             FROM {{%exchange_rates}}
+             WHERE base_currency = :base AND quote_currency = :quote
+             ORDER BY valid_from DESC
+             LIMIT :limit",
+            [
+                ':base' => $baseCurrency,
+                ':quote' => $quoteCurrency,
+                ':limit' => $limit,
+            ]
+        )->queryAll();
+
+        $result = [];
+        foreach ($rows as $row) {
+            $result[] = [
+                'rate' => (string) $row['rate'],
+                'source' => $row['source'],
+                'effective_date' => (new DateTimeImmutable((string) $row['valid_from']))->format('Y-m-d'),
+                'valid_until' => $row['valid_until'] ? (new DateTimeImmutable((string) $row['valid_until']))->format('Y-m-d H:i:s') : null,
+            ];
+        }
+        return $result;
     }
 
     private function findEffective(string $base, string $quote, string $source): ?array
     {
         $row = $this->db->createCommand(
-            'SELECT rate, source, valid_from, created_at
+            "SELECT id, rate, source, valid_from, created_at
              FROM {{%exchange_rates}}
-             WHERE base_currency = :base
-               AND quote_currency = :quote
-               AND source = :source
-               AND valid_from <= UTC_TIMESTAMP()
-               AND (valid_until IS NULL OR valid_until > UTC_TIMESTAMP())
-             ORDER BY valid_from DESC, id DESC
-             LIMIT 1',
-            [':base' => $base, ':quote' => $quote, ':source' => $source]
+             WHERE base_currency = :base AND quote_currency = :quote AND source = :source AND valid_until IS NULL
+             ORDER BY valid_from DESC
+             LIMIT 1",
+            [
+                ':base' => $base,
+                ':quote' => $quote,
+                ':source' => $source,
+            ]
         )->queryOne();
 
         if ($row === false) {
             return null;
         }
 
-        return [
-            'rate' => (string) $row['rate'],
-            'source' => (string) $row['source'],
-            'effective_date' => (new DateTimeImmutable((string) $row['valid_from']))->format('Y-m-d'),
-            'source_url' => $source === self::ADMIN_SOURCE
-                ? null
-                : ($source === 'bcc_official'
-                    ? OfficialRateClient::BCC_SOURCE_URL
-                    : OfficialRateClient::CBR_SOURCE_URL),
-            'manual_override' => $source === self::ADMIN_SOURCE,
-        ];
+        return $this->normalizeRateRow($row);
     }
 
-    private function findEffectiveOfficial(): ?array
+    private function findEffectiveOfficial(string $baseCurrency, string $quoteCurrency): ?array
     {
-        $rows = $this->db->createCommand(
-            'SELECT rate, source, valid_from
+        $row = $this->db->createCommand(
+            "SELECT id, rate, source, valid_from, created_at
              FROM {{%exchange_rates}}
-             WHERE base_currency = :base
-               AND quote_currency = :quote
-               AND source IN (:bcc, :cbr)
-               AND valid_from <= UTC_TIMESTAMP()
-               AND (valid_until IS NULL OR valid_until > UTC_TIMESTAMP())
-             ORDER BY CASE source WHEN :bcc_order THEN 0 ELSE 1 END,
-                      valid_from DESC, id DESC
-             LIMIT 1',
+             WHERE base_currency = :base AND quote_currency = :quote
+               AND source IN ('bcc_official', 'cbr_official')
+               AND valid_until IS NULL
+             ORDER BY valid_from DESC
+             LIMIT 1",
             [
-                ':base' => 'RUB',
-                ':quote' => 'CUP',
-                ':bcc' => 'bcc_official',
-                ':cbr' => 'cbr_official',
-                ':bcc_order' => 'bcc_official',
+                ':base' => $baseCurrency,
+                ':quote' => $quoteCurrency,
             ]
         )->queryOne();
-        if ($rows === false) {
+
+        if ($row === false) {
             return null;
         }
 
-        $source = (string) $rows['source'];
+        return $this->normalizeRateRow($row);
+    }
+
+    /**
+     * Ultima tasa anterior de la misma fuente con un valor distinto del actual.
+     *
+     * La fuente oficial se consulta cada minuto y `saveOfficial()` inserta una
+     * fila nueva aunque el valor no haya cambiado. Comparar contra esa fila
+     * duplicada hacia que toda variacion fuera `flat`. Al excluir las tasas
+     * iguales a la vigente se compara siempre contra el ultimo cambio real.
+     *
+     * @param array{rate: string, valid_from?: string, id?: string|null} $rate
+     */
+    private function findPrevious(string $base, string $quote, string $source, array $rate): ?array
+    {
+        $currentRate = (string) $rate['rate'];
+        $currentId = isset($rate['id']) ? (string) $rate['id'] : null;
+        $conditions = "base_currency = :base AND quote_currency = :quote AND source = :source
+               AND rate <> :current_rate";
+        $params = [
+            ':base' => $base,
+            ':quote' => $quote,
+            ':source' => $source,
+            ':current_rate' => $currentRate,
+        ];
+        if ($currentId !== null && $currentId !== '') {
+            $conditions .= ' AND id < :current_id';
+            $params[':current_id'] = $currentId;
+        } else {
+            $conditions .= ' AND valid_from < :before';
+            $params[':before'] = (string) ($rate['valid_from'] ?? 'now');
+        }
+
+        $row = $this->db->createCommand(
+            "SELECT id, rate, source, valid_from, created_at
+             FROM {{%exchange_rates}}
+             WHERE {$conditions}
+             ORDER BY valid_from DESC, id DESC
+             LIMIT 1",
+            $params
+        )->queryOne();
+
+        if ($row === false) {
+            return null;
+        }
+
+        return $this->normalizeRateRow($row);
+    }
+
+    private function findLatestStoredOfficial(string $base, string $quote): ?array
+    {
+        $row = $this->db->createCommand(
+            "SELECT id, rate, source, valid_from, created_at
+             FROM {{%exchange_rates}}
+             WHERE base_currency = :base AND quote_currency = :quote
+               AND source IN ('bcc_official', 'cbr_official')
+             ORDER BY valid_from DESC
+             LIMIT 1",
+            [
+                ':base' => $base,
+                ':quote' => $quote,
+            ]
+        )->queryOne();
+
+        if ($row === false) {
+            return null;
+        }
+
+        return $this->normalizeRateRow($row);
+    }
+
+    private function normalizeRateRow(array $row): array
+    {
+        $validFrom = new DateTimeImmutable((string) $row['valid_from']);
+        $createdAt = isset($row['created_at']) && $row['created_at'] !== null && $row['created_at'] !== ''
+            ? new DateTimeImmutable((string) $row['created_at'])
+            : $validFrom;
+
         return [
-            'rate' => (string) $rows['rate'],
-            'source' => $source,
-            'effective_date' => (new DateTimeImmutable((string) $rows['valid_from']))->format('Y-m-d'),
-            'source_url' => $source === 'bcc_official'
-                ? OfficialRateClient::BCC_SOURCE_URL
-                : OfficialRateClient::CBR_SOURCE_URL,
-            'manual_override' => false,
+            'id' => isset($row['id']) ? (string) $row['id'] : null,
+            'rate' => (string) $row['rate'],
+            'source' => (string) $row['source'],
+            'effective_date' => $validFrom->format('Y-m-d'),
+            'valid_from' => $validFrom->format(DateTimeImmutable::ATOM),
+            'updated_at' => $createdAt->format(DateTimeImmutable::ATOM),
+            'manual_override' => ($row['source'] ?? '') === 'admin_override' || !empty($row['manual_override']),
         ];
     }
 
-    private function saveOfficial(array $official): void
+    private function saveOfficial(string $baseCurrency, string $quoteCurrency, string $rate, string $source, string $effectiveDate): void
     {
-        $existing = $this->db->createCommand(
-            'SELECT id FROM {{%exchange_rates}}
-             WHERE base_currency = :base AND quote_currency = :quote
-               AND source = :source AND DATE(valid_from) = :date LIMIT 1',
+        $now = new DateTimeImmutable();
+        $this->db->createCommand(
+            "UPDATE {{%exchange_rates}} SET valid_until = :valid_until
+             WHERE base_currency = :base AND quote_currency = :quote AND source = :source AND valid_until IS NULL",
             [
-                ':base' => 'RUB',
-                ':quote' => 'CUP',
-                ':source' => $official['source'],
-                ':date' => $official['effective_date'],
+                ':valid_until' => $now->format('Y-m-d H:i:s'),
+                ':base' => $baseCurrency,
+                ':quote' => $quoteCurrency,
+                ':source' => $source,
             ]
-        )->queryScalar();
-        if ($existing !== false) {
-            $this->db->createCommand()->update('{{%exchange_rates}}', [
-                'rate' => $official['rate'],
-                'valid_until' => null,
-            ], ['id' => $existing])->execute();
-            return;
-        }
+        )->execute();
 
-        $this->db->createCommand()->insert('{{%exchange_rates}}', [
-            'base_currency' => 'RUB',
-            'quote_currency' => 'CUP',
-            'rate' => $official['rate'],
-            'source' => $official['source'],
-            'valid_from' => $official['effective_date'] . ' 00:00:00',
-            'created_by_user_id' => null,
-        ])->execute();
+        $this->db->createCommand(
+            "INSERT INTO {{%exchange_rates}}
+             (base_currency, quote_currency, rate, source, valid_from, valid_until, created_by_user_id)
+             VALUES (:base, :quote, :rate, :source, :valid_from, NULL, NULL)",
+            [
+                ':base' => $baseCurrency,
+                ':quote' => $quoteCurrency,
+                ':rate' => $rate,
+                ':source' => $source,
+                ':valid_from' => $now->format('Y-m-d H:i:s'),
+            ]
+        )->execute();
     }
 
-    private function format(string $base, string $quote, array $rate): array
+    private function format(string $base, string $quote, array $rate, ?string $activeSource = null): array
     {
-        $rate['base_currency'] = $base;
-        $rate['quote_currency'] = $quote;
-        $rate['source_label'] = $rate['manual_override']
-            ? 'Definida por administrador'
-            : ($rate['source'] === 'bcc_official'
-                ? 'Banco Central de Cuba · segmento población/FGNE'
-                : 'Banco de Rusia · respaldo oficial');
+        $activeSource = $activeSource ?? ($rate['manual_override'] ?? false ? 'admin_override' : 'official');
+        $source = (string) ($rate['source'] ?? '');
+        $sourceLabel = match ($source) {
+            'bcc_official' => 'BCC (Banco Central de Cuba)',
+            'cbr_official' => 'CBR (Banco Central de Rusia)',
+            'admin_override' => 'Tasa administrativa',
+            default => $source !== '' ? $source : 'Fuente no disponible',
+        };
+        $sourceType = $source === 'admin_override' ? 'administrative' : 'official';
+        $sourceTypeLabel = $sourceType === 'administrative' ? 'ADMINISTRATIVA' : 'OFICIAL';
+        $sourceUrl = match ($source) {
+            'bcc_official' => OfficialRateClient::BCC_SOURCE_URL,
+            'cbr_official' => OfficialRateClient::CBR_SOURCE_URL,
+            default => null,
+        };
+        $provenance = match ($source) {
+            'bcc_official' => 'Banco Central de Cuba (BCC)',
+            'cbr_official' => 'Banco Central de Rusia (CBR)',
+            'admin_override' => 'Configuración administrativa de SEDERG_PAY',
+            default => $sourceLabel,
+        };
 
-        return $rate;
+        $validFrom = isset($rate['valid_from']) ? (string) $rate['valid_from'] : (new DateTimeImmutable((string) ($rate['effective_date'] ?? 'now')))->format(DateTimeImmutable::ATOM);
+        $updatedAt = isset($rate['updated_at']) ? (string) $rate['updated_at'] : $validFrom;
+        $effectiveDate = isset($rate['effective_date']) ? (string) $rate['effective_date'] : (new DateTimeImmutable($validFrom))->format('Y-m-d');
+
+        $previous = null;
+        $variation = RateVariation::calculate((string) $rate['rate'], null);
+        if ($source !== '' && isset($rate['valid_from'])) {
+            $previous = $this->findPrevious($base, $quote, $source, $rate);
+            if ($previous !== null) {
+                $variation = RateVariation::calculate((string) $rate['rate'], (string) $previous['rate']);
+            }
+        }
+        $variationAbsolute = $variation['absolute'];
+        $variationPercent = $variation['percent'];
+        $variationDirection = $variation['direction'];
+
+        $stale = !empty($rate['stale']);
+        $staleReason = $rate['stale_reason'] ?? null;
+
+        $result = [
+            'base_currency' => $base,
+            'quote_currency' => $quote,
+            'base_amount' => '1',
+            'quote_amount' => (string) $rate['rate'],
+            'rate' => (string) $rate['rate'],
+            'previous_rate' => $previous['rate'] ?? null,
+            'variation_absolute' => $variationAbsolute,
+            'variation_percent' => $variationPercent,
+            'variation_direction' => $variationDirection,
+            'source' => $source,
+            'source_label' => $sourceLabel,
+            'source_type' => $sourceType,
+            'source_type_label' => $sourceTypeLabel,
+            'source_url' => $sourceUrl,
+            'provenance' => $provenance,
+            'active_source' => $activeSource,
+            'effective_date' => $effectiveDate,
+            'updated_at' => $updatedAt,
+            'valid_from' => $validFrom,
+            'manual_override' => (bool) ($rate['manual_override'] ?? ($source === 'admin_override')),
+            'stale' => $stale,
+            'stale_reason' => $staleReason,
+        ];
+
+        if ($previous !== null) {
+            $result['previous_effective_date'] = $previous['effective_date'];
+            $result['previous_updated_at'] = $previous['updated_at'] ?? $previous['valid_from'] ?? null;
+        }
+
+        return $result;
+    }
+
+    private function decimal(string $value, string $field): string
+    {
+        $trimmed = trim($value);
+        if ($trimmed === '' || !is_numeric($trimmed)) {
+            throw new RuntimeException("Invalid {$field}");
+        }
+        return (string) bcadd($trimmed, '0', 10);
     }
 }

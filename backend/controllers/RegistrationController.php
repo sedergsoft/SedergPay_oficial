@@ -15,6 +15,7 @@ use yii\web\Controller;
 use yii\web\ForbiddenHttpException;
 use yii\web\Response;
 use yii\web\HttpException;
+use yii\web\TooManyRequestsHttpException;
 use yii\web\UnprocessableEntityHttpException;
 
 final class RegistrationController extends Controller
@@ -31,8 +32,14 @@ final class RegistrationController extends Controller
         ];
     }
 
+    private function throttle(string $action, int $limit, int $windowSeconds): void
+    {
+        \app\Infrastructure\Security\RateLimiter::enforce($action, $limit, $windowSeconds);
+    }
+
     public function actionCreate(): array
     {
+        $this->throttle('registration', 5, 600);
         if (getenv('SEDERG_AUTH_MODE') !== 'development') {
             throw new ForbiddenHttpException('Client registration must be provisioned through OIDC');
         }
@@ -69,7 +76,7 @@ final class RegistrationController extends Controller
         $email = strtolower(trim($payload['email']));
         $phone = isset($payload['phone_e164']) ? trim($payload['phone_e164']) : null;
         if ($repository->contactExists($email, $phone)) {
-            throw new ConflictHttpException('Email or phone is already registered');
+            throw new ConflictHttpException('Registration could not be completed. Please verify your information or sign in.');
         }
 
         $countryCode = strtoupper($payload['residence_country_code']);
@@ -80,6 +87,7 @@ final class RegistrationController extends Controller
 
         $publicId = $this->generateUuid();
         $verificationToken = bin2hex(random_bytes(32));
+        $ttlMinutes = (int) PlatformSettings::get(Yii::$app->db, 'security.verification_token_ttl_minutes');
         $response = [
             'public_id' => $publicId,
             'status' => 'pending',
@@ -101,15 +109,23 @@ final class RegistrationController extends Controller
                 $transaction
             );
             $repository->saveVerificationToken($userId, hash('sha256', $verificationToken));
-            (new VerificationMailer())->send($email, $payload['first_name'], $verificationToken);
+            $mailLogged = (new VerificationMailer())->send($email, $payload['first_name'], $verificationToken, $ttlMinutes);
+            if (getenv('SEDERG_AUTH_MODE') === 'development' && $mailLogged) {
+                $response['dev_verification_token'] = $verificationToken;
+                $response['dev_verification_url'] = rtrim((string) (getenv('SEDERG_APP_URL') ?: 'http://localhost:5173'), '/') . '/?verify_email=' . rawurlencode($email) . '&token=' . rawurlencode($verificationToken);
+            }
             $repository->saveIdempotency($scope, $idempotencyKey, $requestHash, $response, $transaction);
             $transaction->commit();
         } catch (\Throwable $exception) {
             if ($transaction->getIsActive()) {
                 $transaction->rollBack();
             }
-            if ($exception instanceof \RuntimeException && str_starts_with($exception->getMessage(), 'SMTP')) {
-                throw new HttpException(503, 'No se pudo enviar el correo de verificación. Configura el SMTP e inténtalo de nuevo.', 0, $exception);
+            $message = $exception instanceof \RuntimeException ? $exception->getMessage() : '';
+            if (str_starts_with($message, 'SMTP') || str_starts_with($message, 'MAIL')) {
+                throw new HttpException(503, 'No se pudo enviar el correo de verificación. Configura el SMTP o la API de correo e inténtalo de nuevo.', 0, $exception);
+            }
+            if ($exception instanceof \yii\db\IntegrityException) {
+                throw new ConflictHttpException('Registration could not be completed. Please verify your information or sign in.');
             }
             throw $exception;
         }

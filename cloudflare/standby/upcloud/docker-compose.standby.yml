@@ -1,0 +1,36 @@
+# Overlay del API standby sobre:
+#   docker-compose.yml + docker-compose.production.yml
+#
+# Se usa en el segundo servidor UpCloud (otra región). El plan free de
+# Cloudflare solo aporta Pages + Worker; PHP/Yii2 y PostgreSQL corren aquí.
+
+services:
+  backend:
+    environment:
+      # Debe coincidir con el secreto STANDBY_API_TOKEN del Worker.
+      SEDERG_STANDBY_TOKEN: ${SEDERG_STANDBY_TOKEN:?SEDERG_STANDBY_TOKEN is required}
+      # El navegador llega desde Pages; el Worker reenvía el header Origin.
+      SEDERG_CORS_ORIGINS: ${SEDERG_CORS_ORIGINS:-https://sederg-pay.pages.dev,https://sedergsoft.github.io/SedergPay_oficial}
+      # Rangos de Cloudflare de los que se aceptan X-Forwarded-*.
+      SEDERG_TRUSTED_PROXIES: ${SEDERG_TRUSTED_PROXIES:-}
+
+  postgres:
+    # La réplica necesita wal_level y slots en el primario; estos parámetros
+    # permiten que este nodo pueda volver a promoverse y replicar después.
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+
+  # La réplica física es de solo lectura hasta que se promueve. Este scheduler
+  # escribe tasas, por eso queda desactivado por defecto.
+  rate-updater:
+    profiles: ["standby-writable"]
+
+  # El frontend se publica en Cloudflare Pages, no en este servidor.
+  frontend:
+    profiles: ["standby-disabled"]
