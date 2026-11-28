@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   deploy:
+    name: Deploy Worker proxy (plan free)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,15 +25,19 @@ jobs:
         working-directory: cloudflare/standby
         run: npm install --no-audit --no-fund
 
-      - name: Validate placeholders
+      - name: Validate free-plan config
         working-directory: cloudflare/standby
         run: |
           if grep -n "REPLACE_WITH_" wrangler.jsonc; then
             echo "::error::Reemplaza los placeholders de wrangler.jsonc antes de desplegar"
             exit 1
           fi
+          if grep -Eq '"containers"|"durable_objects"' wrangler.jsonc; then
+            echo "::error::El plan free no admite Cloudflare Containers; usa el proxy hacia el servidor UpCloud secundario"
+            exit 1
+          fi
 
-      - name: Diagnose Cloudflare Containers access
+      - name: Diagnose Cloudflare access
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -41,12 +46,12 @@ jobs:
           curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID" \
             | jq '{success, errors, result: {name: .result.name}}'
-          echo "Containers /me:"
+          echo "Workers scripts (resumen):"
           curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/containers/me" \
-            | jq '{success, errors, result}'
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" \
+            | jq '{success, errors, count: (.result | length)}'
 
-      - name: Deploy Worker and Container
+      - name: Deploy Worker proxy
         working-directory: cloudflare/standby
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
