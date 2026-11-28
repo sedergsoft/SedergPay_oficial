@@ -30,15 +30,18 @@ jobs:
         working-directory: frontend
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-          VITE_AUTH_MODE: ${{ vars.VITE_AUTH_MODE }}
+          VITE_AUTH_MODE: ${{ vars.CLOUDFLARE_VITE_AUTH_MODE || 'production' }}
           DEFAULT_API_BASE_URL: https://5-22-219-30.sslip.io
         run: |
           if [ -z "$VITE_API_BASE_URL" ]; then
             VITE_API_BASE_URL="$DEFAULT_API_BASE_URL"
             echo "::notice::VITE_API_BASE_URL no configurada; se usa $DEFAULT_API_BASE_URL"
           fi
-          : "${VITE_AUTH_MODE:=production}"
-          echo "::notice::Publicando con VITE_API_BASE_URL=$VITE_API_BASE_URL"
+          if [ "$VITE_AUTH_MODE" != "production" ]; then
+            echo "::error::El standby requiere VITE_AUTH_MODE=production; usa CLOUDFLARE_VITE_AUTH_MODE"
+            exit 1
+          fi
+          echo "::notice::Publicando con VITE_API_BASE_URL=$VITE_API_BASE_URL y VITE_AUTH_MODE=$VITE_AUTH_MODE"
           VITE_API_BASE_URL="$VITE_API_BASE_URL" VITE_AUTH_MODE="$VITE_AUTH_MODE" npm run build
 
       - name: Publish to Cloudflare Pages

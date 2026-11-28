@@ -93,11 +93,10 @@ SELECT pg_is_in_recovery();
 Editar `cloudflare/standby/wrangler.jsonc` y reemplazar todos los `REPLACE_WITH_*`:
 
 - `R2_ACCOUNT_ID`
-- `SEDERG_OIDC_ISSUER`
-- `SEDERG_OIDC_JWKS_URI`
-- `YOOKASSA_SHOP_ID`
 - `SEDERG_CORS_ORIGINS` debe incluir `https://sederg-pay.pages.dev` y cualquier otro origen frontend permitido.
 - `SEDERG_APP_URL` debe apuntar al frontend espejo.
+
+`SEDERG_OIDC_ISSUER`, `SEDERG_OIDC_JWKS_URI` y `YOOKASSA_SHOP_ID` se entregan como secretos del Worker, no como vars.
 
 Secretos:
 
@@ -112,7 +111,10 @@ npx wrangler secret put SEDERG_DB_PASSWORD
 npx wrangler secret put SEDERG_COOKIE_KEY
 npx wrangler secret put SEDERG_PII_KEY
 npx wrangler secret put SEDERG_ACCOUNT_ENCRYPTION_KEY
+npx wrangler secret put SEDERG_OIDC_ISSUER
+npx wrangler secret put SEDERG_OIDC_JWKS_URI
 npx wrangler secret put SEDERG_MAIL_API_KEY
+npx wrangler secret put YOOKASSA_SHOP_ID
 npx wrangler secret put YOOKASSA_SECRET_KEY
 npx wrangler secret put AWS_ACCESS_KEY_ID
 npx wrangler secret put AWS_SECRET_ACCESS_KEY

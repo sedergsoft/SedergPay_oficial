@@ -26,19 +26,18 @@ En `Settings → Secrets and variables → Actions → Variables`:
 | Nombre | Valor normal | Valor durante failover |
 |---|---|---|
 | `VITE_API_BASE_URL` | `https://5-22-219-30.sslip.io` | `https://sederg-pay-api-standby.<TU_SUBDOMINIO>.workers.dev` |
-| `VITE_AUTH_MODE` | `production` | `production` |
+| `CLOUDFLARE_VITE_AUTH_MODE` | sin configurar (por defecto `production`) | `production` |
+
+> El workflow de Cloudflare Pages **no usa** `VITE_AUTH_MODE` del repo porque esa variable está en `development` para GitHub Pages. El standby siempre compila en modo `production`.
 
 ## 3. Placeholders en `wrangler.jsonc`
 
 Antes de ejecutar el workflow del API, reemplazar en `cloudflare/standby/wrangler.jsonc`:
 
 - `R2_ACCOUNT_ID`
-- `SEDERG_OIDC_ISSUER`
-- `SEDERG_OIDC_JWKS_URI`
-- `YOOKASSA_SHOP_ID`
 - `SEDERG_CORS_ORIGINS` / `SEDERG_APP_URL` si el nombre del proyecto Pages cambia.
 
-El workflow falla si quedan `REPLACE_WITH_*`.
+`SEDERG_OIDC_ISSUER`, `SEDERG_OIDC_JWKS_URI` y `YOOKASSA_SHOP_ID` ya no son placeholders: se configuran como secretos del Worker. El workflow falla si quedan `REPLACE_WITH_*`.
 
 ## 4. Secretos del Worker (no son GitHub Secrets)
 
@@ -54,7 +53,10 @@ npx wrangler secret put SEDERG_DB_PASSWORD
 npx wrangler secret put SEDERG_COOKIE_KEY
 npx wrangler secret put SEDERG_PII_KEY
 npx wrangler secret put SEDERG_ACCOUNT_ENCRYPTION_KEY
+npx wrangler secret put SEDERG_OIDC_ISSUER
+npx wrangler secret put SEDERG_OIDC_JWKS_URI
 npx wrangler secret put SEDERG_MAIL_API_KEY
+npx wrangler secret put YOOKASSA_SHOP_ID
 npx wrangler secret put YOOKASSA_SECRET_KEY
 npx wrangler secret put AWS_ACCESS_KEY_ID
 npx wrangler secret put AWS_SECRET_ACCESS_KEY
