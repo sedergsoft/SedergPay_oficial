@@ -1135,6 +1135,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 .funding-checkbox input[type='checkbox']{width:20px;height:20px;flex:none;accent-color:var(--indigo-600);cursor:pointer;margin:0}
 .funding-checkbox small{color:var(--ink-400);font-size:.78rem}
 .funding-account-row>div:last-child{display:flex;align-items:center;gap:10px}
+.funding-account-editor{flex:0 0 100%;margin-top:14px;padding-top:14px;border-top:1px solid var(--line,#e6ebe8)}
 @media(max-width:680px){.payment-bank-details,.funding-account-form{grid-template-columns:1fr}.funding-account-row,.funding-method-row{align-items:flex-start;flex-direction:column}.funding-account-row>div:last-child{width:100%;justify-content:space-between}}
 
 

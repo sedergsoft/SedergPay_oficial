@@ -243,26 +243,36 @@ assertTrue($status === 200 && ($reused['public_id'] ?? null) === ($remittance['p
     'bank_code' => 'banco_metropolitano',
     'bank_name' => 'Banco Metropolitano (sandbox)',
     'account_holder_name' => 'SEDERG_PAY',
-    'account_identifier' => '0123456789012345',
+    'account_identifier' => '012345678901',
+    'confirmation_phone' => '11111111',
     'routing_identifier' => '123456789',
     'environment' => 'sandbox',
     'methods' => ['cu_bank_transfer', 'cu_instant_qr'],
 ], 'ci-funding-account-create-20261103');
 assertTrue($accountStatus === 201, 'admin can create a SEDERG_PAY Cuba sandbox receiving account');
 assertTrue(($account['account_holder_name'] ?? null) === 'SEDERG_PAY', 'receiving account holder is fixed to SEDERG_PAY');
-assertTrue(($account['account_mask'] ?? '') !== '0123456789012345', 'API returns a masked account identifier');
-$accountRow = $pdo->query("SELECT account_identifier_ciphertext,account_mask,routing_identifier_ciphertext,routing_mask FROM platform_funding_accounts WHERE public_id=" . $pdo->quote($account['public_id']))->fetch();
-assertTrue($accountRow && $accountRow['account_identifier_ciphertext'] !== '0123456789012345' && $accountRow['account_mask'] !== '0123456789012345', 'account identifier is encrypted at rest and masked');
+assertTrue(($account['account_mask'] ?? '') !== '012345678901', 'API returns a masked account identifier');
+assertTrue(($account['confirmation_phone'] ?? null) === '11111111', 'API returns the optional confirmation phone stored on the receiving account');
+$accountRow = $pdo->query("SELECT account_identifier_ciphertext,account_mask,routing_identifier_ciphertext,routing_mask,confirmation_phone FROM platform_funding_accounts WHERE public_id=" . $pdo->quote($account['public_id']))->fetch();
+assertTrue($accountRow && $accountRow['account_identifier_ciphertext'] !== '012345678901' && $accountRow['account_mask'] !== '012345678901', 'account identifier is encrypted at rest and masked');
+assertTrue($accountRow && $accountRow['confirmation_phone'] === '11111111', 'confirmation phone is stored on the receiving account');
 assertTrue($accountRow['routing_identifier_ciphertext'] !== '123456789' && $accountRow['routing_mask'] !== '123456789', 'bank routing identifier is encrypted at rest and masked');
+
+[$updateStatus, $updatedAccount] = apiPut('/api/v1/admin/funding-accounts/' . $account['public_id'], [
+    'account_identifier' => '920595987777',
+    'confirmation_phone' => '55820206',
+    'notes' => 'Cuenta CUP para QR TransferMóvil',
+]);
+assertTrue($updateStatus === 200 && ($updatedAccount['confirmation_phone'] ?? null) === '55820206', 'admin can edit the receiving account used by the QR');
+assertTrue(($updatedAccount['account_mask'] ?? '') === '••••7777', 'edited account identifier is re-encrypted and re-masked');
 
 [$methodStatus] = apiPut('/api/v1/admin/funding-methods/cu_bank_transfer', [
     'is_active' => true,
-    'configuration' => [
-        'cup_account_number' => '920595987777',
-        'confirmation_phone' => '55820206',
-    ],
 ]);
 assertTrue($methodStatus === 200, 'admin can activate bank transfer after account setup');
+$methodConfiguration = json_decode((string) $pdo->query("SELECT configuration FROM funding_payment_methods WHERE code='cu_bank_transfer'")->fetchColumn(), true);
+assertTrue(is_array($methodConfiguration) && !array_key_exists('cup_account_number', $methodConfiguration), 'CUP account is no longer configured on the payment method');
+assertTrue(is_array($methodConfiguration) && !array_key_exists('confirmation_phone', $methodConfiguration), 'confirmation phone is no longer configured on the payment method');
 [$qrMethodStatus] = apiPut('/api/v1/admin/funding-methods/cu_instant_qr', ['is_active' => true]);
 assertTrue($qrMethodStatus === 200, 'admin can activate sandbox QR after account setup');
 [$methodsStatus, $availableMethods] = apiGet('/api/v1/funding-methods/CU');

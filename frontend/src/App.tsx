@@ -1915,72 +1915,86 @@ function FundingMethodConfiguration({ userId, method, run, onSaved }: { userId: 
   </section>;
 }
 
-function TransfermovilConfiguration({ userId, method, run, onSaved }: { userId: string; method: FundingMethod; run: (action: () => Promise<void>) => Promise<void>; onSaved: () => void }) {
-  const [editing, setEditing] = useState(false);
-  const [accountNumber, setAccountNumber] = useState('');
-  const [confirmationPhone, setConfirmationPhone] = useState('');
-
-  useEffect(() => {
-    const cfg = (method.configuration ?? {}) as Record<string, any>;
-    setAccountNumber(String(cfg.cup_account_number ?? ''));
-    setConfirmationPhone(String(cfg.confirmation_phone ?? ''));
-  }, [method.code, method.configuration]);
-
-  const save = () => void run(async () => {
-    const account = accountNumber.replace(/\D/g, '');
-    const phone = confirmationPhone.replace(/\D/g, '');
-    if (account.length !== 12) { notifyError('La cuenta CUP debe tener exactamente 12 dígitos.'); return; }
-    if (phone.length !== 8) { notifyError('El teléfono de confirmación debe tener exactamente 8 dígitos.'); return; }
-    await api.updateFundingMethod(userId, method.code, Boolean(method.is_active), {
-      ...((method.configuration ?? {}) as Record<string, any>),
-      cup_account_number: account,
-      confirmation_phone: phone,
-    });
-    notifySuccess('Configuración de TransferMóvil guardada correctamente.');
-    setEditing(false);
-    onSaved();
-  });
-
-  const cfg = (method.configuration ?? {}) as Record<string, any>;
-  const shownAccount = String(cfg.cup_account_number ?? '').trim() || '—';
-  const shownPhone = String(cfg.confirmation_phone ?? '').trim() || '—';
+function TransfermovilAccountInfo({ accounts }: { accounts: FundingAccount[] }) {
+  const cupAccounts = accounts.filter(account => account.country_code === 'CU' && account.currency_code === 'CUP' && account.status === 'active');
+  const selected = cupAccounts.find(account => (account.methods ?? '').split(',').includes('cu_bank_transfer')) ?? cupAccounts[0];
+  const phone = selected?.confirmation_phone?.trim() || '';
+  const ready = Boolean(selected && phone.length === 8);
 
   return <section className="card profile-card">
     <div className="profile-header-card">
       <div className="profile-identity">
         <span className="eyebrow">Método de pago · Cuba → Rusia</span>
         <h3>TransferMóvil / ETECSA</h3>
-        <p className="muted">Datos incluidos en el QR de fondeo. Configúralos antes de habilitar las transferencias.</p>
+        <p className="muted">El QR se genera con la cuenta receptora CUP activa y su teléfono asociado. Edítalos en la sección «Cuentas receptoras registradas».</p>
       </div>
-      {!editing
-        ? <button className="edit-button" type="button" onClick={() => setEditing(true)}><Icon name="edit"/> Editar</button>
-        : <button className="edit-button secondary" type="button" onClick={() => setEditing(false)}><Icon name="arrow-left"/> Cancelar</button>}
+      <span className={`status-pill ${ready ? 'status-success' : 'status-warning'}`}>{ready ? 'QR listo' : 'Configurar cuenta'}</span>
     </div>
-    {!editing ? (
-      <div className="profile-cards-grid">
-        <article className="profile-card-item">
-          <div className="card-title"><Icon name="user"/><span>Datos de la transferencia</span></div>
-          <div className="card-body">
-            <div className="profile-field"><span className="profile-field-label">Cuenta CUP (12 dígitos)</span><span className="profile-field-value">{shownAccount}</span></div>
-            <div className="profile-field"><span className="profile-field-label">Teléfono de confirmación (8 dígitos)</span><span className="profile-field-value">{shownPhone}</span></div>
-            <div className="profile-field"><span className="profile-field-label">Contenido del QR</span><span className="profile-field-value">TRANSFERMOVIL_ETECSA,TRANSFERENCIA,{shownAccount},{shownPhone}</span></div>
-          </div>
-        </article>
-      </div>
-    ) : (
-      <form className="modern-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
-        <div className="form-grid">
-          <label className="funding-full">Cuenta CUP de la plataforma (12 dígitos)<input value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} placeholder="920595987777" inputMode="numeric" /></label>
-          <label className="funding-full">Teléfono cubano de confirmación (8 dígitos)<input value={confirmationPhone} onChange={(event) => setConfirmationPhone(event.target.value)} placeholder="55820206" inputMode="tel" /></label>
-          <p className="muted funding-full">El QR incluirá: TRANSFERMOVIL_ETECSA,TRANSFERENCIA,&lt;cuenta CUP&gt;,&lt;teléfono&gt;. El gestor reportará después la recepción de la transferencia.</p>
+    <div className="profile-cards-grid">
+      <article className="profile-card-item">
+        <div className="card-title"><Icon name="user"/><span>Datos del QR</span></div>
+        <div className="card-body">
+          <div className="profile-field"><span className="profile-field-label">Cuenta CUP activa</span><span className="profile-field-value">{selected?.account_mask ?? '—'}</span></div>
+          <div className="profile-field"><span className="profile-field-label">Teléfono de confirmación</span><span className="profile-field-value">{phone || '—'}</span></div>
+          <div className="profile-field"><span className="profile-field-label">Formato del payload</span><span className="profile-field-value">TRANSFERMOVIL_ETECSA,TRANSFERENCIA,&lt;cuenta CUP de 12 dígitos&gt;,&lt;teléfono de 8 dígitos&gt;</span></div>
+          {!ready && <p className="muted">La cuenta CUP debe tener 12 dígitos y el teléfono 8 dígitos. Si falta el teléfono, la generación del QR se bloqueará hasta configurarlo.</p>}
         </div>
-        <div className="form-actions">
-          <button type="button" className="secondary" onClick={() => setEditing(false)}>Cancelar</button>
-          <button type="submit"><Icon name="check"/> Guardar configuración</button>
-        </div>
-      </form>
-    )}
+      </article>
+    </div>
   </section>;
+}
+
+function FundingAccountEditor({ userId, account, methods, run, onSaved, onCancel }: { userId: string; account: FundingAccount; methods: FundingMethod[]; run: (action: () => Promise<void>) => Promise<void>; onSaved: () => void; onCancel: () => void }) {
+  const [bankCode, setBankCode] = useState(account.bank_code);
+  const [bankName, setBankName] = useState(account.bank_name);
+  const [accountType, setAccountType] = useState(account.account_type);
+  const [legalEntityName, setLegalEntityName] = useState(account.legal_entity_name ?? '');
+  const [accountIdentifier, setAccountIdentifier] = useState('');
+  const [routingIdentifier, setRoutingIdentifier] = useState('');
+  const [confirmationPhone, setConfirmationPhone] = useState(account.confirmation_phone ?? '');
+  const [notes, setNotes] = useState(account.notes ?? '');
+  const [selectedMethods, setSelectedMethods] = useState<string[]>(() => (account.methods ?? '').split(',').filter(Boolean));
+  const [saving, setSaving] = useState(false);
+  const compatible = methods.filter(method => method.country_code === account.country_code);
+  const isCup = account.country_code === 'CU' && account.currency_code === 'CUP';
+  const toggle = (code: string) => setSelectedMethods(old => old.includes(code) ? old.filter(item => item !== code) : [...old, code]);
+
+  const save = () => void run(async () => {
+    if (!selectedMethods.length) { notifyError('Selecciona al menos un método compatible.'); return; }
+    const identifier = accountIdentifier.replace(/\s/g, '');
+    if (isCup && identifier && identifier.replace(/\D/g, '').length !== 12) {
+      notifyError('La cuenta CUP debe tener exactamente 12 dígitos.');
+      return;
+    }
+    const phone = confirmationPhone.replace(/\D/g, '');
+    if (phone && phone.length !== 8) { notifyError('El teléfono de confirmación debe tener exactamente 8 dígitos.'); return; }
+    const body: Record<string, unknown> = {
+      bank_code: bankCode, bank_name: bankName, account_type: accountType,
+      legal_entity_name: legalEntityName || null, confirmation_phone: phone || null,
+      methods: selectedMethods, notes,
+    };
+    if (identifier) body.account_identifier = identifier;
+    if (routingIdentifier.trim()) body.routing_identifier = routingIdentifier.replace(/\s/g, '');
+    setSaving(true);
+    try {
+      await api.updateFundingAccount(userId, account.public_id, body);
+      notifySuccess('Cuenta receptora actualizada correctamente.');
+      onSaved();
+    } finally { setSaving(false); }
+  });
+
+  return <form className="funding-account-form funding-account-editor" onSubmit={event => { event.preventDefault(); save(); }}>
+    <label>Banco<input value={bankName} onChange={event => setBankName(event.target.value)} required /></label>
+    <label>Código del banco<input value={bankCode} onChange={event => setBankCode(event.target.value)} required /></label>
+    <label>Tipo de cuenta<input value={accountType} onChange={event => setAccountType(event.target.value)} required /></label>
+    <label>Denominación jurídica<input value={legalEntityName} onChange={event => setLegalEntityName(event.target.value)} /></label>
+    <label className="funding-full">Número de cuenta / identificador bancario<input value={accountIdentifier} onChange={event => setAccountIdentifier(event.target.value)} placeholder={isCup ? '12 dígitos; deja vacío para conservar el actual' : 'Deja vacío para conservar el actual'} autoComplete="off" />{isCup && <small className="muted">El número se cifra; por seguridad no se muestra una vez guardado.</small>}</label>
+    <label className="funding-full">BIC / БИК / SWIFT / código de ruta<input value={routingIdentifier} onChange={event => setRoutingIdentifier(event.target.value)} placeholder="Deja vacío para conservar el actual" autoComplete="off" /></label>
+    {isCup && <label className="funding-full">Teléfono de confirmación (opcional; obligatorio para el QR)<input value={confirmationPhone} onChange={event => setConfirmationPhone(event.target.value)} placeholder="55820206" inputMode="tel" /></label>}
+    <div className="funding-full"><strong>Métodos compatibles</strong>{compatible.length === 0 ? <p className="muted">No hay métodos definidos para este país.</p> : compatible.map(method => <label className="funding-checkbox" key={method.code}><input type="checkbox" checked={selectedMethods.includes(method.code)} onChange={() => toggle(method.code)} />{method.name} <small>{method.method_type === 'instant_qr' ? 'QR sandbox' : 'Transferencia'}</small></label>)}</div>
+    <label className="funding-full">Notas<input value={notes} onChange={event => setNotes(event.target.value)} /></label>
+    <div className="funding-full form-actions"><button type="button" className="secondary" onClick={onCancel}>Cancelar</button><button type="submit" disabled={saving}>{saving ? 'Guardando…' : 'Guardar cambios'}</button></div>
+  </form>;
 }
 
 type BankInfo = { code: string; name: string; routing?: string; legalName?: string; source?: string; short?: string; color?: string; logoUrl?: string };
@@ -2085,8 +2099,10 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
   const [accountIdentifier,setAccountIdentifier]=useState('');
   const [routingIdentifier,setRoutingIdentifier]=useState(BANKS_BY_COUNTRY.RU[0].routing || '');
   const [legalEntityName,setLegalEntityName]=useState(BANKS_BY_COUNTRY.RU[0].legalName || '');
+  const [confirmationPhone,setConfirmationPhone]=useState('');
   const [notes,setNotes]=useState('');
   const [selectedMethods,setSelectedMethods]=useState<string[]>([]);
+  const [editingAccountId,setEditingAccountId]=useState<string | null>(null);
   const [saving,setSaving]=useState(false);
   const reload=()=>run(async()=>{const [m,a]=await Promise.all([api.adminFundingMethods(userId),api.adminFundingAccounts(userId)]);setMethods(m.methods);setAccounts(a.accounts);});
   useEffect(()=>{reload();},[userId]);
@@ -2097,8 +2113,8 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
     if(!selectedMethods.length)throw new Error('Selecciona al menos un método compatible.');
     setSaving(true);
     try{
-      await api.createFundingAccount(userId,{country_code:country,currency_code:currency,bank_code:bankCode,bank_name:bankName,account_holder_name:'SEDERG_PAY',legal_entity_name:legalEntityName||null,account_identifier:accountIdentifier,routing_identifier:routingIdentifier,environment:'sandbox',status:'active',methods:selectedMethods,notes});
-      setAccountIdentifier('');setRoutingIdentifier('');setLegalEntityName('');setNotes('');setSelectedMethods([]);
+      await api.createFundingAccount(userId,{country_code:country,currency_code:currency,bank_code:bankCode,bank_name:bankName,account_holder_name:'SEDERG_PAY',legal_entity_name:legalEntityName||null,account_identifier:accountIdentifier,routing_identifier:routingIdentifier,confirmation_phone:confirmationPhone||null,environment:'sandbox',status:'active',methods:selectedMethods,notes});
+      setAccountIdentifier('');setRoutingIdentifier('');setLegalEntityName('');setConfirmationPhone('');setNotes('');setSelectedMethods([]);
       notifySuccess('Cuenta receptora guardada correctamente.');
       await reload();
     }finally{setSaving(false);}
@@ -2107,7 +2123,7 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
   <section className="card"><div className="section-heading"><div><h3>Catálogo de métodos de fondeo</h3><p className="muted">Independiente de los métodos de desembolso al beneficiario.</p></div></div>
   {methods.map(method=><div className="funding-method-row" key={method.code}><div><strong>{method.name}</strong><small>{method.country_code} · {method.currency_code} · {method.method_type} · {method.code}</small></div><label className="switch-label"><input type="checkbox" className="switch-input" checked={Boolean(method.is_active)} onChange={e=>void run(async()=>{await api.updateFundingMethod(userId,method.code,e.target.checked,method.configuration ?? undefined);notifySuccess(e.target.checked ? 'Método de pago activado.' : 'Método de pago desactivado.');await reload();})}/><span className="switch" aria-hidden="true"><span className="switch-thumb"/></span><span className="switch-text">{Boolean(method.is_active) ? 'Activo' : 'Inactivo'}</span></label></div>)}</section>
   {methods.filter(method=>method.code==='ru_sbp_c2p').map(method=><FundingMethodConfiguration key={method.code} userId={userId} method={method} run={run} onSaved={reload} />)}
-  {methods.filter(method=>method.code==='cu_bank_transfer').map(method=><TransfermovilConfiguration key={method.code} userId={userId} method={method} run={run} onSaved={reload} />)}
+  {methods.some(method=>method.code==='cu_bank_transfer') && <TransfermovilAccountInfo accounts={accounts} />}
   <section className="card"><div className="section-heading"><div><h3>Registrar cuenta receptora</h3><p className="muted">El número se cifra antes de almacenarse; solo se muestra enmascarado después del alta.</p></div></div>
   <form className="funding-account-form" onSubmit={e=>{e.preventDefault();create();}}>
     <label>País<CountrySelect name="country" value={country} onChange={(c: 'CU' | 'RU')=>{setCountry(c);setSelectedMethods([]);const first=BANKS_BY_COUNTRY[c][0];if(first){setBankCode(first.code);setBankName(first.name);setRoutingIdentifier(first.routing||'');setLegalEntityName(first.legalName||'');}else{setBankCode('');setBankName('');setRoutingIdentifier('');setLegalEntityName('');}}} /></label>
@@ -2119,12 +2135,24 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
     <label className="funding-full">Denominación jurídica / razón social<input value={legalEntityName} onChange={e=>setLegalEntityName(e.target.value)} placeholder="Nombre legal registrado"/></label>
     <label className="funding-full">Número de cuenta / identificador bancario<input value={accountIdentifier} onChange={e=>setAccountIdentifier(e.target.value)} required autoComplete="off" /></label>
     <label className="funding-full">BIC / БИК / SWIFT / código de ruta<input value={routingIdentifier} onChange={e=>setRoutingIdentifier(e.target.value)} autoComplete="off" placeholder="SWIFT/BIC o БИК" /></label>
+    {country==='CU' && <label className="funding-full">Teléfono de confirmación (opcional; obligatorio para el QR TransferMóvil)<input value={confirmationPhone} onChange={e=>setConfirmationPhone(e.target.value)} placeholder="55820206" inputMode="tel" /></label>}
     <div className="funding-full"><strong>Métodos compatibles</strong>{compatible.length===0?<p className="muted">No hay métodos definidos para este país.</p>:compatible.map(method=><label className="funding-checkbox" key={method.code}><input type="checkbox" checked={selectedMethods.includes(method.code)} onChange={()=>toggle(method.code)}/>{method.name} <small>{method.method_type==='instant_qr'?'QR sandbox':'Transferencia'}</small></label>)}</div>
     <label className="funding-full">Notas<input value={notes} onChange={e=>setNotes(e.target.value)}/></label>
     <button type="submit" disabled={saving||!accountIdentifier||!selectedMethods.length}>{saving?'Guardando…':'Guardar cuenta sandbox'}</button>
   </form></section>
-  <section className="card"><div className="section-heading"><div><h3>Cuentas receptoras registradas</h3><p className="muted">Para cambiar de cuenta, registra la nueva y desactiva la anterior. Los depósitos existentes conservan su fotografía original.</p></div></div>
-  {accounts.length===0?<p className="muted">Todavía no hay cuentas configuradas.</p>:accounts.map(account=><article className="funding-account-row" key={account.public_id}><div><strong>{account.bank_name} · {account.country_code}/{account.currency_code}</strong><small>Titular: {account.account_holder_name} · Cuenta {account.account_mask}{account.routing_mask ? ` · BIC/ruta ${account.routing_mask}` : ''}</small><small>Métodos: {account.methods||'—'} · {account.environment}</small></div><div><span className={account.status==='active'?'status-pill status-success':'status-pill status-muted'}>{account.status}</span><button className="secondary compact-button" onClick={()=>void run(async()=>{const nextStatus=account.status==='active'?'inactive':'active';await api.updateFundingAccount(userId,account.public_id,nextStatus);notifySuccess(nextStatus==='active'?'Cuenta receptora activada.':'Cuenta receptora desactivada.');await reload();})}>{account.status==='active'?'Desactivar':'Activar'}</button></div></article>)}</section>
+  <section className="card"><div className="section-heading"><div><h3>Cuentas receptoras registradas</h3><p className="muted">Puedes editar banco, número, teléfono, métodos y notas de cada cuenta. Los depósitos existentes conservan su fotografía original.</p></div></div>
+  {accounts.length===0?<p className="muted">Todavía no hay cuentas configuradas.</p>:accounts.map(account=>{
+    const editing=editingAccountId===account.public_id;
+    return <article className="funding-account-row" key={account.public_id}>
+      <div><strong>{account.bank_name} · {account.country_code}/{account.currency_code}</strong><small>Titular: {account.account_holder_name} · Cuenta {account.account_mask}{account.routing_mask ? ` · BIC/ruta ${account.routing_mask}` : ''}</small><small>Métodos: {account.methods||'—'} · {account.environment}{account.confirmation_phone ? ` · Teléfono QR ${account.confirmation_phone}` : ''}</small></div>
+      <div>
+        <span className={account.status==='active'?'status-pill status-success':'status-pill status-muted'}>{account.status}</span>
+        <button className="secondary compact-button" onClick={()=>setEditingAccountId(editing?null:account.public_id)}>{editing?'Cerrar':'Editar'}</button>
+        <button className="secondary compact-button" onClick={()=>void run(async()=>{const nextStatus=account.status==='active'?'inactive':'active';await api.updateFundingAccount(userId,account.public_id,{status:nextStatus});notifySuccess(nextStatus==='active'?'Cuenta receptora activada.':'Cuenta receptora desactivada.');setEditingAccountId(null);await reload();})}>{account.status==='active'?'Desactivar':'Activar'}</button>
+      </div>
+      {editing && <FundingAccountEditor userId={userId} account={account} methods={methods} run={run} onCancel={()=>setEditingAccountId(null)} onSaved={()=>{setEditingAccountId(null);reload();}} />}
+    </article>;
+  })}</section>
   </div>;
 }
 

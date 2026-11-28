@@ -21,6 +21,7 @@ use yii\web\Response;
 use yii\web\HttpException;
 use yii\web\TooManyRequestsHttpException;
 use yii\web\UnprocessableEntityHttpException;
+use yii\db\Connection;
 use yii\db\IntegrityException;
 use yii\db\JsonExpression;
 
@@ -119,12 +120,22 @@ final class FundingController extends Controller
         $environment = $isYooKassa
             ? strtolower(trim((string) (getenv(YooKassaConfig::ENV_ENVIRONMENT) ?: 'sandbox')))
             : 'sandbox';
+        if (array_key_exists('configuration', $payload) && is_array($payload['configuration'])) {
+            foreach (['cup_account_number', 'confirmation_phone'] as $legacyKey) {
+                if (array_key_exists($legacyKey, $payload['configuration'])) {
+                    throw new UnprocessableEntityHttpException(
+                        $legacyKey . ' must be configured on the active CUP receiving account, not on the payment method'
+                    );
+                }
+            }
+        }
         $configuration = array_replace(
             YooKassaProductionGate::decode($method['configuration'] ?? null),
             array_key_exists('configuration', $payload) && is_array($payload['configuration'])
                 ? $payload['configuration']
                 : []
         );
+        unset($configuration['cup_account_number'], $configuration['confirmation_phone']);
 
         if ($payload['is_active']) {
             try {
@@ -170,7 +181,7 @@ final class FundingController extends Controller
         return ['accounts' => Yii::$app->db->createCommand(
             "SELECT a.public_id,a.country_id,c.iso2 AS country_code,a.currency_code,a.bank_code,a.bank_name,
                     a.account_holder_name,a.legal_entity_name,a.account_type,a.account_mask,a.routing_mask,
-                    a.environment,a.status,a.valid_from,a.valid_until,a.notes,a.created_at,a.updated_at,
+                    a.confirmation_phone,a.environment,a.status,a.valid_from,a.valid_until,a.notes,a.created_at,a.updated_at,
                     STRING_AGG(fam.payment_method_code, ',' ORDER BY fam.payment_method_code) AS methods
              FROM {{%platform_funding_accounts}} a
              INNER JOIN {{%countries}} c ON c.id=a.country_id
@@ -202,38 +213,16 @@ final class FundingController extends Controller
         if (!is_array($p['methods']) || count($p['methods']) < 1) {
             throw new BadRequestHttpException('Select at least one compatible funding method');
         }
-        $identifier = preg_replace('/\s+/', '', (string) $p['account_identifier']);
-        if (strlen($identifier) < 4 || strlen($identifier) > 160) {
-            throw new UnprocessableEntityHttpException('Invalid account identifier');
-        }
-        $key = (string) getenv('SEDERG_ACCOUNT_ENCRYPTION_KEY');
-        if (strlen($key) < 32) {
-            throw new HttpException(503, 'Configure SEDERG_ACCOUNT_ENCRYPTION_KEY (at least 32 characters) before saving bank account details');
-        }
+        $identifier = $this->normalizeAccountIdentifier($p['account_identifier'], $currency);
+        $confirmationPhone = $this->normalizeConfirmationPhone($p['confirmation_phone'] ?? null);
+        $this->assertAccountEncryptionKey();
         $db = Yii::$app->db;
         $countryId = $db->createCommand('SELECT id FROM {{%countries}} WHERE iso2=:code AND is_active = TRUE', [':code' => $countryCode])->queryScalar();
         if (!$countryId) throw new UnprocessableEntityHttpException('Country is not configured');
-        $methodParams = [':country' => $countryCode, ':currency' => $currency];
-        $methodPlaceholders = [];
-        foreach (array_values(array_unique($p['methods'])) as $index => $methodCode) {
-            if (!is_string($methodCode) || !preg_match('/^[a-z0-9_]{2,40}$/', $methodCode)) {
-                throw new BadRequestHttpException('Invalid funding method code');
-            }
-            $placeholder = ':method_' . $index;
-            $methodPlaceholders[] = $placeholder;
-            $methodParams[$placeholder] = $methodCode;
-        }
-        $methodRows = $db->createCommand(
-            'SELECT m.code FROM {{%funding_payment_methods}} m INNER JOIN {{%countries}} c ON c.id=m.country_id
-             WHERE c.iso2=:country AND m.currency_code=:currency AND m.code IN (' . implode(',', $methodPlaceholders) . ')',
-            $methodParams
-        )->queryColumn();
-        if (count($methodRows) !== count(array_unique($p['methods']))) {
-            throw new UnprocessableEntityHttpException('One or more methods do not match the selected country/currency');
-        }
+        $methodCodes = $this->validatedFundingMethods($db, $countryCode, $currency, $p['methods']);
         $publicId = $this->uuid();
-        $mask = '••••' . substr(preg_replace('/\D/', '', $identifier) ?: $identifier, -4);
-        $encrypted = Yii::$app->security->encryptByKey($identifier, $key);
+        $mask = $this->accountMask($identifier);
+        $encrypted = $this->encryptAccountValue($identifier);
         $routingIdentifier = preg_replace('/\\s+/', '', (string) ($p['routing_identifier'] ?? ''));
         $routingCiphertext = null;
         $routingMask = null;
@@ -251,13 +240,14 @@ final class FundingController extends Controller
                 'bank_code' => trim((string) $p['bank_code']), 'bank_name' => trim((string) $p['bank_name']),
                 'account_holder_name' => 'SEDERG_PAY', 'legal_entity_name' => trim((string) ($p['legal_entity_name'] ?? '')) ?: null,
                 'account_type' => (string) ($p['account_type'] ?? 'bank_account'),
-                'account_identifier_ciphertext' => base64_encode($encrypted), 'account_mask' => $mask,
+                'account_identifier_ciphertext' => $encrypted, 'account_mask' => $mask,
                 'routing_identifier_ciphertext' => $routingCiphertext, 'routing_mask' => $routingMask,
+                'confirmation_phone' => $confirmationPhone,
                 'environment' => 'sandbox', 'status' => 'active', 'notes' => trim((string) ($p['notes'] ?? '')) ?: null,
                 'created_by_user_id' => $userId, 'updated_by_user_id' => $userId,
             ])->execute();
             $id = (int) $db->createCommand("SELECT currval(pg_get_serial_sequence('platform_funding_accounts', 'id'))")->queryScalar();
-            foreach (array_unique($methodRows) as $method) {
+            foreach ($methodCodes as $method) {
                 $db->createCommand()->insert('{{%funding_account_methods}}', ['funding_account_id' => $id, 'payment_method_code' => $method])->execute();
             }
             $this->audit($userId, 'funding_account.created', 'funding_account', $publicId, ['country' => $countryCode, 'currency' => $currency, 'bank' => $p['bank_code'], 'mask' => $mask]);
@@ -267,27 +257,131 @@ final class FundingController extends Controller
             throw $e;
         }
         Yii::$app->response->statusCode = 201;
-        return ['public_id' => $publicId, 'account_mask' => $mask, 'routing_mask' => $routingMask, 'account_holder_name' => 'SEDERG_PAY', 'status' => 'active', 'environment' => 'sandbox'];
+        return [
+            'public_id' => $publicId, 'account_mask' => $mask, 'routing_mask' => $routingMask,
+            'confirmation_phone' => $confirmationPhone, 'account_holder_name' => 'SEDERG_PAY',
+            'methods' => implode(',', $methodCodes), 'status' => 'active', 'environment' => 'sandbox',
+        ];
     }
 
     public function actionAdminUpdateAccount(string $publicId): array
     {
         $userId = $this->requireAdmin();
         $p = Yii::$app->request->bodyParams;
-        $status = $p['status'] ?? null;
-        if (!in_array($status, ['active','inactive'], true)) throw new BadRequestHttpException('status must be active or inactive');
-        $db = Yii::$app->db;
-        $account = $db->createCommand('SELECT id,status FROM {{%platform_funding_accounts}} WHERE public_id=:id', [':id' => $publicId])->queryOne();
-        if (!$account) throw new NotFoundHttpException('Funding account not found');
-        if ($status === 'inactive') {
-            $db->createCommand()->update('{{%platform_funding_accounts}}', ['status' => 'inactive', 'updated_by_user_id' => $userId], ['id' => $account['id']])->execute();
-        } else {
-            $holder = $db->createCommand('SELECT account_holder_name FROM {{%platform_funding_accounts}} WHERE id=:id', [':id' => $account['id']])->queryScalar();
-            if ($holder !== 'SEDERG_PAY') throw new UnprocessableEntityHttpException('Account holder is not SEDERG_PAY');
-            $db->createCommand()->update('{{%platform_funding_accounts}}', ['status' => 'active', 'updated_by_user_id' => $userId], ['id' => $account['id']])->execute();
+        if (!is_array($p)) {
+            throw new BadRequestHttpException('JSON object is required');
         }
-        $this->audit($userId, 'funding_account.status_changed', 'funding_account', $publicId, ['status' => $status]);
-        return ['public_id' => $publicId, 'status' => $status];
+        $db = Yii::$app->db;
+        $account = $db->createCommand(
+            'SELECT a.*, c.iso2 AS country_code
+             FROM {{%platform_funding_accounts}} a
+             INNER JOIN {{%countries}} c ON c.id=a.country_id
+             WHERE a.public_id=:id FOR UPDATE',
+            [':id' => $publicId]
+        )->queryOne();
+        if (!$account) throw new NotFoundHttpException('Funding account not found');
+
+        $updates = [];
+        $changes = [];
+        if (array_key_exists('status', $p)) {
+            $status = (string) $p['status'];
+            if (!in_array($status, ['active', 'inactive'], true)) {
+                throw new BadRequestHttpException('status must be active or inactive');
+            }
+            if ($status === 'active' && $account['account_holder_name'] !== 'SEDERG_PAY') {
+                throw new UnprocessableEntityHttpException('Account holder is not SEDERG_PAY');
+            }
+            $updates['status'] = $status;
+            $changes['status'] = $status;
+        }
+        foreach (['bank_code' => 50, 'bank_name' => 120, 'account_type' => 30] as $field => $maxLength) {
+            if (!array_key_exists($field, $p)) continue;
+            $value = trim((string) $p[$field]);
+            if ($value === '' || mb_strlen($value) > $maxLength) {
+                throw new UnprocessableEntityHttpException('Invalid value for ' . $field);
+            }
+            $updates[$field] = $value;
+            $changes[$field] = $value;
+        }
+        foreach (['legal_entity_name' => 200, 'notes' => 2000] as $field => $maxLength) {
+            if (!array_key_exists($field, $p)) continue;
+            $value = trim((string) $p[$field]);
+            if (mb_strlen($value) > $maxLength) {
+                throw new UnprocessableEntityHttpException('Invalid value for ' . $field);
+            }
+            $updates[$field] = $value !== '' ? $value : null;
+            $changes[$field] = $updates[$field];
+        }
+        if (array_key_exists('account_identifier', $p)) {
+            $identifier = $this->normalizeAccountIdentifier($p['account_identifier'], (string) $account['currency_code']);
+            $updates['account_identifier_ciphertext'] = $this->encryptAccountValue($identifier);
+            $updates['account_mask'] = $this->accountMask($identifier);
+            $changes['account_mask'] = $updates['account_mask'];
+        }
+        if (array_key_exists('routing_identifier', $p)) {
+            $routing = preg_replace('/\s+/', '', (string) $p['routing_identifier']) ?? '';
+            if (strlen($routing) > 160) {
+                throw new UnprocessableEntityHttpException('Invalid bank routing identifier');
+            }
+            if ($routing === '') {
+                $updates['routing_identifier_ciphertext'] = null;
+                $updates['routing_mask'] = null;
+            } else {
+                $updates['routing_identifier_ciphertext'] = $this->encryptAccountValue($routing);
+                $updates['routing_mask'] = $this->accountMask($routing);
+            }
+            $changes['routing_mask'] = $updates['routing_mask'];
+        }
+        if (array_key_exists('confirmation_phone', $p)) {
+            $updates['confirmation_phone'] = $this->normalizeConfirmationPhone($p['confirmation_phone']);
+            $changes['confirmation_phone'] = $updates['confirmation_phone'];
+        }
+        $methodCodes = null;
+        if (array_key_exists('methods', $p)) {
+            $methodCodes = $this->validatedFundingMethods(
+                $db,
+                (string) $account['country_code'],
+                (string) $account['currency_code'],
+                $p['methods']
+            );
+            $changes['methods'] = implode(',', $methodCodes);
+        }
+
+        $tx = $db->beginTransaction();
+        try {
+            if ($updates !== []) {
+                $updates['updated_by_user_id'] = $userId;
+                $db->createCommand()->update('{{%platform_funding_accounts}}', $updates, ['id' => $account['id']])->execute();
+            }
+            if ($methodCodes !== null) {
+                $db->createCommand()->delete('{{%funding_account_methods}}', ['funding_account_id' => $account['id']])->execute();
+                foreach ($methodCodes as $methodCode) {
+                    $db->createCommand()->insert('{{%funding_account_methods}}', [
+                        'funding_account_id' => $account['id'], 'payment_method_code' => $methodCode,
+                    ])->execute();
+                }
+            }
+            $this->audit($userId, 'funding_account.updated', 'funding_account', $publicId, $changes);
+            $tx->commit();
+        } catch (\Throwable $e) {
+            if ($tx->isActive) $tx->rollBack();
+            throw $e;
+        }
+
+        $currentMethods = $methodCodes ?? $db->createCommand(
+            'SELECT STRING_AGG(payment_method_code, \',\' ORDER BY payment_method_code)
+             FROM {{%funding_account_methods}} WHERE funding_account_id=:id',
+            [':id' => $account['id']]
+        )->queryScalar();
+
+        return [
+            'public_id' => $publicId,
+            'status' => $updates['status'] ?? $account['status'],
+            'account_mask' => $updates['account_mask'] ?? $account['account_mask'],
+            'routing_mask' => $updates['routing_mask'] ?? $account['routing_mask'],
+            'confirmation_phone' => $updates['confirmation_phone'] ?? $account['confirmation_phone'],
+            'methods' => $currentMethods === false ? null : $currentMethods,
+        ];
     }
 
     /** Lista conexiones de pasarela para permitir la activación controlada de producción. */
@@ -438,10 +532,12 @@ final class FundingController extends Controller
             : 'sandbox';
         $account = $db->createCommand(
             'SELECT a.id,a.public_id,a.bank_code,a.bank_name,a.account_holder_name,a.account_mask,a.routing_mask,a.currency_code,a.environment,
+                    a.account_identifier_ciphertext,a.confirmation_phone,c.iso2 AS country_code,
                     m.code,m.name,m.method_type,m.supports_dynamic_qr,m.provider_code,m.configuration
              FROM {{%funding_payment_methods}} m
              INNER JOIN {{%funding_account_methods}} fam ON fam.payment_method_code=m.code
              INNER JOIN {{%platform_funding_accounts}} a ON a.id=fam.funding_account_id
+             INNER JOIN {{%countries}} c ON c.id=a.country_id
              WHERE m.code=:method AND m.is_active = TRUE AND a.status=:status AND a.environment=:env
                AND a.account_holder_name=:holder AND a.currency_code=:currency
                AND (a.valid_from IS NULL OR a.valid_from<=CURRENT_TIMESTAMP)
@@ -507,19 +603,14 @@ final class FundingController extends Controller
                 $providerPaymentId = $issued['provider_payment_id'];
                 $qrType = 'hosted_redirect';
             } elseif ($methodCode === 'cu_bank_transfer' && $remittance['direction'] === 'cu_to_ru'
+                && $remittance['send_currency'] === 'CUP' && ($account['country_code'] ?? '') === 'CU'
                 && ($configuration['qr_format'] ?? '') === 'transfermovil_etecsa') {
-                // TransferMóvil/ETECSA: el QR viaja con la cuenta CUP y el teléfono
-                // de confirmación configurados por el administrador del método.
-                $cupAccountNumber = preg_replace('/\D/', '', (string) ($configuration['cup_account_number'] ?? ''));
-                $confirmationPhone = preg_replace('/\D/', '', (string) ($configuration['confirmation_phone'] ?? ''));
-                if ($cupAccountNumber === '' || $confirmationPhone === '') {
-                    throw new UnprocessableEntityHttpException('Configura la cuenta CUP (12 dígitos) y el teléfono de confirmación (8 dígitos) en el método de pago antes de generar el QR');
-                }
-                try {
-                    $qrPayload = TransfermovilQr::build($cupAccountNumber, $confirmationPhone);
-                } catch (\DomainException $exception) {
-                    throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
-                }
+                // TransferMóvil/ETECSA: la cuenta y el teléfono se toman de la
+                // cuenta receptora CUP activa, no de la configuración del método.
+                $qrData = $this->resolveTransfermovilQrData($account);
+                $cupAccountNumber = $qrData['account'];
+                $confirmationPhone = $qrData['phone'];
+                $qrPayload = $qrData['payload'];
                 $qrType = 'transfermovil_etecsa';
                 $payeePhone = $confirmationPhone;
             } elseif (filter_var($account['supports_dynamic_qr'], FILTER_VALIDATE_BOOLEAN) && $account['method_type'] === 'instant_qr') {
@@ -660,6 +751,129 @@ final class FundingController extends Controller
 
         Yii::$app->response->statusCode = 201;
         return $response;
+    }
+
+    private function assertAccountEncryptionKey(): string
+    {
+        $key = (string) getenv('SEDERG_ACCOUNT_ENCRYPTION_KEY');
+        if (strlen($key) < 32) {
+            throw new HttpException(503, 'Configure SEDERG_ACCOUNT_ENCRYPTION_KEY (at least 32 characters) before saving bank account details');
+        }
+        return $key;
+    }
+
+    private function normalizeAccountIdentifier(mixed $value, ?string $currency = null): string
+    {
+        $identifier = preg_replace('/\s+/', '', (string) $value) ?? '';
+        if ($currency === 'CUP') {
+            $digits = preg_replace('/\D/', '', $identifier) ?? '';
+            if (!preg_match('/^\d{12}$/', $digits)) {
+                throw new UnprocessableEntityHttpException('La cuenta CUP debe tener exactamente 12 dígitos');
+            }
+            return $digits;
+        }
+        if (strlen($identifier) < 4 || strlen($identifier) > 160) {
+            throw new UnprocessableEntityHttpException('Invalid account identifier');
+        }
+        return $identifier;
+    }
+
+    private function normalizeConfirmationPhone(mixed $value): ?string
+    {
+        $phone = preg_replace('/\D/', '', (string) ($value ?? '')) ?? '';
+        if ($phone === '') {
+            return null;
+        }
+        if (!preg_match('/^\d{8}$/', $phone)) {
+            throw new UnprocessableEntityHttpException('El teléfono de confirmación debe tener exactamente 8 dígitos');
+        }
+        return $phone;
+    }
+
+    /** @param mixed $methods */
+    private function validatedFundingMethods(Connection $db, string $countryCode, string $currency, $methods): array
+    {
+        if (!is_array($methods) || count($methods) < 1) {
+            throw new BadRequestHttpException('Select at least one compatible funding method');
+        }
+        $codes = [];
+        foreach ($methods as $methodCode) {
+            if (!is_string($methodCode) || !preg_match('/^[a-z0-9_]{2,40}$/', $methodCode)) {
+                throw new BadRequestHttpException('Invalid funding method code');
+            }
+            if (!in_array($methodCode, $codes, true)) {
+                $codes[] = $methodCode;
+            }
+        }
+        $params = [':country' => $countryCode, ':currency' => $currency];
+        $placeholders = [];
+        foreach ($codes as $index => $code) {
+            $placeholder = ':method_' . $index;
+            $placeholders[] = $placeholder;
+            $params[$placeholder] = $code;
+        }
+        $rows = $db->createCommand(
+            'SELECT m.code FROM {{%funding_payment_methods}} m
+             INNER JOIN {{%countries}} c ON c.id=m.country_id
+             WHERE c.iso2=:country AND m.currency_code=:currency AND m.code IN (' . implode(',', $placeholders) . ')',
+            $params
+        )->queryColumn();
+        if (count($rows) !== count($codes)) {
+            throw new UnprocessableEntityHttpException('One or more methods do not match the selected country/currency');
+        }
+        return $codes;
+    }
+
+    private function accountMask(string $identifier): string
+    {
+        $digits = preg_replace('/\D/', '', $identifier) ?: $identifier;
+        return '••••' . substr($digits, -4);
+    }
+
+    private function encryptAccountValue(string $value): string
+    {
+        return base64_encode(Yii::$app->security->encryptByKey($value, $this->assertAccountEncryptionKey()));
+    }
+
+    private function decryptAccountValue(mixed $ciphertext): ?string
+    {
+        if (!is_string($ciphertext) || $ciphertext === '') {
+            return null;
+        }
+        $key = (string) getenv('SEDERG_ACCOUNT_ENCRYPTION_KEY');
+        if (strlen($key) < 32) {
+            return null;
+        }
+        $raw = base64_decode($ciphertext, true);
+        if ($raw === false) {
+            return null;
+        }
+        $plain = Yii::$app->security->decryptByKey($raw, $key);
+        if ($plain === false || $plain === '') {
+            return null;
+        }
+        return $plain;
+    }
+
+    /**
+     * @param array<string,mixed> $account
+     * @return array{account:string,phone:string,payload:string}
+     */
+    private function resolveTransfermovilQrData(array $account): array
+    {
+        $cupAccountNumber = preg_replace('/\D/', '', (string) ($this->decryptAccountValue($account['account_identifier_ciphertext'] ?? null) ?? '')) ?? '';
+        $confirmationPhone = preg_replace('/\D/', '', (string) ($account['confirmation_phone'] ?? '')) ?? '';
+        if ($cupAccountNumber === '' || $confirmationPhone === '') {
+            throw new UnprocessableEntityHttpException(
+                'Configura la cuenta CUP (12 dígitos) y el teléfono de confirmación (8 dígitos) en la cuenta receptora CUP activa antes de generar el QR'
+            );
+        }
+        try {
+            $payload = TransfermovilQr::build($cupAccountNumber, $confirmationPhone);
+        } catch (\DomainException $exception) {
+            throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
+        }
+        return ['account' => $cupAccountNumber, 'phone' => $confirmationPhone, 'payload' => $payload];
     }
 
     /** @return array<string,mixed> */
