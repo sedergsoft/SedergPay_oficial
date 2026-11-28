@@ -1962,8 +1962,8 @@ function FundingAccountEditor({ userId, account, methods, run, onSaved, onCancel
   const save = () => void run(async () => {
     if (!selectedMethods.length) { notifyError('Selecciona al menos un método compatible.'); return; }
     const identifier = accountIdentifier.replace(/\s/g, '');
-    if (isCup && identifier && identifier.replace(/\D/g, '').length !== 12) {
-      notifyError('La cuenta CUP debe tener exactamente 12 dígitos.');
+    if (isCup && identifier && identifier.replace(/\D/g, '').length !== 16) {
+      notifyError('La cuenta CUP debe tener exactamente 16 dígitos.');
       return;
     }
     const phone = confirmationPhone.replace(/\D/g, '');
