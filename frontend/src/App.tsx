@@ -2104,11 +2104,31 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
   const [selectedMethods,setSelectedMethods]=useState<string[]>([]);
   const [editingAccountId,setEditingAccountId]=useState<string | null>(null);
   const [saving,setSaving]=useState(false);
-  const reload=()=>run(async()=>{const [m,a]=await Promise.all([api.adminFundingMethods(userId),api.adminFundingAccounts(userId)]);setMethods(m.methods);setAccounts(a.accounts);});
-  useEffect(()=>{reload();},[userId]);
+  const [togglingMethod,setTogglingMethod]=useState<string | null>(null);
+  const [togglingAccount,setTogglingAccount]=useState<string | null>(null);
+  const reload=async()=>{const [m,a]=await Promise.all([api.adminFundingMethods(userId),api.adminFundingAccounts(userId)]);setMethods(m.methods);setAccounts(a.accounts);};
+  useEffect(()=>{void run(reload);},[userId]);
   const compatible=methods.filter(m=>m.country_code===country);
   const currency=country==='RU'?'RUB':'CUP';
   const toggle=(code:string)=>setSelectedMethods(old=>old.includes(code)?old.filter(x=>x!==code):[...old,code]);
+  const toggleMethod=(method:FundingMethod,active:boolean)=>void run(async()=>{
+    setTogglingMethod(method.code);
+    try{
+      await api.updateFundingMethod(userId,method.code,active,method.configuration ?? undefined);
+      notifySuccess(active?'Método de pago activado.':'Método de pago desactivado.');
+      await reload();
+    }finally{setTogglingMethod(null);}
+  });
+  const toggleAccount=(account:FundingAccount)=>void run(async()=>{
+    const nextStatus=account.status==='active'?'inactive':'active';
+    setTogglingAccount(account.public_id);
+    try{
+      await api.updateFundingAccount(userId,account.public_id,{status:nextStatus});
+      notifySuccess(nextStatus==='active'?'Cuenta receptora activada.':'Cuenta receptora desactivada.');
+      setEditingAccountId(null);
+      await reload();
+    }finally{setTogglingAccount(null);}
+  });
   const create=()=>void run(async()=>{
     if(!selectedMethods.length)throw new Error('Selecciona al menos un método compatible.');
     setSaving(true);
@@ -2121,8 +2141,8 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
   });
   return <div className="feature-view"><div className="view-heading"><div><span className="eyebrow">Administración financiera</span><h2>Métodos de pago y cuentas receptoras</h2><p className="muted">Las cuentas registradas pertenecen a SEDERG_PAY. La lista de bancos se actualiza según entidades reconocidas oficialmente en cada país (Rusia/Cuba) para configuración operativa en sandbox; la disponibilidad e integración real dependen de contratos y habilitación.</p></div><span className="status-pill status-info">SANDBOX</span></div>
   <section className="card"><div className="section-heading"><div><h3>Catálogo de métodos de fondeo</h3><p className="muted">Independiente de los métodos de desembolso al beneficiario.</p></div></div>
-  {methods.map(method=><div className="funding-method-row" key={method.code}><div><strong>{method.name}</strong><small>{method.country_code} · {method.currency_code} · {method.method_type} · {method.code}</small></div><label className="switch-label"><input type="checkbox" className="switch-input" checked={Boolean(method.is_active)} onChange={e=>void run(async()=>{await api.updateFundingMethod(userId,method.code,e.target.checked,method.configuration ?? undefined);notifySuccess(e.target.checked ? 'Método de pago activado.' : 'Método de pago desactivado.');await reload();})}/><span className="switch" aria-hidden="true"><span className="switch-thumb"/></span><span className="switch-text">{Boolean(method.is_active) ? 'Activo' : 'Inactivo'}</span></label></div>)}</section>
-  {methods.filter(method=>method.code==='ru_sbp_c2p').map(method=><FundingMethodConfiguration key={method.code} userId={userId} method={method} run={run} onSaved={reload} />)}
+  {methods.map(method=><div className="funding-method-row" key={method.code}><div><strong>{method.name}</strong><small>{method.country_code} · {method.currency_code} · {method.method_type} · {method.code}</small></div><label className="switch-label"><input type="checkbox" className="switch-input" checked={Boolean(method.is_active)} disabled={togglingMethod===method.code} onChange={e=>toggleMethod(method,e.target.checked)}/><span className="switch" aria-hidden="true"><span className="switch-thumb"/></span><span className="switch-text">{togglingMethod===method.code?'Guardando…':Boolean(method.is_active)?'Activo':'Inactivo'}</span></label></div>)}</section>
+  {methods.filter(method=>method.code==='ru_sbp_c2p').map(method=><FundingMethodConfiguration key={method.code} userId={userId} method={method} run={run} onSaved={()=>{void run(reload);}} />)}
   {methods.some(method=>method.code==='cu_bank_transfer') && <TransfermovilAccountInfo accounts={accounts} />}
   <section className="card"><div className="section-heading"><div><h3>Registrar cuenta receptora</h3><p className="muted">El número se cifra antes de almacenarse; solo se muestra enmascarado después del alta.</p></div></div>
   <form className="funding-account-form" onSubmit={e=>{e.preventDefault();create();}}>
@@ -2148,9 +2168,9 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
       <div>
         <span className={account.status==='active'?'status-pill status-success':'status-pill status-muted'}>{account.status}</span>
         <button className="secondary compact-button" onClick={()=>setEditingAccountId(editing?null:account.public_id)}>{editing?'Cerrar':'Editar'}</button>
-        <button className="secondary compact-button" onClick={()=>void run(async()=>{const nextStatus=account.status==='active'?'inactive':'active';await api.updateFundingAccount(userId,account.public_id,{status:nextStatus});notifySuccess(nextStatus==='active'?'Cuenta receptora activada.':'Cuenta receptora desactivada.');setEditingAccountId(null);await reload();})}>{account.status==='active'?'Desactivar':'Activar'}</button>
+        <button className="secondary compact-button" disabled={togglingAccount===account.public_id} onClick={()=>toggleAccount(account)}>{togglingAccount===account.public_id?'Guardando…':account.status==='active'?'Desactivar':'Activar'}</button>
       </div>
-      {editing && <FundingAccountEditor userId={userId} account={account} methods={methods} run={run} onCancel={()=>setEditingAccountId(null)} onSaved={()=>{setEditingAccountId(null);reload();}} />}
+      {editing && <FundingAccountEditor userId={userId} account={account} methods={methods} run={run} onCancel={()=>setEditingAccountId(null)} onSaved={()=>{setEditingAccountId(null);void run(reload);}} />}
     </article>;
   })}</section>
   </div>;
