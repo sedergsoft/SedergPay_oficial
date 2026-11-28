@@ -11,6 +11,7 @@ use yii\web\BadRequestHttpException;
 use yii\web\Controller;
 use yii\web\NotFoundHttpException;
 use yii\web\Response;
+use yii\web\TooManyRequestsHttpException;
 use yii\web\UnprocessableEntityHttpException;
 
 final class ProfileController extends Controller
@@ -19,6 +20,11 @@ final class ProfileController extends Controller
     public function behaviors(): array
     {
         return ['contentNegotiator' => ['class' => ContentNegotiator::class, 'formats' => ['application/json' => Response::FORMAT_JSON]]];
+    }
+
+    private function throttle(string $action, int $limit, int $windowSeconds): void
+    {
+        \app\Infrastructure\Security\RateLimiter::enforce($action, $limit, $windowSeconds);
     }
 
     public function actionView(): array
@@ -42,6 +48,7 @@ final class ProfileController extends Controller
 
     public function actionUpdate(): array
     {
+        $this->throttle('profile-update', 20, 600);
         $userId = (new UserAuthenticator(Yii::$app->db))->userId();
         $p = Yii::$app->request->bodyParams;
         if (!is_array($p)) {
@@ -102,7 +109,7 @@ final class ProfileController extends Controller
                 return null;
             }
             $id = $db->createCommand(
-                'SELECT id FROM {{%countries}} WHERE iso2=:code AND is_active=1 LIMIT 1',
+                'SELECT id FROM {{%countries}} WHERE iso2=:code AND is_active = TRUE LIMIT 1',
                 [':code' => strtoupper($code)]
             )->queryScalar();
             return $id === false ? null : (int) $id;

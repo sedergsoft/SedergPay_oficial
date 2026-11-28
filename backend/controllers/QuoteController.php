@@ -9,6 +9,7 @@ use app\Infrastructure\Pricing\QuoteRepository;
 use app\Infrastructure\Pricing\ExchangeRateService;
 use app\Infrastructure\Auth\UserAuthenticator;
 use app\Infrastructure\Configuration\PlatformSettings;
+use app\Infrastructure\Compliance\KycDailyLimit;
 use DomainException;
 use Yii;
 use yii\filters\ContentNegotiator;
@@ -19,6 +20,7 @@ use yii\web\ForbiddenHttpException;
 use yii\web\HttpException;
 use yii\web\NotFoundHttpException;
 use yii\web\Response;
+use yii\web\TooManyRequestsHttpException;
 use yii\web\UnprocessableEntityHttpException;
 
 final class QuoteController extends Controller
@@ -35,8 +37,14 @@ final class QuoteController extends Controller
         ];
     }
 
+    private function throttle(string $action, int $limit, int $windowSeconds): void
+    {
+        \app\Infrastructure\Security\RateLimiter::enforce($action, $limit, $windowSeconds);
+    }
+
     public function actionCreate(): array
     {
+        $this->throttle('quote-create', 40, 600);
         if (!PlatformSettings::getBool(Yii::$app->db, 'operations.transfers_enabled')) {
             throw new ForbiddenHttpException('Transfers are temporarily disabled by the administrator');
         }
@@ -49,6 +57,10 @@ final class QuoteController extends Controller
         $payload = $request->bodyParams;
         if (!is_array($payload)) {
             throw new BadRequestHttpException('JSON object body is required');
+        }
+        $payload['fee_mode'] = $payload['fee_mode'] ?? 'add_to_send';
+        if (!in_array($payload['fee_mode'], ['add_to_send', 'deduct_from_receive'], true)) {
+            throw new UnprocessableEntityHttpException('Unsupported commission mode');
         }
 
         $repository = new QuoteRepository(Yii::$app->db);
@@ -82,11 +94,54 @@ final class QuoteController extends Controller
             throw new UnprocessableEntityHttpException('Only RU-CU and CU-RU corridors are supported');
         }
 
+        // Enforce the settlement currencies of each corridor at the API boundary.
+        // This prevents a country/currency mismatch from bypassing RUB-denominated limits.
+        $expectedCurrencies = $payload['source_country_code'] === 'CU'
+            ? ['send' => 'CUP', 'receive' => 'RUB']
+            : ['send' => 'RUB', 'receive' => 'CUP'];
+        if (strtoupper($payload['send_currency']) !== $expectedCurrencies['send']
+            || strtoupper($payload['receive_currency']) !== $expectedCurrencies['receive']) {
+            throw new UnprocessableEntityHttpException(
+                'Currency pair does not match the selected remittance corridor'
+            );
+        }
+        $payload['send_currency'] = $expectedCurrencies['send'];
+        $payload['receive_currency'] = $expectedCurrencies['receive'];
+
         if (!$repository->paymentMethodExists($payload['payout_method_code'])) {
             throw new UnprocessableEntityHttpException('Unsupported payout method');
         }
+        if (isset($payload['beneficiary_public_id'])) {
+            if (!is_string($payload['beneficiary_public_id']) || !preg_match('/^[0-9a-f-]{36}$/i', $payload['beneficiary_public_id'])) {
+                throw new UnprocessableEntityHttpException('Invalid beneficiary identifier');
+            }
+            $beneficiary = Yii::$app->db->createCommand(
+                'SELECT b.payout_provider, b.payout_account_last4, b.payout_card_last4, c.iso2 AS country_code
+                 FROM {{%beneficiaries}} b
+                 INNER JOIN {{%countries}} c ON c.id = b.country_id
+                 WHERE b.public_id = :public_id AND b.sender_user_id = :user_id AND b.status = :status
+                 LIMIT 1',
+                [':public_id' => $payload['beneficiary_public_id'], ':user_id' => $userId, ':status' => 'active']
+            )->queryOne();
+            if ($beneficiary === false || strtoupper((string) $beneficiary['country_code']) !== strtoupper($payload['destination_country_code'])) {
+                throw new UnprocessableEntityHttpException('Beneficiary does not match quote destination');
+            }
+            if ($payload['payout_method_code'] === 'bank_account'
+                && (empty($beneficiary['payout_provider']) || empty($beneficiary['payout_account_last4']))) {
+                throw new UnprocessableEntityHttpException('Complete the beneficiary bank account details before quoting this method');
+            }
+            if ($payload['payout_method_code'] === 'card_transfer' && empty($beneficiary['payout_card_last4'])) {
+                throw new UnprocessableEntityHttpException('Complete the beneficiary card details before quoting this method');
+            }
+        }
 
         try {
+            // Limite diario para usuarios con el KYC sin verificar.
+            (new KycDailyLimit(Yii::$app->db))->assertWithinLimit(
+                $userId,
+                (string) $payload['send_amount'],
+                (string) $payload['send_currency']
+            );
             $exchangeRate = (new ExchangeRateService(Yii::$app->db))->resolve(
                 $payload['send_currency'],
                 $payload['receive_currency']
@@ -145,6 +200,7 @@ final class QuoteController extends Controller
             'fee_amount' => $quote['fee_amount'],
             'fee_currency' => $quote['fee_currency'],
             'total_debit_amount' => $quote['total_debit_amount'],
+            'fee_mode' => $quote['fee_mode'],
             'payout_method_code' => $quote['payout_method_code'],
             'status' => $status,
             'expires_at' => $expiresAt->format(DATE_ATOM),

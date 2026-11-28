@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEDERG_PAY — Dashboard Concepto Etapa 6</title>
+<style>
+:root{--navy:#102A56;--blue:#2569D8;--red:#D93645;--white:#fff;--gray:#667085;--bg:#EFF4FA;--border:#e5eaf2;--green:#16a34a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#172B4D;font-family:Inter,Arial,sans-serif}
+.shell{display:flex;min-height:100vh}.sidebar{width:245px;background:var(--navy);color:white;padding:24px 16px;display:flex;flex-direction:column}
+.brand{padding:0 10px 20px;border-bottom:1px solid #345078;margin-bottom:24px}.brand img{width:185px;max-height:70px;object-fit:contain;object-position:left}
+.navlabel{font-size:11px;color:#9fb4d3;text-transform:uppercase;letter-spacing:1px;padding:12px}
+.nav a{display:block;text-decoration:none;color:#dce7f7;padding:12px 14px;border-radius:10px;margin:4px 0;font-size:14px}.nav a.active{background:#25477a;color:#fff}.nav a span{display:inline-block;width:23px}
+.sidebar-bottom{margin-top:auto;font-size:12px;color:#b7c7df;padding:12px}
+main{flex:1;padding:28px 34px;min-width:0}.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}
+h1{font-size:24px;margin:0;color:var(--navy)}.sub{font-size:14px;color:var(--gray);margin-top:5px}.user{display:flex;gap:12px;align-items:center;font-size:14px}.avatar{background:#dbeafe;color:var(--navy);width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:700}
+.grid{display:grid;grid-template-columns:1.5fr 1fr;gap:20px}.card{background:white;border:1px solid var(--border);border-radius:18px;padding:22px;box-shadow:0 4px 16px rgba(16,42,86,.04)}
+.quote{background:linear-gradient(125deg,var(--navy),#174f9a);color:white;overflow:hidden;position:relative}.quote:after{content:"";position:absolute;width:240px;height:240px;border-radius:50%;border:30px solid rgba(255,255,255,.06);right:-80px;top:-100px}
+.card h2{font-size:17px;margin:0 0 18px;color:var(--navy)}.quote h2{color:white}.label{font-size:13px;opacity:.8}.amount{font-size:34px;font-weight:750;margin:10px 0}.currency{font-size:18px}.quote-form{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}
+.field{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);padding:12px;border-radius:12px}.field small{display:block;opacity:.75;margin-bottom:7px}.field strong{font-size:20px}
+.btn{background:var(--red);border:0;color:white;font-weight:700;padding:14px 20px;border-radius:12px;cursor:pointer}.quote-note{font-size:12px;color:#d7e5f7}
+.rate{display:flex;justify-content:space-between;align-items:center}.rate strong{font-size:24px}.badge{background:#e8f2ff;color:var(--blue);font-size:12px;padding:6px 10px;border-radius:30px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:20px 0}.stat .k{color:var(--gray);font-size:13px}.stat .v{font-size:24px;font-weight:700;margin-top:8px}.stat .trend{font-size:12px;color:var(--green);margin-top:6px}
+.table{width:100%;border-collapse:collapse;font-size:14px}.table th{text-align:left;color:var(--gray);font-size:12px;font-weight:600;padding:10px 0;border-bottom:1px solid var(--border)}.table td{padding:14px 0;border-bottom:1px solid var(--border)}.status{border-radius:30px;padding:6px 10px;font-size:12px;background:#eaf8ef;color:#15803d}.status.pending{background:#fff7e6;color:#b45309}.route{font-weight:600}.small{font-size:12px;color:var(--gray);margin-top:4px}
+@media(max-width:950px){.sidebar{width:80px}.brand img{display:none}.nav a{font-size:0;text-align:center}.nav a span{width:auto;font-size:18px}.navlabel,.sidebar-bottom{display:none}.grid{grid-template-columns:1fr}main{padding:22px}.stats{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.sidebar{display:none}main{padding:16px}.topbar{align-items:flex-start}.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr}.table{font-size:12px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside class="sidebar">
+<div class="brand"><img src="logo_stage4.png" alt="SEDERG_PAY logo de la Etapa 4"></div>
+<div class="navlabel">Menú principal</div>
+<nav class="nav">
+<a class="active" href="#"><span>▦</span> Panel principal</a>
+<a href="#"><span>⇄</span> Enviar remesa</a>
+<a href="#"><span>◉</span> Beneficiarios</a>
+<a href="#"><span>▤</span> Historial</a>
+<a href="#"><span>◈</span> Cotizaciones</a>
+</nav>
+<div class="navlabel">Cuenta</div>
+<nav class="nav"><a href="#"><span>♙</span> Perfil</a><a href="#"><span>⚙</span> Configuración</a><a href="#"><span>?</span> Ayuda</a></nav>
+<div class="sidebar-bottom">Tu remesa, más cerca.</div>
+</aside>
+<main>
+<div class="topbar"><div><h1>Panel principal</h1><div class="sub">Resumen de tu actividad y cotización de remesa</div></div><div class="user"><div>Hola, Oniel</div><div class="avatar">OG</div></div></div>
+<div class="grid">
+<section class="card quote"><h2>Calcula tu remesa</h2><div class="label">Enviar desde Rusia · Recibir en Cuba</div>
+<div class="quote-form"><div class="field"><small>Enviar</small><strong>25 000 <span class="currency">RUB</span></strong></div><div class="field"><small>Recibir</small><strong>— <span class="currency">CUP</span></strong></div><div class="field"><small>Tipo de cambio</small><strong>—</strong></div><div class="field"><small>Comisión estimada</small><strong>3 %</strong></div></div>
+<button class="btn">Crear cotización →</button><p class="quote-note">La cotización final se confirma antes de enviar fondos.</p></section>
+<section class="card"><h2>Tipo de cambio</h2><div class="rate"><div><div class="small">RUB → CUP</div><strong>Tipo de cambio vigente</strong></div><span class="badge">Actualizado</span></div><div class="small" style="margin-top:18px">La tasa se mostrará con su fuente y fecha de actualización.</div><hr style="border:0;border-top:1px solid var(--border);margin:20px 0"><div class="small">Transparencia de costes</div><p style="margin-bottom:0">Consulta la comisión, la tasa y el importe que recibirá tu beneficiario antes de confirmar.</p></section>
+</div>
+<div class="stats">
+<div class="card stat"><div class="k">Operaciones realizadas</div><div class="v">—</div><div class="trend">Actividad reciente</div></div>
+<div class="card stat"><div class="k">Beneficiarios</div><div class="v">—</div><div class="trend">Gestiona tus destinatarios</div></div>
+<div class="card stat"><div class="k">Última operación</div><div class="v">—</div><div class="trend">Seguimiento en tiempo real</div></div>
+</div>
+<section class="card"><h2>Operaciones recientes</h2><table class="table"><thead><tr><th>Destinatario</th><th>Ruta</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>
+<tr><td>Beneficiario</td><td class="route">RU → CU<div class="small">Transferencia</div></td><td>—</td><td><span class="status">Completada</span></td></tr>
+<tr><td>Beneficiario</td><td class="route">RU → CU<div class="small">Transferencia</div></td><td>—</td><td><span class="status pending">En proceso</span></td></tr>
+<tr><td>Beneficiario</td><td class="route">RU → CU<div class="small">Transferencia</div></td><td>—</td><td><span class="status">Completada</span></td></tr>
+</tbody></table></section>
+</main></div>
+</body></html>

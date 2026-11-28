@@ -1,0 +1,38 @@
+<?php
+
+declare(strict_types=1);
+
+namespace tests\Unit;
+
+use app\Domain\Accounting\TransfermovilQr;
+use DomainException;
+use PHPUnit\Framework\TestCase;
+
+final class TransfermovilQrTest extends TestCase
+{
+    public function testBuildsTransfermovilPayload(): void
+    {
+        self::assertSame(
+            'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,9205959877771234,55820206',
+            TransfermovilQr::build('9205959877771234', '55820206')
+        );
+    }
+
+    public function testRejectsAccountWithMoreThanSixteenDigits(): void
+    {
+        $this->expectException(DomainException::class);
+        TransfermovilQr::build('92059598777712345', '55820206');
+    }
+
+    public function testRejectsAccountWithLessThanSixteenDigits(): void
+    {
+        $this->expectException(DomainException::class);
+        TransfermovilQr::build('920595987777123', '55820206');
+    }
+
+    public function testRejectsConfirmationPhoneWithWrongLength(): void
+    {
+        $this->expectException(DomainException::class);
+        TransfermovilQr::build('9205959877771234', '558202060');
+    }
+}

@@ -17,7 +17,7 @@ final class RemittanceRepository
     public function findIdempotency(string $scope, string $key): ?array
     {
         $row = $this->db->createCommand(
-            'SELECT * FROM {{%idempotency_keys}} WHERE scope = :scope AND idempotency_key = :key AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP()) LIMIT 1',
+            'SELECT * FROM {{%idempotency_keys}} WHERE scope = :scope AND idempotency_key = :key AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) LIMIT 1',
             [':scope' => $scope, ':key' => $key]
         )->queryOne();
 
@@ -39,7 +39,7 @@ final class RemittanceRepository
         $row = $this->db->createCommand(
             'SELECT id, source_country_id, destination_country_id, send_amount, send_currency,
                     receive_amount, receive_currency, exchange_rate, fee_amount, fee_currency,
-                    total_debit_amount, payout_method_code, status, expires_at
+                    total_debit_amount, payout_method_code, fee_mode, status, expires_at
              FROM {{%remittance_quotes}}
              WHERE public_id = :public_id AND user_id = :user_id
              LIMIT 1',
@@ -52,7 +52,8 @@ final class RemittanceRepository
     public function findBeneficiaryForUser(string $publicId, int $userId): ?array
     {
         $row = $this->db->createCommand(
-            'SELECT id, country_id, payout_method_code
+            'SELECT id, country_id, payout_method_code, payout_provider,
+                    payout_account_last4, payout_card_last4
              FROM {{%beneficiaries}}
              WHERE public_id = :public_id AND sender_user_id = :user_id AND status = :status
              LIMIT 1',
@@ -119,6 +120,15 @@ final class RemittanceRepository
         array $metadata,
         Transaction $transaction
     ): int {
+        // Snapshot the payout method and masked destination details selected for this
+        // operation. The beneficiary's preferred method may change later.
+        $metadata['payout_method_code'] = $quote['payout_method_code'];
+        $metadata['fee_mode'] = $quote['fee_mode'] ?? 'add_to_send';
+        $metadata['fee_amount_snapshot'] = $quote['fee_amount'];
+        $metadata['fee_currency_snapshot'] = $quote['fee_currency'];
+        $metadata['payout_provider_snapshot'] = $beneficiary['payout_provider'] ?? null;
+        $metadata['payout_account_last4_snapshot'] = $quote['payout_method_code'] === 'bank_account' ? ($beneficiary['payout_account_last4'] ?? null) : null;
+        $metadata['payout_card_last4_snapshot'] = $quote['payout_method_code'] === 'card_transfer' ? ($beneficiary['payout_card_last4'] ?? null) : null;
         $this->db->createCommand()->insert('{{%remittances}}', [
             'public_id' => $publicId,
             'reference' => $reference,
@@ -140,7 +150,7 @@ final class RemittanceRepository
             'compliance_status' => 'pending',
             'metadata' => new JsonExpression($metadata),
         ])->execute();
-        $remittanceId = (int) $this->db->getLastInsertID();
+        $remittanceId = (int) $this->db->createCommand("SELECT currval(pg_get_serial_sequence('remittances', 'id'))")->queryScalar();
 
         $this->db->createCommand()->insert('{{%remittance_state_events}}', [
             'remittance_id' => $remittanceId,
@@ -190,7 +200,13 @@ final class RemittanceRepository
                     d.public_id AS deposit_public_id, d.payment_reference,
                     d.expected_amount AS deposit_expected_amount, d.currency_code AS deposit_currency,
                     d.status AS deposit_status, d.expires_at AS deposit_expires_at,
-                    d.confirmed_at AS deposit_confirmed_at,
+                    d.confirmed_at AS deposit_confirmed_at, d.qr_payload AS deposit_qr_payload,
+                    d.account_snapshot AS deposit_account_snapshot, d.payment_reference AS deposit_reference_snapshot,
+                    d.funding_method_code AS deposit_funding_method_code,
+                    d.transfer_reference AS deposit_transfer_reference,
+                    d.reported_amount AS deposit_reported_amount,
+                    d.reported_transfer_date AS deposit_reported_transfer_date,
+                    d.reported_at AS deposit_reported_at,
                     po.public_id AS payout_public_id, po.status AS payout_status,
                     po.provider_reference AS payout_provider_reference, po.paid_at AS payout_paid_at
              FROM {{%remittances}} r
@@ -208,8 +224,19 @@ final class RemittanceRepository
             return null;
         }
         $row['metadata'] = $this->decodeJson($row['metadata'] ?? null);
-        $row['payment_qr_payload'] = $row['metadata']['payment_qr_payload'] ?? null;
-        $row['payment_instructions'] = $row['metadata'];
+        $row['payout_method_code'] = $row['metadata']['payout_method_code'] ?? $row['payout_method_code'];
+        $row['payout_provider'] = $row['metadata']['payout_provider_snapshot'] ?? $row['payout_provider'];
+        $row['payout_account_last4'] = $row['metadata']['payout_account_last4_snapshot'] ?? null;
+        $row['payout_card_last4'] = $row['metadata']['payout_card_last4_snapshot'] ?? null;
+        $snapshot = $this->decodeJson($row['deposit_account_snapshot'] ?? null);
+        $row['payment_qr_payload'] = $row['deposit_qr_payload'] ?? ($row['metadata']['payment_qr_payload'] ?? null);
+        $row['payment_instructions'] = array_merge($row['metadata'], $snapshot);
+        $row['payment_method_code'] = $snapshot['method_code'] ?? null;
+        $row['payment_qr_type'] = $snapshot['qr_type'] ?? null;
+        if (!empty($row['deposit_reference_snapshot'])) {
+            $row['payment_instructions']['reference'] = $row['deposit_reference_snapshot'];
+        }
+        unset($row['deposit_account_snapshot'], $row['deposit_qr_payload'], $row['deposit_reference_snapshot']);
         $row['state_events'] = $this->db->createCommand(
             'SELECT from_status, to_status, reason, created_at
              FROM {{%remittance_state_events}} WHERE remittance_id = (
@@ -236,9 +263,19 @@ final class RemittanceRepository
     {
         return $this->db->createCommand(
             'SELECT r.public_id, r.reference, r.direction, r.send_amount, r.send_currency,
-                    r.receive_amount, r.receive_currency, r.status, r.compliance_status,
-                    r.created_at, r.updated_at
+                    r.receive_amount, r.receive_currency, r.total_debit_amount, r.status, r.compliance_status,
+                    r.created_at, r.updated_at,
+                    d.public_id AS deposit_public_id,
+                    d.status AS deposit_status,
+                    d.payment_reference
              FROM {{%remittances}} r
+             LEFT JOIN LATERAL (
+                 SELECT public_id, status, payment_reference
+                 FROM {{%deposit_requests}}
+                 WHERE remittance_id = r.id
+                 ORDER BY created_at DESC
+                 LIMIT 1
+             ) d ON TRUE
              WHERE r.sender_user_id = :user_id
              ORDER BY r.created_at DESC',
             [':user_id' => $userId]

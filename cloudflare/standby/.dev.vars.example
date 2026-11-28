@@ -1,0 +1,11 @@
+# Copiar a cloudflare/standby/.dev.vars para `wrangler dev`. NUNCA commitear.
+# El Worker del plan free solo necesita dos secretos. El resto de la configuración
+# (DB, OIDC, YooKassa, R2, etc.) vive en el .env del servidor UpCloud secundario.
+
+# URL pública HTTPS del API en el servidor standby, sin ruta ni credenciales.
+# Ejemplo: https://5-22-219-31.sslip.io
+STANDBY_API_ORIGIN="https://STANDBY_API_HOST"
+
+# Secreto compartido Worker -> API standby. Debe coincidir con
+# SEDERG_STANDBY_TOKEN en el .env del servidor UpCloud secundario.
+STANDBY_API_TOKEN="CHANGE_ME_RANDOM_32_BYTES"
