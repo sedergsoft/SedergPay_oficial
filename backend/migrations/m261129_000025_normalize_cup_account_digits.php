@@ -33,20 +33,21 @@ final class m261129_000025_normalize_cup_account_digits extends Migration
     private function updateConfigurationDigits(int $digits): void
     {
         $rows = $this->db->createCommand(
-            'SELECT id, configuration FROM {{%funding_payment_methods}} WHERE code = :code',
+            'SELECT configuration FROM {{%funding_payment_methods}} WHERE code = :code',
             [':code' => 'cu_bank_transfer']
         )->queryAll();
 
         foreach ($rows as $row) {
-            $decoded = json_decode((string) ($row['configuration'] ?? ''), true);
+            $value = $row['configuration'] ?? null;
+            $decoded = is_array($value) ? $value : json_decode((string) $value, true);
             if (!is_array($decoded)) {
                 continue;
             }
             $decoded['account_digits'] = $digits;
             $configuration = json_encode($decoded, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
             $this->db->createCommand(
-                'UPDATE {{%funding_payment_methods}} SET configuration = :configuration, updated_at = CURRENT_TIMESTAMP WHERE id = :id',
-                [':configuration' => $configuration, ':id' => (int) $row['id']]
+                'UPDATE {{%funding_payment_methods}} SET configuration = :configuration, updated_at = CURRENT_TIMESTAMP WHERE code = :code',
+                [':configuration' => $configuration, ':code' => 'cu_bank_transfer']
             )->execute();
         }
     }
