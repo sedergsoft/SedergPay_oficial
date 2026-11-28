@@ -243,7 +243,7 @@ assertTrue($status === 200 && ($reused['public_id'] ?? null) === ($remittance['p
     'bank_code' => 'banco_metropolitano',
     'bank_name' => 'Banco Metropolitano (sandbox)',
     'account_holder_name' => 'SEDERG_PAY',
-    'account_identifier' => '012345678901',
+    'account_identifier' => '0123456789012345',
     'confirmation_phone' => '11111111',
     'routing_identifier' => '123456789',
     'environment' => 'sandbox',
@@ -251,20 +251,20 @@ assertTrue($status === 200 && ($reused['public_id'] ?? null) === ($remittance['p
 ], 'ci-funding-account-create-20261103');
 assertTrue($accountStatus === 201, 'admin can create a SEDERG_PAY Cuba sandbox receiving account');
 assertTrue(($account['account_holder_name'] ?? null) === 'SEDERG_PAY', 'receiving account holder is fixed to SEDERG_PAY');
-assertTrue(($account['account_mask'] ?? '') !== '012345678901', 'API returns a masked account identifier');
+assertTrue(($account['account_mask'] ?? '') !== '0123456789012345', 'API returns a masked account identifier');
 assertTrue(($account['confirmation_phone'] ?? null) === '11111111', 'API returns the optional confirmation phone stored on the receiving account');
 $accountRow = $pdo->query("SELECT account_identifier_ciphertext,account_mask,routing_identifier_ciphertext,routing_mask,confirmation_phone FROM platform_funding_accounts WHERE public_id=" . $pdo->quote($account['public_id']))->fetch();
-assertTrue($accountRow && $accountRow['account_identifier_ciphertext'] !== '012345678901' && $accountRow['account_mask'] !== '012345678901', 'account identifier is encrypted at rest and masked');
+assertTrue($accountRow && $accountRow['account_identifier_ciphertext'] !== '0123456789012345' && $accountRow['account_mask'] !== '0123456789012345', 'account identifier is encrypted at rest and masked');
 assertTrue($accountRow && $accountRow['confirmation_phone'] === '11111111', 'confirmation phone is stored on the receiving account');
 assertTrue($accountRow['routing_identifier_ciphertext'] !== '123456789' && $accountRow['routing_mask'] !== '123456789', 'bank routing identifier is encrypted at rest and masked');
 
 [$updateStatus, $updatedAccount] = apiPut('/api/v1/admin/funding-accounts/' . $account['public_id'], [
-    'account_identifier' => '920595987777',
+    'account_identifier' => '9205959877771234',
     'confirmation_phone' => '55820206',
     'notes' => 'Cuenta CUP para QR TransferMóvil',
 ]);
 assertTrue($updateStatus === 200 && ($updatedAccount['confirmation_phone'] ?? null) === '55820206', 'admin can edit the receiving account used by the QR');
-assertTrue(($updatedAccount['account_mask'] ?? '') === '••••7777', 'edited account identifier is re-encrypted and re-masked');
+assertTrue(($updatedAccount['account_mask'] ?? '') === '••••1234', 'edited account identifier is re-encrypted and re-masked');
 
 [$methodStatus] = apiPut('/api/v1/admin/funding-methods/cu_bank_transfer', [
     'is_active' => true,
@@ -281,11 +281,11 @@ assertTrue($methodsStatus === 200 && count($availableMethods['methods'] ?? []) =
 [$depositStatus, $deposit] = apiRequest('/api/v1/remittances/' . $remittance['public_id'] . '/deposit', ['method_code' => 'cu_bank_transfer'], 'ci-deposit-bank-transfer-20261103');
 assertTrue($depositStatus === 201, 'sender can create a bank-transfer deposit instruction');
 assertTrue(($deposit['qr_type'] ?? null) === 'transfermovil_etecsa', 'Cuba bank transfer uses TransferMóvil/ETECSA QR');
-assertTrue(($deposit['qr_payload'] ?? null) === 'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,920595987777,55820206', 'TransferMóvil QR payload uses the exact required format');
+assertTrue(($deposit['qr_payload'] ?? null) === 'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,9205959877771234,55820206', 'TransferMóvil QR payload uses the exact required format');
 [$detailStatus, $paidInstructions] = apiGet('/api/v1/remittances/' . $remittance['public_id']);
 assertTrue($detailStatus === 200 && ($paidInstructions['payment_instructions']['account_holder_name'] ?? null) === 'SEDERG_PAY', 'remittance detail preserves SEDERG_PAY account snapshot');
 assertTrue(($paidInstructions['payment_instructions']['reference'] ?? null) === $deposit['payment_reference'], 'remittance detail exposes the unique payment reference');
-assertTrue(($paidInstructions['payment_instructions']['cup_account_number'] ?? null) === '920595987777', 'remittance detail exposes the configured CUP account');
+assertTrue(($paidInstructions['payment_instructions']['cup_account_number'] ?? null) === '9205959877771234', 'remittance detail exposes the configured CUP account');
 assertTrue(($paidInstructions['payment_instructions']['confirmation_phone'] ?? null) === '55820206', 'remittance detail exposes the confirmation phone');
 
 [$retryDepositStatus, $retryDeposit] = apiRequest('/api/v1/remittances/' . $remittance['public_id'] . '/deposit', ['method_code' => 'cu_bank_transfer'], 'ci-deposit-bank-transfer-20261103');

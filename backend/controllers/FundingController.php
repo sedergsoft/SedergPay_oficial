@@ -767,8 +767,8 @@ final class FundingController extends Controller
         $identifier = preg_replace('/\s+/', '', (string) $value) ?? '';
         if ($currency === 'CUP') {
             $digits = preg_replace('/\D/', '', $identifier) ?? '';
-            if (!preg_match('/^\d{12}$/', $digits)) {
-                throw new UnprocessableEntityHttpException('La cuenta CUP debe tener exactamente 12 dígitos');
+            if (!preg_match('/^\d{16}$/', $digits)) {
+                throw new UnprocessableEntityHttpException('La cuenta CUP debe tener exactamente 16 dígitos');
             }
             return $digits;
         }
@@ -865,7 +865,7 @@ final class FundingController extends Controller
         $confirmationPhone = preg_replace('/\D/', '', (string) ($account['confirmation_phone'] ?? '')) ?? '';
         if ($cupAccountNumber === '' || $confirmationPhone === '') {
             throw new UnprocessableEntityHttpException(
-                'Configura la cuenta CUP (12 dígitos) y el teléfono de confirmación (8 dígitos) en la cuenta receptora CUP activa antes de generar el QR'
+                'Configura la cuenta CUP (16 dígitos) y el teléfono de confirmación (8 dígitos) en la cuenta receptora CUP activa antes de generar el QR'
             );
         }
         try {

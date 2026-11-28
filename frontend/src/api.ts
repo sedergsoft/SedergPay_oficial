@@ -225,6 +225,31 @@ export type AdminDashboard = {
   total_remittances: number;
 };
 
+export type AdminSummary = {
+  scope: 'platform';
+  totals: Record<string, number>;
+  users_by_role: Array<{ role: UserRole; total: number }>;
+  amounts: {
+    sent: Array<{ currency: string; amount: string }>;
+    received: Array<{ currency: string; amount: string }>;
+    fees: Array<{ currency: string; amount: string }>;
+  };
+  directions: AdminDashboard['directions'];
+  statuses: AdminDashboard['statuses'];
+  recent_operations: Array<{
+    public_id: string;
+    reference: string;
+    send_amount: string;
+    send_currency: string;
+    receive_amount: string;
+    receive_currency: string;
+    status: string;
+    created_at: string;
+    customer_email: string;
+    customer_name: string;
+  }>;
+};
+
 export type AccountingAccount = {
   code: string;
   name: string;
@@ -552,6 +577,9 @@ export const api = {
     headers: { ...authHeaders(userId), 'Idempotency-Key': `user-toggle-${crypto.randomUUID()}` },
   }),
   adminDashboard: (userId: string) => request<AdminDashboard>('/api/v1/admin/dashboard', {
+    headers: authHeaders(userId),
+  }),
+  adminSummary: (userId: string) => request<AdminSummary>('/api/v1/admin/summary', {
     headers: authHeaders(userId),
   }),
   adminSettings: (userId: string) => request<{ settings: PlatformSetting[] }>('/api/v1/admin/settings', {
