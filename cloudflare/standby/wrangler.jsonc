@@ -1,0 +1,90 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "sederg-pay-api-standby",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-28",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+  "containers": [
+    {
+      "class_name": "StandbyApiContainer",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "dockerfile": "./container/Dockerfile",
+          "build_context": "../.."
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "STANDBY_API",
+        "class_name": "StandbyApiContainer"
+      }
+    ]
+  },
+  "exports": {
+    "StandbyApiContainer": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "r2_buckets": [
+    {
+      "binding": "BACKUPS",
+      "bucket_name": "sederg-pay-standby"
+    }
+  ],
+  "vars": {
+    "STANDBY_INSTANCE": "standard-1",
+    "STANDBY_PORT": "8080",
+    "INACTIVITY_TIMEOUT_MS": "600000",
+    "SEDERG_AUTH_MODE": "production",
+    "SEDERG_ALLOW_DEV_HEADER_AUTH": "0",
+    "SEDERG_EXPOSE_AUTH_STATE": "0",
+    "SEDERG_DEBUG": "0",
+    "SEDERG_KYC_REQUIRED": "1",
+    "SEDERG_THROTTLE_ENABLED": "1",
+    "SEDERG_DB_USER": "sederg_app",
+    "SEDERG_DB_NAME": "sederg_pay",
+    "SEDERG_PRIVATE_STORAGE_PATH": "/var/lib/sederg-private/private",
+    "SEDERG_APP_URL": "https://sederg-pay.pages.dev/",
+    "SEDERG_CORS_ORIGINS": "https://sederg-pay.pages.dev,https://sedergsoft.github.io",
+    "SEDERG_MAIL_TRANSPORT": "api",
+    "SEDERG_MAIL_HOST": "smtp-relay.brevo.com",
+    "SEDERG_MAIL_API_URL": "https://api.brevo.com/v3/smtp/email",
+    "SEDERG_MAIL_API_KEY_HEADER": "api-key",
+    "SEDERG_MAIL_FROM": "no-reply@example.com",
+    "SEDERG_MAIL_FROM_NAME": "SEDERG_PAY",
+    "SEDERG_TRUSTED_PROXIES": "",
+    "SEDERG_CLAMD_HOST": "127.0.0.1",
+    "SEDERG_CLAMD_PORT": "3310",
+    "SEDERG_OIDC_AUDIENCE": "sederg-pay-api",
+    "YOOKASSA_ENVIRONMENT": "sandbox",
+    "YOOKASSA_API_BASE": "https://api.yookassa.ru/v3",
+    "YOOKASSA_RETURN_URL": "https://sederg-pay.pages.dev/",
+    "YOOKASSA_WEBHOOK_IP_CHECK": "enforce",
+    "R2_ACCOUNT_ID": "3cc3f8d27f289b23b8ce0a4a4e1b7bca",
+    "R2_BUCKET_NAME": "sederg-pay-standby"
+  },
+  "secrets": {
+    "required": [
+      "SEDERG_DB_DSN",
+      "SEDERG_DB_PASSWORD",
+      "SEDERG_COOKIE_KEY",
+      "SEDERG_PII_KEY",
+      "SEDERG_ACCOUNT_ENCRYPTION_KEY",
+      "SEDERG_OIDC_ISSUER",
+      "SEDERG_OIDC_JWKS_URI",
+      "SEDERG_MAIL_API_KEY",
+      "YOOKASSA_SHOP_ID",
+      "YOOKASSA_SECRET_KEY",
+      "AWS_ACCESS_KEY_ID",
+      "AWS_SECRET_ACCESS_KEY"
+    ]
+  }
+}
