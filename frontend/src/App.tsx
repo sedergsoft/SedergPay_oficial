@@ -1133,11 +1133,11 @@ function PaymentFlowModal({
     let cancelled = false;
     setLoading(true);
     void run(async () => {
-      const result = await api.fundingMethods(userId, country);
+      const result = await api.fundingMethods(userId, country, remittance.direction);
       if (!cancelled) setMethods(result.methods);
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [userId, country, remittance.public_id]);
+  }, [userId, country, remittance.direction, remittance.public_id]);
 
   const selectMethod = (method: FundingMethod) => {
     void run(async () => {
@@ -1202,8 +1202,31 @@ function PaymentQr({ remittance }: { remittance: Remittance }) {
   const instructions = remittance.payment_instructions ?? {};
   useEffect(() => { setSrc(''); if (!remittance.payment_qr_payload) return; void QRCode.toDataURL(remittance.payment_qr_payload, { width: 220, margin: 2 }).then(setSrc); }, [remittance.payment_qr_payload]);
   const confirmationUrl = typeof instructions.confirmation_url === 'string' ? instructions.confirmation_url : '';
-  if (confirmationUrl) return <div className="payment-panel payment-panel-modern"><div><span className="eyebrow">{t('payment.platformPayment')}</span><h3>{t('payment.transferCreated')}: {remittance.reference}</h3><p>Importe a pagar: <strong>{instructions.amount ?? remittance.deposit_expected_amount ?? remittance.send_amount} {instructions.currency_code ?? remittance.deposit_currency ?? remittance.send_currency}</strong></p><p>Serás redirigido a la pasarela segura de YooKassa. El pago se confirma automáticamente por webhook.</p><div className="form-actions"><a className="button" href={confirmationUrl}>Ir a pagar</a></div><p className="muted">Si ya pagaste y la remesa sigue pendiente, espera unos segundos y actualiza.</p></div></div>;
-  return <div className="payment-panel payment-panel-modern"><div><span className="eyebrow">{t('payment.platformPayment')}</span><h3>{t('payment.transferCreated')}: {remittance.reference}</h3><p>Transfiere <strong>{instructions.amount ?? remittance.deposit_expected_amount ?? remittance.send_amount} {instructions.currency_code ?? remittance.deposit_currency ?? remittance.send_currency}</strong></p><div className="payment-bank-details"><p><span>Banco</span><strong>{instructions.bank_name ?? '—'}</strong></p><p><span>Titular</span><strong>{instructions.account_holder_name ?? 'SEDERG_PAY'}</strong></p><p><span>Cuenta</span><strong>{instructions.account_mask ?? '—'}</strong></p><p><span>BIC / código de ruta</span><strong>{instructions.routing_mask ?? '—'}</strong></p><p><span>Referencia obligatoria</span><strong>{instructions.reference ?? remittance.payment_reference ?? '—'}</strong></p></div>{remittance.payment_qr_payload && <p className="sandbox-note">{remittance.payment_qr_type === 'yookassa_sbp' ? 'QR СБП de YooKassa: escanéalo desde tu app bancaria; el ingreso se confirma automáticamente.' : remittance.payment_qr_type === 'sbp_c2b_sandbox' ? 'QR SBP C2B de sandbox. No es pagable ni confirma el ingreso.' : remittance.payment_qr_type === 'sbp_c2p_sandbox' ? 'QR SBP C2P persona a persona (sandbox). No es pagable ni confirma el ingreso.' : 'QR de prueba SEDERG_PAY. No es pagable ni confirma el ingreso.'}</p>}{!remittance.payment_qr_payload && <p className="muted">Este método utiliza transferencia bancaria con referencia; no dispone de QR.</p>}</div>{src && <img className="payment-qr" src={src} alt={`QR de pago sandbox ${remittance.reference}`} />}</div>;
+  const amount = instructions.amount ?? remittance.deposit_expected_amount ?? remittance.send_amount;
+  const currency = instructions.currency_code ?? remittance.deposit_currency ?? remittance.send_currency;
+  const isTransfermovil = remittance.payment_qr_type === 'transfermovil_etecsa';
+  const received = remittance.deposit_status === 'received';
+
+  if (confirmationUrl) return <div className="payment-panel payment-panel-modern"><div><span className="eyebrow">{t('payment.platformPayment')}</span><h3>{t('payment.transferCreated')}: {remittance.reference}</h3><p>Importe a pagar: <strong>{amount} {currency}</strong></p><p>Serás redirigido a la pasarela segura de YooKassa. El pago se confirma automáticamente por webhook.</p><div className="form-actions"><a className="button" href={confirmationUrl}>Ir a pagar</a></div><p className="muted">Si ya pagaste y la remesa sigue pendiente, espera unos segundos y actualiza.</p></div></div>;
+
+  if (isTransfermovil) return <div className="payment-panel payment-panel-modern transfermovil-panel">
+    <div>
+      <span className="eyebrow">{t('payment.platformPayment')}</span>
+      <h3>{t('payment.transfermovilTitle')}</h3>
+      <p>{t('payment.transfermovilHelp')} <strong>{amount} {currency}</strong>.</p>
+      <div className="payment-bank-details">
+        <p><span>{t('payment.cupAccount')}</span><strong>{String(instructions.cup_account_number ?? instructions.account_mask ?? '—')}</strong></p>
+        <p><span>{t('payment.confirmationPhone')}</span><strong>{String(instructions.confirmation_phone ?? remittance.payee_phone ?? '—')}</strong></p>
+        <p><span>{t('accounting.reference')}</span><strong>{instructions.reference ?? remittance.payment_reference ?? '—'}</strong></p>
+      </div>
+      {received
+        ? <div className="payment-received-badge"><Icon name="check"/> {t('payment.transferReceived')}{remittance.deposit_transfer_reference ? ` · ${remittance.deposit_transfer_reference}` : ''}</div>
+        : <p className="sandbox-note">{t('payment.waitingTransfer')}</p>}
+    </div>
+    {src && <img className="payment-qr" src={src} alt={t('payment.transfermovilTitle')} />}
+  </div>;
+
+  return <div className="payment-panel payment-panel-modern"><div><span className="eyebrow">{t('payment.platformPayment')}</span><h3>{t('payment.transferCreated')}: {remittance.reference}</h3><p>Transfiere <strong>{amount} {currency}</strong></p><div className="payment-bank-details"><p><span>Banco</span><strong>{instructions.bank_name ?? '—'}</strong></p><p><span>Titular</span><strong>{instructions.account_holder_name ?? 'SEDERG_PAY'}</strong></p><p><span>Cuenta</span><strong>{instructions.account_mask ?? '—'}</strong></p><p><span>BIC / código de ruta</span><strong>{instructions.routing_mask ?? '—'}</strong></p><p><span>Referencia obligatoria</span><strong>{instructions.reference ?? remittance.payment_reference ?? '—'}</strong></p></div>{remittance.payment_qr_payload && <p className="sandbox-note">{remittance.payment_qr_type === 'yookassa_sbp' ? 'QR СБП de YooKassa: escanéalo desde tu app bancaria; el ingreso se confirma automáticamente.' : remittance.payment_qr_type === 'sbp_c2b_sandbox' ? 'QR SBP C2B de sandbox. No es pagable ni confirma el ingreso.' : remittance.payment_qr_type === 'sbp_c2p_sandbox' ? 'QR SBP C2P persona a persona (sandbox). No es pagable ni confirma el ingreso.' : 'QR de prueba SEDERG_PAY. No es pagable ni confirma el ingreso.'}</p>}{!remittance.payment_qr_payload && <p className="muted">Este método utiliza transferencia bancaria con referencia; no dispone de QR.</p>}</div>{src && <img className="payment-qr" src={src} alt={`QR de pago sandbox ${remittance.reference}`} />}</div>;
 }
 function RemittanceDetails({ detail, onClose }: { detail: RemittanceDetail; onClose: () => void }) {
   const t = useT();
@@ -1892,6 +1915,74 @@ function FundingMethodConfiguration({ userId, method, run, onSaved }: { userId: 
   </section>;
 }
 
+function TransfermovilConfiguration({ userId, method, run, onSaved }: { userId: string; method: FundingMethod; run: (action: () => Promise<void>) => Promise<void>; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [accountNumber, setAccountNumber] = useState('');
+  const [confirmationPhone, setConfirmationPhone] = useState('');
+
+  useEffect(() => {
+    const cfg = (method.configuration ?? {}) as Record<string, any>;
+    setAccountNumber(String(cfg.cup_account_number ?? ''));
+    setConfirmationPhone(String(cfg.confirmation_phone ?? ''));
+  }, [method.code, method.configuration]);
+
+  const save = () => void run(async () => {
+    const account = accountNumber.replace(/\D/g, '');
+    const phone = confirmationPhone.replace(/\D/g, '');
+    if (account.length !== 12) { notifyError('La cuenta CUP debe tener exactamente 12 dígitos.'); return; }
+    if (phone.length !== 8) { notifyError('El teléfono de confirmación debe tener exactamente 8 dígitos.'); return; }
+    await api.updateFundingMethod(userId, method.code, Boolean(method.is_active), {
+      ...((method.configuration ?? {}) as Record<string, any>),
+      cup_account_number: account,
+      confirmation_phone: phone,
+    });
+    notifySuccess('Configuración de TransferMóvil guardada correctamente.');
+    setEditing(false);
+    onSaved();
+  });
+
+  const cfg = (method.configuration ?? {}) as Record<string, any>;
+  const shownAccount = String(cfg.cup_account_number ?? '').trim() || '—';
+  const shownPhone = String(cfg.confirmation_phone ?? '').trim() || '—';
+
+  return <section className="card profile-card">
+    <div className="profile-header-card">
+      <div className="profile-identity">
+        <span className="eyebrow">Método de pago · Cuba → Rusia</span>
+        <h3>TransferMóvil / ETECSA</h3>
+        <p className="muted">Datos incluidos en el QR de fondeo. Configúralos antes de habilitar las transferencias.</p>
+      </div>
+      {!editing
+        ? <button className="edit-button" type="button" onClick={() => setEditing(true)}><Icon name="edit"/> Editar</button>
+        : <button className="edit-button secondary" type="button" onClick={() => setEditing(false)}><Icon name="arrow-left"/> Cancelar</button>}
+    </div>
+    {!editing ? (
+      <div className="profile-cards-grid">
+        <article className="profile-card-item">
+          <div className="card-title"><Icon name="user"/><span>Datos de la transferencia</span></div>
+          <div className="card-body">
+            <div className="profile-field"><span className="profile-field-label">Cuenta CUP (12 dígitos)</span><span className="profile-field-value">{shownAccount}</span></div>
+            <div className="profile-field"><span className="profile-field-label">Teléfono de confirmación (8 dígitos)</span><span className="profile-field-value">{shownPhone}</span></div>
+            <div className="profile-field"><span className="profile-field-label">Contenido del QR</span><span className="profile-field-value">TRANSFERMOVIL_ETECSA,TRANSFERENCIA,{shownAccount},{shownPhone}</span></div>
+          </div>
+        </article>
+      </div>
+    ) : (
+      <form className="modern-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
+        <div className="form-grid">
+          <label className="funding-full">Cuenta CUP de la plataforma (12 dígitos)<input value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} placeholder="920595987777" inputMode="numeric" /></label>
+          <label className="funding-full">Teléfono cubano de confirmación (8 dígitos)<input value={confirmationPhone} onChange={(event) => setConfirmationPhone(event.target.value)} placeholder="55820206" inputMode="tel" /></label>
+          <p className="muted funding-full">El QR incluirá: TRANSFERMOVIL_ETECSA,TRANSFERENCIA,&lt;cuenta CUP&gt;,&lt;teléfono&gt;. El gestor reportará después la recepción de la transferencia.</p>
+        </div>
+        <div className="form-actions">
+          <button type="button" className="secondary" onClick={() => setEditing(false)}>Cancelar</button>
+          <button type="submit"><Icon name="check"/> Guardar configuración</button>
+        </div>
+      </form>
+    )}
+  </section>;
+}
+
 type BankInfo = { code: string; name: string; routing?: string; legalName?: string; source?: string; short?: string; color?: string; logoUrl?: string };
 const BANKS_BY_COUNTRY: Record<'RU'|'CU', BankInfo[]> = {
   RU: [
@@ -2016,6 +2107,7 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
   <section className="card"><div className="section-heading"><div><h3>Catálogo de métodos de fondeo</h3><p className="muted">Independiente de los métodos de desembolso al beneficiario.</p></div></div>
   {methods.map(method=><div className="funding-method-row" key={method.code}><div><strong>{method.name}</strong><small>{method.country_code} · {method.currency_code} · {method.method_type} · {method.code}</small></div><label className="switch-label"><input type="checkbox" className="switch-input" checked={Boolean(method.is_active)} onChange={e=>void run(async()=>{await api.updateFundingMethod(userId,method.code,e.target.checked,method.configuration ?? undefined);notifySuccess(e.target.checked ? 'Método de pago activado.' : 'Método de pago desactivado.');await reload();})}/><span className="switch" aria-hidden="true"><span className="switch-thumb"/></span><span className="switch-text">{Boolean(method.is_active) ? 'Activo' : 'Inactivo'}</span></label></div>)}</section>
   {methods.filter(method=>method.code==='ru_sbp_c2p').map(method=><FundingMethodConfiguration key={method.code} userId={userId} method={method} run={run} onSaved={reload} />)}
+  {methods.filter(method=>method.code==='cu_bank_transfer').map(method=><TransfermovilConfiguration key={method.code} userId={userId} method={method} run={run} onSaved={reload} />)}
   <section className="card"><div className="section-heading"><div><h3>Registrar cuenta receptora</h3><p className="muted">El número se cifra antes de almacenarse; solo se muestra enmascarado después del alta.</p></div></div>
   <form className="funding-account-form" onSubmit={e=>{e.preventDefault();create();}}>
     <label>País<CountrySelect name="country" value={country} onChange={(c: 'CU' | 'RU')=>{setCountry(c);setSelectedMethods([]);const first=BANKS_BY_COUNTRY[c][0];if(first){setBankCode(first.code);setBankName(first.name);setRoutingIdentifier(first.routing||'');setLegalEntityName(first.legalName||'');}else{setBankCode('');setBankName('');setRoutingIdentifier('');setLegalEntityName('');}}} /></label>

@@ -202,6 +202,11 @@ final class RemittanceRepository
                     d.status AS deposit_status, d.expires_at AS deposit_expires_at,
                     d.confirmed_at AS deposit_confirmed_at, d.qr_payload AS deposit_qr_payload,
                     d.account_snapshot AS deposit_account_snapshot, d.payment_reference AS deposit_reference_snapshot,
+                    d.funding_method_code AS deposit_funding_method_code,
+                    d.transfer_reference AS deposit_transfer_reference,
+                    d.reported_amount AS deposit_reported_amount,
+                    d.reported_transfer_date AS deposit_reported_transfer_date,
+                    d.reported_at AS deposit_reported_at,
                     po.public_id AS payout_public_id, po.status AS payout_status,
                     po.provider_reference AS payout_provider_reference, po.paid_at AS payout_paid_at
              FROM {{%remittances}} r

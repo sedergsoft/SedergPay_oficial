@@ -126,6 +126,11 @@ export type Remittance = {
   deposit_expected_amount?: string | null;
   deposit_currency?: string | null;
   deposit_expires_at?: string | null;
+  deposit_funding_method_code?: string | null;
+  deposit_transfer_reference?: string | null;
+  deposit_reported_amount?: string | null;
+  deposit_reported_transfer_date?: string | null;
+  deposit_reported_at?: string | null;
   payment_instructions?: Record<string, any>;
   receipt_email_sent?: boolean;
 };
@@ -321,6 +326,25 @@ export type AccountingAuditItem = {
   notes: AccountingAuditNote[];
 };
 
+export type AccountingTransfer = {
+  public_id: string;
+  payment_reference: string;
+  expected_amount: string;
+  currency_code: string;
+  status: string;
+  created_at: string;
+  expires_at: string | null;
+  qr_type: string | null;
+  transfer_reference: string | null;
+  reported_amount: string | null;
+  reported_transfer_date: string | null;
+  reported_at: string | null;
+  remittance_public_id: string;
+  remittance_reference: string;
+  remittance_status: string;
+  sender_email: string | null;
+};
+
 export type AccountingMovementFilters = {
   event_type?: string;
   remittance?: string;
@@ -464,7 +488,7 @@ export const api = {
   remittance: (userId: string, publicId: string) => request<RemittanceDetail>('/api/v1/remittances/' + publicId, {
     headers: authHeaders(userId),
   }),
-  fundingMethods: (userId: string, countryCode: string) => request<{ methods: FundingMethod[]; environment: string }>(`/api/v1/funding-methods/${countryCode}`, { headers: authHeaders(userId) }),
+  fundingMethods: (userId: string, countryCode: string, direction?: string) => request<{ methods: FundingMethod[]; environment: string }>(`/api/v1/funding-methods/${countryCode}${direction ? `?direction=${encodeURIComponent(direction)}` : ''}`, { headers: authHeaders(userId) }),
   adminFundingMethods: (userId: string) => request<{ methods: FundingMethod[] }>('/api/v1/admin/funding-methods', { headers: authHeaders(userId) }),
   updateFundingMethod: (userId: string, code: string, isActive: boolean, configuration?: Record<string, unknown>) => request<{ code: string; is_active: boolean; configuration?: Record<string, unknown> | null }>(`/api/v1/admin/funding-methods/${code}`, { method: 'PUT', headers: authHeaders(userId), body: JSON.stringify({ is_active: isActive, ...(configuration ? { configuration } : {}) }) }),
   adminFundingAccounts: (userId: string) => request<{ accounts: FundingAccount[] }>('/api/v1/admin/funding-accounts', { headers: authHeaders(userId) }),
@@ -495,6 +519,19 @@ export const api = {
     return request<{ items: AccountingMovement[] }>(`/api/v1/accounting/movements${suffix}`, { headers: authHeaders(userId) });
   },
   accountingAudit: (userId: string) => request<{ items: AccountingAuditItem[] }>('/api/v1/accounting/audit', { headers: authHeaders(userId) }),
+  accountingTransfers: (userId: string) => request<{ items: AccountingTransfer[] }>('/api/v1/accounting/transfers', { headers: authHeaders(userId) }),
+  reportTransferReceived: (userId: string, depositPublicId: string, body: { transfer_number: string; amount: string; transfer_date: string }) => request<{
+    deposit_public_id: string;
+    remittance_public_id: string;
+    payment_reference: string;
+    status: string;
+    transfer_number: string;
+    amount: string;
+    transfer_date: string;
+    already_received: boolean;
+  }>(`/api/v1/accounting/transfers/${depositPublicId}/received`, {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify(body),
+  }),
   accountingAddNote: (userId: string, remittancePublicId: string, note: string) => request<{ id: number; note: string }>('/api/v1/accounting/audit/notes', {
     method: 'POST', headers: authHeaders(userId), body: JSON.stringify({ remittance_public_id: remittancePublicId, note }),
   }),

@@ -3,6 +3,7 @@ import {
   AccountingAuditItem,
   AccountingMovement,
   AccountingOverview,
+  AccountingTransfer,
   UserRole,
   api,
 } from './api';
@@ -48,9 +49,11 @@ export function AccountingPanel({
   const [flagReasons, setFlagReasons] = useState<Record<string, string>>({});
   const [auditFilter, setAuditFilter] = useState<'all' | 'flagged' | 'unflagged' | 'notes'>('all');
   const [auditSearch, setAuditSearch] = useState('');
+  const [transfers, setTransfers] = useState<AccountingTransfer[]>([]);
+  const [transferDrafts, setTransferDrafts] = useState<Record<string, { transfer_number: string; amount: string; transfer_date: string }>>({});
 
   const load = async (): Promise<void> => {
-    const [nextOverview, nextMovements, nextAudit] = await Promise.all([
+    const [nextOverview, nextMovements, nextAudit, nextTransfers] = await Promise.all([
       api.accountingOverview(userId),
       api.accountingMovements(userId, {
         ...(eventType ? { event_type: eventType } : {}),
@@ -58,10 +61,12 @@ export function AccountingPanel({
         limit: 100,
       }),
       api.accountingAudit(userId),
+      api.accountingTransfers(userId),
     ]);
     setOverview(nextOverview);
     setMovements(nextMovements.items);
     setAudit(nextAudit.items);
+    setTransfers(nextTransfers.items);
   };
 
   useEffect(() => {
@@ -123,6 +128,33 @@ export function AccountingPanel({
           await api.accountingFlag(userId, item.public_id, reason);
           notifySuccess(t('accounting.flagSaved'));
         }
+        await refresh();
+      } catch (issue) {
+        notifyError((issue as Error).message);
+      }
+    });
+  };
+
+  const transferDraft = (item: AccountingTransfer) => transferDrafts[item.public_id] ?? {
+    transfer_number: '',
+    amount: item.expected_amount,
+    transfer_date: new Date().toISOString().slice(0, 10),
+  };
+
+  const reportTransfer = (item: AccountingTransfer): void => {
+    const draft = transferDraft(item);
+    if (!draft.transfer_number.trim() || !draft.amount.trim() || !draft.transfer_date) {
+      notifyError(t('accounting.transferRequired'));
+      return;
+    }
+    void run(async () => {
+      try {
+        await api.reportTransferReceived(userId, item.public_id, {
+          transfer_number: draft.transfer_number.trim(),
+          amount: draft.amount.trim(),
+          transfer_date: draft.transfer_date,
+        });
+        notifySuccess(t('accounting.transferReported'));
         await refresh();
       } catch (issue) {
         notifyError((issue as Error).message);
@@ -248,6 +280,61 @@ export function AccountingPanel({
             {movements.length === 0 ? <tr><td colSpan={6}><em>{t('accounting.noMovements')}</em></td></tr> : null}
           </tbody>
         </table>
+      </div>
+    </section>
+
+    <section className="card">
+      <div className="section-heading audit-heading">
+        <div>
+          <div className="eyebrow">{t('accounting.transferEyebrow')}</div>
+          <h2>{t('accounting.transferQueue')}</h2>
+          <p className="muted">{t('accounting.transferHelp')}</p>
+        </div>
+        <div className="audit-counters">
+          <span className="badge">{transfers.filter((item) => item.status === 'pending').length} {t('accounting.transferPending')}</span>
+          <span className="badge audit-flagged-counter">{transfers.filter((item) => item.status === 'received').length} {t('accounting.transferReceivedCount')}</span>
+        </div>
+      </div>
+      <div className="transfer-list">
+        {transfers.map((item) => {
+          const draft = transferDraft(item);
+          const received = item.status === 'received';
+          return <article key={item.public_id} className={`transfer-card ${received ? 'is-received' : ''}`}>
+            <div className="audit-card-top">
+              <div className="audit-ident">
+                <strong>{item.remittance_reference}</strong>
+                <small>{item.payment_reference}</small>
+              </div>
+              <span className={`badge ${received ? 'transfer-badge-received' : ''}`}>{received ? t('accounting.transferReceived') : statusLabel(t('status.' + item.status), item.status)}</span>
+            </div>
+            <div className="transfer-metrics">
+              <span>{t('accounting.transferExpected')}: <strong>{money(item.expected_amount, item.currency_code)}</strong></span>
+              <span>{t('accounting.sender')}: <strong>{item.sender_email ?? '—'}</strong></span>
+              <span>{t('accounting.date')}: <strong>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span>
+            </div>
+            {received ? <div className="transfer-report">
+              <span>{t('accounting.transferNumber')}: <strong>{item.transfer_reference ?? '—'}</strong></span>
+              <span>{t('admin.amount')}: <strong>{item.reported_amount ? money(item.reported_amount, item.currency_code) : '—'}</strong></span>
+              <span>{t('accounting.transferDate')}: <strong>{item.reported_transfer_date ?? '—'}</strong></span>
+              {item.reported_at ? <span>{t('accounting.transferReportedAt')}: <strong>{new Date(item.reported_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span> : null}
+            </div> : <div className="transfer-form">
+              <label>
+                <span>{t('accounting.transferNumber')}</span>
+                <input value={draft.transfer_number} onChange={(event) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, transfer_number: event.target.value } }))} placeholder={t('accounting.transferNumberPlaceholder')} />
+              </label>
+              <label>
+                <span>{t('admin.amount')} ({item.currency_code})</span>
+                <input value={draft.amount} onChange={(event) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, amount: event.target.value } }))} inputMode="decimal" />
+              </label>
+              <label>
+                <span>{t('accounting.transferDate')}</span>
+                <input type="date" value={draft.transfer_date} onChange={(event) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, transfer_date: event.target.value } }))} />
+              </label>
+              <button type="button" onClick={() => reportTransfer(item)}><Icon name="check" className="action-button-icon" /> {t('accounting.transferReport')}</button>
+            </div>}
+          </article>;
+        })}
+        {transfers.length === 0 ? <div className="audit-empty">{t('accounting.transferEmpty')}</div> : null}
       </div>
     </section>
 

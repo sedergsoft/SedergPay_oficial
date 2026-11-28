@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace app\controllers;
 
 use app\Domain\Accounting\DepositPolicy;
+use app\Domain\Remittance\RemittanceStateMachine;
 use app\Infrastructure\Accounting\AccountingRepository;
 use app\Infrastructure\Auth\UserAuthenticator;
+use app\Infrastructure\Notification\NotificationService;
 use DomainException;
 use Yii;
 use yii\filters\ContentNegotiator;
@@ -21,7 +23,7 @@ use yii\web\UnprocessableEntityHttpException;
  * API de solo lectura contable + auditoría activa.
  *
  * Acceso: administradores y gestores de remesas (remittance_manager).
- * Ningún endpoint permite cambiar importes, tasas ni estados de remesas.
+ * Solo el reporte de recepción TransferMóvil puede avanzar una remesa a revisión.
  */
 final class AccountingController extends Controller
 {
@@ -132,6 +134,175 @@ final class AccountingController extends Controller
         (new AccountingRepository(Yii::$app->db))->clearReviewFlag($remittanceId, $auth->userId());
 
         return ['ok' => true];
+    }
+
+    /**
+     * Transferencias pendientes de Cuba → Rusia que el gestor debe revisar.
+     *
+     * @return array<string,mixed>
+     */
+    public function actionTransfers(): array
+    {
+        $this->requireAccountingAccess();
+
+        $items = Yii::$app->db->createCommand(
+            'SELECT d.public_id, d.payment_reference, d.expected_amount, d.currency_code,
+                    d.status, d.created_at, d.expires_at, d.account_snapshot->>\'qr_type\' AS qr_type,
+                    d.transfer_reference, d.reported_amount, d.reported_transfer_date, d.reported_at,
+                    r.public_id AS remittance_public_id, r.reference AS remittance_reference,
+                    r.status AS remittance_status, u.email AS sender_email
+             FROM {{%deposit_requests}} d
+             INNER JOIN {{%remittances}} r ON r.id = d.remittance_id
+             LEFT JOIN {{%users}} u ON u.id = r.sender_user_id
+             WHERE r.direction = :direction AND d.funding_method_code = :method
+             ORDER BY CASE WHEN d.status = \'pending\' THEN 0 ELSE 1 END, d.created_at DESC
+             LIMIT 100',
+            [':direction' => 'cu_to_ru', ':method' => 'cu_bank_transfer']
+        )->queryAll();
+
+        return ['items' => $items];
+    }
+
+    /**
+     * El gestor reporta que la transferencia TransferMóvil fue recibida.
+     * El reporte es la fuente autoritativa en este corredor: marca la orden como
+     * recibida, mueve la remesa a revisión y notifica al remitente.
+     *
+     * @return array<string,mixed>
+     */
+    public function actionReportTransferReceived(string $publicId): array
+    {
+        $auth = $this->requireAccountingAccess();
+        $payload = $this->body();
+        $transferNumber = trim((string) ($payload['transfer_number'] ?? ''));
+        $amount = trim((string) ($payload['amount'] ?? ''));
+        $transferDate = trim((string) ($payload['transfer_date'] ?? ''));
+
+        if ($transferNumber === '' || mb_strlen($transferNumber) > 120) {
+            throw new UnprocessableEntityHttpException('El número de transferencia debe tener entre 1 y 120 caracteres');
+        }
+        if (preg_match('/^\d{1,12}(\.\d{1,2})?$/', $amount) !== 1 || (float) $amount <= 0) {
+            throw new UnprocessableEntityHttpException('El importe informado debe ser un número positivo con hasta 2 decimales');
+        }
+        try {
+            $date = new \DateTimeImmutable($transferDate);
+        } catch (\Throwable $exception) {
+            throw new UnprocessableEntityHttpException('La fecha de la transferencia no es válida', 0, $exception);
+        }
+        if ($date->format('Y-m-d') !== $transferDate || $date > new \DateTimeImmutable('+1 day')) {
+            throw new UnprocessableEntityHttpException('La fecha de la transferencia debe ser válida y no estar en el futuro');
+        }
+
+        $db = Yii::$app->db;
+        $transaction = $db->beginTransaction();
+        try {
+            $row = $db->createCommand(
+                'SELECT d.id, d.status, d.payment_reference, d.expected_amount, d.currency_code,
+                        d.transfer_reference, d.reported_amount, d.reported_transfer_date,
+                        d.remittance_id, r.public_id AS remittance_public_id,
+                        r.status AS remittance_status, r.sender_user_id
+                 FROM {{%deposit_requests}} d
+                 INNER JOIN {{%remittances}} r ON r.id = d.remittance_id
+                 WHERE d.public_id = :id AND r.direction = :direction
+                   AND d.funding_method_code = :method
+                 FOR UPDATE OF d, r',
+                [':id' => $publicId, ':direction' => 'cu_to_ru', ':method' => 'cu_bank_transfer']
+            )->queryOne();
+            if ($row === false) {
+                throw new NotFoundHttpException('Transferencia Cuba → Rusia no encontrada');
+            }
+            $result = [
+                'deposit_public_id' => $publicId,
+                'remittance_public_id' => $row['remittance_public_id'],
+                'payment_reference' => $row['payment_reference'],
+                'status' => 'received',
+                'transfer_number' => $row['transfer_reference'] ?? $transferNumber,
+                'amount' => $row['reported_amount'] ?? $amount,
+                'transfer_date' => $row['reported_transfer_date'] ?? $transferDate,
+            ];
+            if ($row['status'] === 'received') {
+                $transaction->commit();
+                $result['already_received'] = true;
+
+                return $result;
+            }
+            if ($row['status'] !== 'pending') {
+                throw new UnprocessableEntityHttpException('La transferencia no está pendiente de recepción');
+            }
+
+            try {
+                (new RemittanceStateMachine())->assertCanTransition((string) $row['remittance_status'], 'compliance_review');
+            } catch (\DomainException $exception) {
+                throw new UnprocessableEntityHttpException('La remesa no puede pasar a revisión desde su estado actual', 0, $exception);
+            }
+
+            $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+            $db->createCommand()->update('{{%deposit_requests}}', [
+                'status' => 'received',
+                'transfer_reference' => $transferNumber,
+                'reported_amount' => $amount,
+                'reported_transfer_date' => $transferDate,
+                'reported_by_user_id' => $auth->userId(),
+                'reported_at' => $now,
+                'confirmed_at' => $now,
+            ], ['id' => $row['id']])->execute();
+            $db->createCommand()->update('{{%remittances}}', [
+                'status' => 'compliance_review',
+            ], ['id' => $row['remittance_id']])->execute();
+            $db->createCommand()->insert('{{%remittance_state_events}}', [
+                'remittance_id' => $row['remittance_id'],
+                'from_status' => $row['remittance_status'],
+                'to_status' => 'compliance_review',
+                'actor_user_id' => $auth->userId(),
+                'reason' => 'Transferencia TransferMóvil recibida; pendiente de revisión',
+            ])->execute();
+            $db->createCommand()->insert('{{%audit_logs}}', [
+                'actor_user_id' => $auth->userId(),
+                'action' => 'accounting.transfer_received',
+                'entity_type' => 'deposit',
+                'entity_id' => $publicId,
+                'ip_address' => Yii::$app->request->userIP,
+                'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
+                'after_data' => new \yii\db\JsonExpression($result),
+            ])->execute();
+            (new AccountingRepository($db))->postFundsReceived((int) $row['remittance_id'], $transaction);
+            $transaction->commit();
+        } catch (\Throwable $exception) {
+            if ($transaction->getIsActive()) {
+                $transaction->rollBack();
+            }
+            throw $exception;
+        }
+
+        $result['already_received'] = false;
+        try {
+            (new NotificationService($db))->notifyUser(
+                (int) $row['sender_user_id'],
+                'deposit.transfer_received',
+                'Transferencia recibida',
+                sprintf(
+                    'Recibimos tu transferencia TransferMóvil por %s %s. Número de operación: %s. Fecha: %s.',
+                    $amount,
+                    $row['currency_code'],
+                    $transferNumber,
+                    $transferDate
+                ),
+                [
+                    'remittance_public_id' => $row['remittance_public_id'],
+                    'deposit_public_id' => $publicId,
+                    'payment_reference' => $row['payment_reference'],
+                    'transfer_number' => $transferNumber,
+                    'amount' => $amount,
+                    'currency_code' => $row['currency_code'],
+                    'transfer_date' => $transferDate,
+                    'status' => 'received',
+                ]
+            );
+        } catch (\Throwable $exception) {
+            Yii::warning('Transfer received notification failed: ' . $exception->getMessage(), __METHOD__);
+        }
+
+        return $result;
     }
 
     /** @return array<string,mixed> */

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace app\controllers;
 
+use app\Domain\Accounting\TransfermovilQr;
 use app\Infrastructure\Auth\UserAuthenticator;
 use app\Infrastructure\Payment\FundingPaymentProviderFactory;
 use app\Infrastructure\Payment\YooKassa\YooKassaConfig;
@@ -40,13 +41,15 @@ final class FundingController extends Controller
         \app\Infrastructure\Security\RateLimiter::enforce($action, $limit, $windowSeconds);
     }
 
-    public function actionMethods(string $countryCode): array
+    public function actionMethods(string $countryCode, ?string $direction = null): array
     {
         $this->authenticatedUserId();
         $country = strtoupper($countryCode);
         if (!in_array($country, ['RU', 'CU'], true)) {
             throw new BadRequestHttpException('Unsupported funding country');
         }
+        // TransferMóvil/ETECSA pertenece exclusivamente al corredor Cuba → Rusia.
+        $hideCubaTransfer = $country === 'CU' && $direction === 'ru_to_cu';
         $rows = Yii::$app->db->createCommand(
             'SELECT m.code,m.name,m.method_type,m.provider_code,m.supports_dynamic_qr,m.requires_reference
              FROM {{%funding_payment_methods}} m
@@ -59,7 +62,7 @@ final class FundingController extends Controller
                    AND a.environment=:environment AND a.account_holder_name=:holder AND a.currency_code=m.currency_code AND a.country_id=m.country_id
                    AND (a.valid_from IS NULL OR a.valid_from<=CURRENT_TIMESTAMP)
                    AND (a.valid_until IS NULL OR a.valid_until>CURRENT_TIMESTAMP)
-               )
+               )' . ($hideCubaTransfer ? " AND m.code <> 'cu_bank_transfer'" : '') . '
              ORDER BY m.name',
             [':country' => $country, ':active' => 'active', ':environment' => 'sandbox', ':holder' => 'SEDERG_PAY']
         )->queryAll();
@@ -381,11 +384,14 @@ final class FundingController extends Controller
         if (!preg_match('/^[A-Za-z0-9._:-]{16,100}$/', $key)) throw new BadRequestHttpException('A valid Idempotency-Key is required');
         $db = Yii::$app->db;
         $remittance = $db->createCommand(
-            'SELECT r.id,r.reference,r.total_debit_amount,r.send_currency,r.status,r.created_at
+            'SELECT r.id,r.reference,r.direction,r.total_debit_amount,r.send_currency,r.status,r.created_at
              FROM {{%remittances}} r WHERE r.public_id=:public_id AND r.sender_user_id=:user_id LIMIT 1',
             [':public_id' => $publicId, ':user_id' => $userId]
         )->queryOne();
         if (!$remittance) throw new NotFoundHttpException('Remittance not found');
+        if ($methodCode === 'cu_bank_transfer' && $remittance['direction'] !== 'cu_to_ru') {
+            throw new UnprocessableEntityHttpException('TransferMóvil/ETECSA solo está disponible para Cuba → Rusia');
+        }
         if ($remittance['status'] !== 'awaiting_payment') throw new UnprocessableEntityHttpException('Remittance is not awaiting payment');
         $expiry = new RemittanceExpiryService($db);
         if ($expiry->isOverdue((string) $remittance['created_at'])) {
@@ -473,6 +479,9 @@ final class FundingController extends Controller
         $providerPaymentId = null;
         $confirmationUrl = null;
         $payeePhone = '';
+        $configuration = $this->decodeConfiguration($account['configuration'] ?? null);
+        $cupAccountNumber = '';
+        $confirmationPhone = '';
         try {
             if ($providerCode === 'yookassa' && $account['method_type'] === 'hosted_redirect') {
                 // La URL de retorno la decide el servidor: nunca se acepta un
@@ -497,6 +506,22 @@ final class FundingController extends Controller
                 $confirmationUrl = $issued['confirmation_url'];
                 $providerPaymentId = $issued['provider_payment_id'];
                 $qrType = 'hosted_redirect';
+            } elseif ($methodCode === 'cu_bank_transfer' && $remittance['direction'] === 'cu_to_ru'
+                && ($configuration['qr_format'] ?? '') === 'transfermovil_etecsa') {
+                // TransferMóvil/ETECSA: el QR viaja con la cuenta CUP y el teléfono
+                // de confirmación configurados por el administrador del método.
+                $cupAccountNumber = preg_replace('/\D/', '', (string) ($configuration['cup_account_number'] ?? ''));
+                $confirmationPhone = preg_replace('/\D/', '', (string) ($configuration['confirmation_phone'] ?? ''));
+                if ($cupAccountNumber === '' || $confirmationPhone === '') {
+                    throw new UnprocessableEntityHttpException('Configura la cuenta CUP (12 dígitos) y el teléfono de confirmación (8 dígitos) en el método de pago antes de generar el QR');
+                }
+                try {
+                    $qrPayload = TransfermovilQr::build($cupAccountNumber, $confirmationPhone);
+                } catch (\DomainException $exception) {
+                    throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
+                }
+                $qrType = 'transfermovil_etecsa';
+                $payeePhone = $confirmationPhone;
             } elseif (filter_var($account['supports_dynamic_qr'], FILTER_VALIDATE_BOOLEAN) && $account['method_type'] === 'instant_qr') {
                 if ($providerCode === 'yookassa') {
                     $issued = (new FundingPaymentProviderFactory())->create($providerCode, $environment)->createDynamicQr(
@@ -521,17 +546,6 @@ final class FundingController extends Controller
                     $providerPaymentId = $issued['provider_payment_id'];
                     $qrType = 'sbp_c2b_sandbox';
                 } elseif ($providerCode === 'sbp_c2p_sandbox') {
-                    $configuration = $account['configuration'] ?? [];
-                    if (is_string($configuration)) {
-                        $decoded = json_decode($configuration, true);
-                        if (is_string($decoded)) {
-                            $decoded = json_decode($decoded, true);
-                        }
-                        $configuration = is_array($decoded) ? $decoded : [];
-                    }
-                    if (!is_array($configuration)) {
-                        $configuration = [];
-                    }
                     $payeePhone = (string) preg_replace('/\D/', '', (string) ($configuration['payee_phone'] ?? ''));
                     $purpose = trim((string) ($configuration['purpose'] ?? 'Fondeo SEDERG_PAY'));
                     if ($payeePhone === '') {
@@ -562,29 +576,37 @@ final class FundingController extends Controller
         } catch (\app\Infrastructure\Payment\YooKassa\YooKassaApiException | \DomainException $exception) {
             throw new UnprocessableEntityHttpException('La pasarela rechazó la creación del pago: ' . $exception->getMessage(), 0, $exception);
         }
+        $isTransfermovil = $qrType === 'transfermovil_etecsa';
+        $shownPhone = $isTransfermovil || $providerCode === 'sbp_c2p_sandbox' ? $payeePhone : null;
+        $shownAccount = $isTransfermovil ? $cupAccountNumber : (string) $account['account_mask'];
         $snapshot = [
             'platform' => 'SEDERG_PAY', 'provider' => $providerCode !== '' ? $providerCode : 'simulator',
             'bank_code' => $account['bank_code'], 'bank_name' => $account['bank_name'],
-            'account_holder_name' => 'SEDERG_PAY', 'account_mask' => $account['account_mask'], 'routing_mask' => $account['routing_mask'],
+            'account_holder_name' => 'SEDERG_PAY', 'account_mask' => $shownAccount, 'routing_mask' => $account['routing_mask'],
             'currency_code' => $remittance['send_currency'], 'amount' => $remittance['total_debit_amount'],
             'method_code' => $methodCode, 'method_name' => $account['name'], 'reference' => $reference,
             'environment' => $environment, 'qr_type' => $qrType, 'provider_payment_id' => $providerPaymentId,
             'confirmation_url' => $confirmationUrl,
-            'payee_phone' => $account['provider_code'] === 'sbp_c2p_sandbox' ? $payeePhone : null,
+            'payee_phone' => $shownPhone,
+            'confirmation_phone' => $isTransfermovil ? $confirmationPhone : null,
+            'cup_account_number' => $isTransfermovil ? $cupAccountNumber : null,
+            'operation' => $isTransfermovil ? TransfermovilQr::OPERATION : null,
         ];
         $response = [
             'public_id' => $depositId, 'provider' => $providerCode !== '' ? $providerCode : 'simulator', 'status' => 'pending',
             'expected_amount' => $remittance['total_debit_amount'], 'currency_code' => $remittance['send_currency'],
             'payment_reference' => $reference, 'expires_at' => (new \DateTimeImmutable($expires))->format(DATE_ATOM),
             'method_code' => $methodCode, 'method_name' => $account['name'], 'bank_name' => $account['bank_name'],
-            'account_holder_name' => 'SEDERG_PAY', 'account_mask' => $account['account_mask'], 'routing_mask' => $account['routing_mask'],
+            'account_holder_name' => 'SEDERG_PAY', 'account_mask' => $shownAccount, 'routing_mask' => $account['routing_mask'],
             'qr_payload' => $qrPayload, 'qr_type' => $qrType, 'provider_payment_id' => $providerPaymentId,
             'confirmation_url' => $confirmationUrl,
-            'payee_phone' => $account['provider_code'] === 'sbp_c2p_sandbox' ? $payeePhone : null,
+            'payee_phone' => $shownPhone,
+            'confirmation_phone' => $isTransfermovil ? $confirmationPhone : null,
+            'cup_account_number' => $isTransfermovil ? $cupAccountNumber : null,
         ];
         $tx = $db->beginTransaction();
         try {
-            $active = (int) $db->createCommand("SELECT COUNT(*) FROM {{%deposit_requests}} WHERE remittance_id=:id AND status IN ('pending','confirmed') AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)", [':id' => $remittance['id']])->queryScalar();
+            $active = (int) $db->createCommand("SELECT COUNT(*) FROM {{%deposit_requests}} WHERE remittance_id=:id AND status IN ('pending','confirmed','received') AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)", [':id' => $remittance['id']])->queryScalar();
             if ($active > 0) throw new ConflictHttpException('An active payment instruction already exists for this remittance');
             $db->createCommand()->insert('{{%deposit_requests}}', [
                 'public_id' => $depositId, 'remittance_id' => $remittance['id'], 'bank_connection_id' => (int) $connectionId,
@@ -638,6 +660,23 @@ final class FundingController extends Controller
 
         Yii::$app->response->statusCode = 201;
         return $response;
+    }
+
+    /** @return array<string,mixed> */
+    private function decodeConfiguration(mixed $raw): array
+    {
+        if (is_array($raw)) {
+            return $raw;
+        }
+        if (!is_string($raw) || $raw === '') {
+            return [];
+        }
+        $decoded = json_decode($raw, true);
+        if (is_string($decoded)) {
+            $decoded = json_decode($decoded, true);
+        }
+
+        return is_array($decoded) ? $decoded : [];
     }
 
     private function requireAdmin(): int

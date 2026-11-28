@@ -255,7 +255,13 @@ $accountRow = $pdo->query("SELECT account_identifier_ciphertext,account_mask,rou
 assertTrue($accountRow && $accountRow['account_identifier_ciphertext'] !== '0123456789012345' && $accountRow['account_mask'] !== '0123456789012345', 'account identifier is encrypted at rest and masked');
 assertTrue($accountRow['routing_identifier_ciphertext'] !== '123456789' && $accountRow['routing_mask'] !== '123456789', 'bank routing identifier is encrypted at rest and masked');
 
-[$methodStatus] = apiPut('/api/v1/admin/funding-methods/cu_bank_transfer', ['is_active' => true]);
+[$methodStatus] = apiPut('/api/v1/admin/funding-methods/cu_bank_transfer', [
+    'is_active' => true,
+    'configuration' => [
+        'cup_account_number' => '920595987777',
+        'confirmation_phone' => '55820206',
+    ],
+]);
 assertTrue($methodStatus === 200, 'admin can activate bank transfer after account setup');
 [$qrMethodStatus] = apiPut('/api/v1/admin/funding-methods/cu_instant_qr', ['is_active' => true]);
 assertTrue($qrMethodStatus === 200, 'admin can activate sandbox QR after account setup');
@@ -264,13 +270,39 @@ assertTrue($methodsStatus === 200 && count($availableMethods['methods'] ?? []) =
 
 [$depositStatus, $deposit] = apiRequest('/api/v1/remittances/' . $remittance['public_id'] . '/deposit', ['method_code' => 'cu_bank_transfer'], 'ci-deposit-bank-transfer-20261103');
 assertTrue($depositStatus === 201, 'sender can create a bank-transfer deposit instruction');
-assertTrue(($deposit['qr_payload'] ?? null) === null && ($deposit['bank_name'] ?? null) === 'Banco Metropolitano (sandbox)', 'bank transfer returns bank details without an invalid generic QR');
+assertTrue(($deposit['qr_type'] ?? null) === 'transfermovil_etecsa', 'Cuba bank transfer uses TransferMóvil/ETECSA QR');
+assertTrue(($deposit['qr_payload'] ?? null) === 'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,920595987777,55820206', 'TransferMóvil QR payload uses the exact required format');
 [$detailStatus, $paidInstructions] = apiGet('/api/v1/remittances/' . $remittance['public_id']);
 assertTrue($detailStatus === 200 && ($paidInstructions['payment_instructions']['account_holder_name'] ?? null) === 'SEDERG_PAY', 'remittance detail preserves SEDERG_PAY account snapshot');
 assertTrue(($paidInstructions['payment_instructions']['reference'] ?? null) === $deposit['payment_reference'], 'remittance detail exposes the unique payment reference');
+assertTrue(($paidInstructions['payment_instructions']['cup_account_number'] ?? null) === '920595987777', 'remittance detail exposes the configured CUP account');
+assertTrue(($paidInstructions['payment_instructions']['confirmation_phone'] ?? null) === '55820206', 'remittance detail exposes the confirmation phone');
 
 [$retryDepositStatus, $retryDeposit] = apiRequest('/api/v1/remittances/' . $remittance['public_id'] . '/deposit', ['method_code' => 'cu_bank_transfer'], 'ci-deposit-bank-transfer-20261103');
 assertTrue($retryDepositStatus === 200 && ($retryDeposit['public_id'] ?? null) === $deposit['public_id'], 'deposit idempotency retry returns the same payment instruction');
+
+[$transfersStatus, $transfersList] = apiGet('/api/v1/accounting/transfers');
+assertTrue($transfersStatus === 200, 'manager can list pending Cuba → Russia transfers');
+assertTrue(in_array($deposit['public_id'], array_column($transfersList['items'] ?? [], 'public_id'), true), 'pending TransferMóvil deposit appears in the manager queue');
+
+$reportPayload = [
+    'transfer_number' => 'TM-CI-20261128-001',
+    'amount' => $deposit['expected_amount'],
+    'transfer_date' => gmdate('Y-m-d'),
+];
+[$reportStatus, $report] = apiRequest('/api/v1/accounting/transfers/' . $deposit['public_id'] . '/received', $reportPayload, 'ci-transfer-report-20261128');
+assertTrue($reportStatus === 200 && ($report['status'] ?? null) === 'received', 'manager can report a TransferMóvil deposit as received');
+[$receivedStatus, $receivedDetail] = apiGet('/api/v1/remittances/' . $remittance['public_id']);
+assertTrue($receivedStatus === 200 && ($receivedDetail['deposit_status'] ?? null) === 'received', 'remittance detail exposes the received deposit status');
+assertTrue(($receivedDetail['status'] ?? null) === 'compliance_review', 'reporting receipt moves the remittance to compliance review');
+assertTrue(($receivedDetail['deposit_transfer_reference'] ?? null) === 'TM-CI-20261128-001', 'remittance detail exposes the reported transfer number');
+[$repeatReportStatus, $repeatReport] = apiRequest('/api/v1/accounting/transfers/' . $deposit['public_id'] . '/received', [
+    'transfer_number' => 'TM-OTRO',
+    'amount' => '1.00',
+    'transfer_date' => gmdate('Y-m-d'),
+], 'ci-transfer-report-repeat-20261128');
+assertTrue($repeatReportStatus === 200 && ($repeatReport['already_received'] ?? null) === true, 'repeat report is idempotent');
+assertTrue(($repeatReport['transfer_number'] ?? null) === 'TM-CI-20261128-001', 'repeat report returns the stored transfer number');
 
 [$deactivateStatus] = apiPut('/api/v1/admin/funding-accounts/' . $account['public_id'], ['status' => 'inactive']);
 assertTrue($deactivateStatus === 200, 'admin can deactivate an old receiving account');

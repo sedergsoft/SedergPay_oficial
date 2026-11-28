@@ -276,7 +276,7 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 .accounting-panel .search-users { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .accounting-panel .search-users input, .accounting-panel .search-users select { min-width: 180px; }
 .accounting-entries, .accounting-notes { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
-.accounting-entries li, .accounting-notes li { font-size: .78rem; color: var(--ink-500); }
+.accounting-entries li, .accounting-notes li { font-size: .78rem; color: var(--ink-600); }
 .accounting-panel .badge.debit { color: var(--indigo-700); }
 .accounting-panel .badge.credit { color: var(--coral-500); }
 @media (max-width: 900px) { .accounting-panel .stats, .accounting-panel .stats.totals-row { grid-template-columns: repeat(2, 1fr); } }
@@ -308,7 +308,7 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 .audit-route span { color: var(--ink-400); font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; }
 .audit-route strong { color: var(--ink-900); font-size: 1rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .audit-arrow { color: var(--indigo-500); font-size: 1.25rem; }
-.audit-metrics { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ink-500); font-size: .78rem; }
+.audit-metrics { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ink-600); font-size: .78rem; }
 .audit-metrics strong { color: var(--ink-600); font-variant-numeric: tabular-nums; }
 .audit-review { display: grid; gap: 4px; padding: 12px 14px; border-left: 3px solid var(--line); border-radius: var(--radius-s); background: var(--surface-1); }
 .audit-review.flagged { border-left-color: var(--coral-500); }
@@ -321,7 +321,7 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 .audit-note p { margin: 0; color: var(--ink-600); font-size: .84rem; overflow-wrap: anywhere; }
 .audit-actions { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .audit-field { display: grid; gap: 6px; min-width: 0; }
-.audit-field label { color: var(--ink-500); font-size: .74rem; }
+.audit-field label { color: var(--ink-600); font-size: .74rem; }
 .audit-field .quick-actions input { flex: 1 1 auto; min-width: 0; }
 .audit-field textarea { width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); outline: none; color: var(--ink-900); background: var(--surface-0); font: inherit; resize: vertical; }
 .audit-field textarea:focus { border-color: var(--indigo-600); box-shadow: 0 0 0 4px rgba(31, 70, 214, .14); }
@@ -333,6 +333,23 @@ header { display: flex; align-items: center; justify-content: space-between; mar
   .audit-card-top { flex-direction: column; }
   .audit-status { justify-content: flex-start; }
 }
+
+/* ---------- Transferencias Cuba → Rusia (reporte del gestor) ---------- */
+.transfer-list { display: grid; gap: 14px; }
+.transfer-card { display: grid; align-content: start; gap: 12px; min-width: 0; padding: 18px; border: 1px solid var(--line); border-left: 4px solid var(--indigo-500); border-radius: var(--radius-m); background: var(--surface-0); box-shadow: var(--shadow-1); }
+.transfer-card.is-received { border-left-color: var(--indigo-700); }
+.transfer-metrics, .transfer-report { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--ink-600); font-size: .8rem; }
+.transfer-metrics strong, .transfer-report strong { color: var(--ink-900); font-variant-numeric: tabular-nums; }
+.transfer-report { padding: 12px 14px; border-radius: var(--radius-s); background: var(--surface-1); }
+.transfer-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 10px; align-items: end; padding-top: 12px; border-top: 1px solid var(--line); }
+.transfer-form label { display: grid; gap: 6px; min-width: 0; }
+.transfer-form label span { color: var(--ink-600); font-size: .74rem; }
+.transfer-form input { width: 100%; min-width: 0; }
+.transfer-form button { white-space: nowrap; }
+.transfer-badge-received { color: var(--indigo-700) !important; background: var(--indigo-100) !important; }
+.payment-received-badge { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-s); color: var(--indigo-700); background: var(--indigo-100); font-size: .86rem; font-weight: 700; }
+.payment-received-badge .ui-icon { width: 18px; height: 18px; flex: 0 0 18px; }
+@media (max-width: 900px) { .transfer-form { grid-template-columns: 1fr; } }
 
 .stat { display: grid; gap: 5px; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface-0); box-shadow: var(--shadow-1); }
 .stat span { color: var(--ink-400); font-size: .76rem; }
