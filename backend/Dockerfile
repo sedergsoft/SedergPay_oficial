@@ -4,6 +4,9 @@ RUN apt-get update \
     && docker-php-ext-configure zip \
     && docker-php-ext-install bcmath pdo_pgsql zip \
     && rm -rf /var/lib/apt/lists/*
+# KYC uploads allow up to 5 MB per document; PHP's 2 MB default rejects
+# those files before the application can validate them.
+COPY docker/php-uploads.ini /usr/local/etc/php/conf.d/zz-sederg-uploads.ini
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 # Limites de subida y de memoria: por defecto PHP rechaza cualquier fichero
 # de mas de 2 MB y los avisos en pantalla rompen la respuesta JSON y el CORS.

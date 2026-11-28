@@ -118,6 +118,8 @@ export type Remittance = {
   updated_at?: string;
   payment_qr_payload?: string | null;
   payment_qr_type?: string | null;
+  payment_qr_kind?: string | null;
+  payment_pay_url?: string | null;
   payment_method_code?: string | null;
   payee_phone?: string | null;
   deposit_public_id?: string | null;
@@ -382,6 +384,36 @@ export type AccountingMovementFilters = {
 export type FundingMethod = { code: string; name: string; method_type: string; provider_code: string | null; supports_dynamic_qr: boolean | number; requires_reference: boolean | number; country_code?: string; currency_code?: string; is_active?: boolean | number; configuration?: Record<string, unknown> | null };
 export type FundingAccount = { public_id: string; country_code: string; currency_code: string; bank_code: string; bank_name: string; account_holder_name: string; legal_entity_name: string | null; account_type: string; account_mask: string; routing_mask: string | null; confirmation_phone: string | null; environment: string; status: string; notes: string | null; methods: string | null };
 
+// Legacy payment-intent orchestration kept for compatibility with PaymentPanel.tsx.
+// The active flow uses the consolidated deposit/YooKassa endpoints below.
+export type PaymentIntentState = {
+  public_id: string;
+  status: string;
+  expected_amount: string;
+  currency_code: string;
+  payment_reference: string;
+  expires_at: string | null;
+  confirmed_at?: string | null;
+  paid_amount?: string | null;
+  paid_at?: string | null;
+  qr_payload?: string | null;
+  qr_kind?: string | null;
+  pay_url?: string | null;
+  pay_token?: string | null;
+  bank_name?: string | null;
+  account_holder_name?: string | null;
+  account_mask?: string | null;
+  routing_mask?: string | null;
+  method_name?: string | null;
+};
+export type PublicPayment = PaymentIntentState & {
+  amount?: string;
+  remittance_public_id?: string;
+  remittance_reference?: string;
+  remittance_status?: string;
+  can_confirm?: boolean;
+};
+
 export type PlatformSetting = {
   key: string;
   value: string | number | boolean;
@@ -643,6 +675,11 @@ export const api = {
   confirmDeposit: (userId: string, depositId: string) => request(`/api/v1/deposits/${depositId}/simulate-confirmation`, {
     method: 'POST', headers: authHeaders(userId), body: '{}',
   }),
+  // Legacy payment-intent helpers used by PaymentPanel.tsx. The active flow uses
+  // the consolidated deposit and YooKassa endpoints above.
+  depositStatus: (userId: string, depositId: string) => request<PaymentIntentState>('/api/v1/deposits/' + depositId, { headers: authHeaders(userId) }),
+  publicPayment: (token: string) => request<PublicPayment>('/api/v1/public/payments/' + encodeURIComponent(token)),
+  confirmPublicPayment: (token: string) => request<{ public_id: string; status: string; remittance_status: string }>('/api/v1/public/payments/' + encodeURIComponent(token) + '/confirm', { method: 'POST', body: '{}' }),
   review: (userId: string, remittanceId: string, decision: 'approved' | 'rejected') => request(`/api/v1/remittances/${remittanceId}/compliance-review`, {
     method: 'POST', headers: { ...authHeaders(userId), 'Idempotency-Key': `review-${crypto.randomUUID()}` },
     body: JSON.stringify({ decision, reason: 'Sandbox operator decision' }),
