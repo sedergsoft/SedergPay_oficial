@@ -51,7 +51,7 @@ class m261105_000015_add_ballerine_kyc_integration extends Migration
             'processed_at' => $this->dateTime()->null(),
             'payload_sha256' => $this->char(64)->notNull(),
             'payload_summary' => $this->json()->notNull(),
-        ], 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+        ]);
         $this->createIndex('ux_kyc_provider_events_public_id', '{{%kyc_provider_events}}', 'public_id', true);
         $this->createIndex(
             'ux_kyc_provider_events_event',
