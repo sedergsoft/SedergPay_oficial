@@ -32,6 +32,20 @@ jobs:
             exit 1
           fi
 
+      - name: Diagnose Cloudflare Containers access
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          echo "Account:"
+          curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID" \
+            | jq '{success, errors, result: {name: .result.name}}'
+          echo "Containers /me:"
+          curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/containers/me" \
+            | jq '{success, errors, result}'
+
       - name: Deploy Worker and Container
         working-directory: cloudflare/standby
         env:
