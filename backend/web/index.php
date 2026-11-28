@@ -6,7 +6,10 @@ if (getenv('SEDERG_DEBUG') === '1' && getenv('SEDERG_AUTH_MODE') === 'developmen
     defined('YII_DEBUG') or define('YII_DEBUG', true);
     defined('YII_ENV') or define('YII_ENV', 'dev');
     error_reporting(E_ALL);
-    ini_set('display_errors', '1');
+    // Nunca mostrar errores en pantalla: solo loguearlos. La exposición de stack traces
+    // a usuarios finales es una fuga de información (H-03).
+    ini_set('display_errors', '0');
+    ini_set('log_errors', '1');
 }
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -14,6 +17,9 @@ require dirname(__DIR__) . '/vendor/yiisoft/yii2/Yii.php';
 
 $origin = trim((string) ($_SERVER['HTTP_ORIGIN'] ?? ''));
 $allowedOrigins = array_filter(array_map('trim', explode(',', (string) getenv('SEDERG_CORS_ORIGINS'))));
+// Nunca aceptar el comodín '*': permitiría cualquier origen (H-06).
+$allowedOrigins = array_values(array_filter($allowedOrigins, static fn (string $o): bool => $o !== '*'));
+
 $allowDevHeaderAuth = getenv('SEDERG_AUTH_MODE') === 'development';
 $allowHeaders = 'Authorization, Content-Type, Idempotency-Key, X-Standby-Token'
     . ($allowDevHeaderAuth ? ', X-User-Public-Id' : '');
@@ -56,6 +62,24 @@ $config['components']['response']['on beforeSend'] = static function (yii\base\E
     $headers->set('X-Content-Type-Options', 'nosniff');
     $headers->set('X-Frame-Options', 'DENY');
     $headers->set('Referrer-Policy', 'no-referrer');
+    // Hardening conservado de la rama PR #22: politicas que main no cubre.
+    $headers->set('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+    $headers->set('Content-Security-Policy',
+        "default-src 'self'; " .
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " .
+        "style-src 'self' 'unsafe-inline'; " .
+        "img-src 'self' data: https:; " .
+        "font-src 'self'; " .
+        "connect-src 'self'; " .
+        "frame-ancestors 'none'; " .
+        "base-uri 'self'; " .
+        "form-action 'self'"
+    );
+    // HSTS solo si la conexión es HTTPS (directa o tras proxy inverso).
+    if ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') {
+        $headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
         $headers->set('Access-Control-Allow-Origin', $origin);
         $headers->set('Vary', 'Origin');
@@ -92,3 +116,5 @@ try {
     }
     throw $exception;
 }
+
+
