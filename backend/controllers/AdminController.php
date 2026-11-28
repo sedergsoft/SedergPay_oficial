@@ -122,6 +122,118 @@ final class AdminController extends Controller
         ];
     }
 
+    /**
+     * Resumen global del portal para el módulo "Resumen" de los administradores.
+     * A diferencia del listado del cliente, aquí se agregan los datos de todas
+     * las entidades de la plataforma sin filtrar por usuario.
+     */
+    public function actionSummary(): array
+    {
+        (new UserAuthenticator(Yii::$app->db))->requireRole('admin');
+        $db = Yii::$app->db;
+
+        $totals = $db->createCommand(
+            "SELECT
+                (SELECT COUNT(*) FROM {{%users}} WHERE deleted_at IS NULL) AS total_users,
+                (SELECT COUNT(*) FROM {{%users}} WHERE deleted_at IS NULL AND status = 'active') AS active_users,
+                (SELECT COUNT(*) FROM {{%users}} WHERE deleted_at IS NULL AND role = 'customer') AS customer_users,
+                (SELECT COUNT(*) FROM {{%users}} WHERE deleted_at IS NULL AND role = 'admin') AS admin_users,
+                (SELECT COUNT(*) FROM {{%users}} WHERE deleted_at IS NULL AND role = 'remittance_manager') AS manager_users,
+                (SELECT COUNT(*) FROM {{%beneficiaries}}) AS total_beneficiaries,
+                (SELECT COUNT(*) FROM {{%remittance_quotes}}) AS total_quotes,
+                (SELECT COUNT(*) FROM {{%remittances}}) AS total_remittances,
+                (SELECT COUNT(*) FROM {{%remittances}} WHERE status = 'completed') AS completed_remittances,
+                (SELECT COUNT(*) FROM {{%remittances}} WHERE status NOT IN ('completed', 'cancelled', 'rejected')) AS pending_remittances,
+                (SELECT COUNT(*) FROM {{%deposit_requests}}) AS total_deposits,
+                (SELECT COUNT(*) FROM {{%deposit_requests}} WHERE status = 'confirmed') AS confirmed_deposits,
+                (SELECT COUNT(*) FROM {{%payout_orders}}) AS total_payouts,
+                (SELECT COUNT(*) FROM {{%payout_orders}} WHERE status = 'paid') AS paid_payouts,
+                (SELECT COUNT(*) FROM {{%kyc_cases}}) AS total_kyc_cases,
+                (SELECT COUNT(*) FROM {{%kyc_cases}} WHERE status = 'pending_review') AS pending_kyc_cases,
+                (SELECT COUNT(*) FROM {{%kyc_cases}} WHERE status = 'approved') AS approved_kyc_cases,
+                (SELECT COUNT(*) FROM {{%kyc_documents}}) AS total_kyc_documents,
+                (SELECT COUNT(*) FROM {{%compliance_checks}}) AS total_compliance_checks,
+                (SELECT COUNT(*) FROM {{%notifications}}) AS total_notifications,
+                (SELECT COUNT(*) FROM {{%notifications}} WHERE is_read = FALSE) AS unread_notifications,
+                (SELECT COUNT(*) FROM {{%accounting_postings}}) AS total_accounting_postings,
+                (SELECT COUNT(*) FROM {{%accounting_review_flags}}) AS total_review_flags,
+                (SELECT COUNT(*) FROM {{%reconciliation_cases}}) AS total_reconciliation_cases,
+                (SELECT COUNT(*) FROM {{%reconciliation_cases}} WHERE status = 'open') AS open_reconciliation_cases,
+                (SELECT COUNT(*) FROM {{%audit_logs}}) AS total_audit_logs,
+                (SELECT COUNT(*) FROM {{%funding_payment_methods}} WHERE is_active = TRUE) AS active_funding_methods,
+                (SELECT COUNT(*) FROM {{%platform_funding_accounts}} WHERE status = 'active') AS active_funding_accounts,
+                (SELECT COUNT(*) FROM {{%bank_connections}} WHERE status = 'active') AS active_bank_connections"
+        )->queryOne() ?: [];
+        $totals = array_map(static fn ($value): int => (int) $value, $totals);
+
+        $usersByRole = $db->createCommand(
+            'SELECT role, COUNT(*) AS total FROM {{%users}} WHERE deleted_at IS NULL GROUP BY role ORDER BY role'
+        )->queryAll();
+
+        $directions = $db->createCommand(
+            'SELECT direction, send_currency AS currency, COUNT(*) AS operations,
+                    COALESCE(SUM(send_amount), 0) AS sent_amount,
+                    receive_currency, COALESCE(SUM(receive_amount), 0) AS received_amount
+             FROM {{%remittances}}
+             GROUP BY direction, send_currency, receive_currency
+             ORDER BY direction'
+        )->queryAll();
+        $statuses = $db->createCommand(
+            'SELECT status, COUNT(*) AS operations,
+                    COALESCE(SUM(send_amount), 0) AS send_amount,
+                    send_currency AS currency
+             FROM {{%remittances}}
+             GROUP BY status, send_currency
+             ORDER BY status, send_currency'
+        )->queryAll();
+
+        $amounts = [];
+        $amountColumns = [
+            'sent' => ['send_currency', 'send_amount'],
+            'received' => ['receive_currency', 'receive_amount'],
+            'fees' => ['fee_currency', 'fee_amount'],
+        ];
+        foreach ($amountColumns as $key => [$currencyColumn, $amountColumn]) {
+            $amounts[$key] = array_map(
+                static fn (array $row): array => [
+                    'currency' => $row['currency'],
+                    'amount' => (string) $row['amount'],
+                ],
+                $db->createCommand(
+                    "SELECT {$currencyColumn} AS currency, COALESCE(SUM({$amountColumn}), 0) AS amount
+                     FROM {{%remittances}}
+                     GROUP BY {$currencyColumn}
+                     ORDER BY {$currencyColumn}"
+                )->queryAll()
+            );
+        }
+
+        $recentOperations = $db->createCommand(
+            "SELECT r.public_id, r.reference, r.send_amount, r.send_currency,
+                    r.receive_amount, r.receive_currency, r.status, r.created_at,
+                    u.email AS customer_email,
+                    CONCAT(COALESCE(p.first_name, ''), ' ', COALESCE(p.last_name, '')) AS customer_name
+             FROM {{%remittances}} r
+             INNER JOIN {{%users}} u ON u.id = r.sender_user_id
+             LEFT JOIN {{%user_profiles}} p ON p.user_id = u.id
+             ORDER BY r.created_at DESC
+             LIMIT 5"
+        )->queryAll();
+
+        return [
+            'scope' => 'platform',
+            'totals' => $totals,
+            'users_by_role' => array_map(
+                static fn (array $row): array => ['role' => $row['role'], 'total' => (int) $row['total']],
+                $usersByRole
+            ),
+            'amounts' => $amounts,
+            'directions' => $directions,
+            'statuses' => $statuses,
+            'recent_operations' => $recentOperations,
+        ];
+    }
+
     public function actionSetExchangeRate(): array
     {
         $authenticator = new UserAuthenticator(Yii::$app->db);

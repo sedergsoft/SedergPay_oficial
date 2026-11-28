@@ -1,6 +1,6 @@
 import { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, Suspense, createContext, useContext, useEffect, lazy, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { api, AdminDashboard, AdminOperation, AdminRate, AdminUser, AppNotification, ApiError, Beneficiary, ExchangeRate, ExchangeRateHistoryPoint, FundingAccount, FundingMethod, PlatformSetting, Quote, Remittance, RemittanceDetail, User, isDevelopmentAuth, paymentMethods, isLoginChallenge, isEmailVerificationRequired, SecurityStatus, TwoFactorSetup } from './api';
+import { api, AdminDashboard, AdminOperation, AdminRate, AdminSummary, AdminUser, AppNotification, ApiError, Beneficiary, ExchangeRate, ExchangeRateHistoryPoint, FundingAccount, FundingMethod, PlatformSetting, Quote, Remittance, RemittanceDetail, User, isDevelopmentAuth, paymentMethods, isLoginChallenge, isEmailVerificationRequired, SecurityStatus, TwoFactorSetup } from './api';
 import { getInitialLanguage, Language, languageLabels, translate } from './i18n';
 import { Icon } from './icons';
 import { ToastHost } from './ToastHost';
@@ -238,7 +238,7 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
       </nav>
       <section className="content">
         <div className="toolbar"><span className="toolbar-user">{user.email} · <span className="role">{t('role.' + user.role)}</span></span><span className="sandbox"><i /> {t('common.sandbox')}</span></div>
-        {view === 'summary' && <Summary userId={user.public_id} setView={setView} run={run} />}
+        {view === 'summary' && <Summary userId={user.public_id} isAdmin={user.role === 'admin'} setView={setView} run={run} />}
         {view === 'beneficiaries' && <Beneficiaries userId={user.public_id} run={run} />}
         {view === 'quote' && <QuotePanel userId={user.public_id} run={run} onGoToRemittances={() => setView('remittances')} />}
         {view === 'remittances' && <Remittances userId={user.public_id} run={run} />}{view === 'profile' && <ProfilePanel userId={user.public_id} run={run} />}{view === 'security' && <SecurityPanel userId={user.public_id} run={run} />}{view === 'kyc' && <KycPanel userId={user.public_id} run={run} />}
@@ -822,29 +822,95 @@ function KycPanel({userId,run}:{userId:string;run:(action:()=>Promise<void>)=>Pr
  <h3 className="subsection-title">{t('kyc.submittedDocuments')}</h3>{!kyc?.documents?.length?<p className="muted">{t('kyc.noDocuments')}</p>:<div className="document-list">{kyc.documents.map((d:any)=><div className="document-item" key={d.public_id}><span className="document-icon"><Icon name="receipt"/></span><div><strong>{d.document_type}</strong><small>{d.original_name} · {(d.file_size/1024).toFixed(0)} KB</small></div><StatusBadge status={d.status||'received'}/></div>)}</div>}
  <div className="form-actions"><button disabled={!hasIdentity||!hasAddress||['approved','pending_review'].includes(kyc?.status)} onClick={()=>void run(async()=>{await api.submitKyc(userId);setKyc(await api.kyc(userId));notifySuccess(t('toast.kycSubmitted'));})}>{t('kyc.submitForReview')}</button></div><p className="secure-note"><Icon name="lock"/> {t('kyc.secureStorage')}</p></section></div>;
 }
-function Summary({ userId, setView, run }: { userId: string; setView: (view: View) => void; run: (action: () => Promise<void>) => Promise<void> }) {
+function Summary({ userId, isAdmin, setView, run }: { userId: string; isAdmin: boolean; setView: (view: View) => void; run: (action: () => Promise<void>) => Promise<void> }) {
   const t = useT();
   const locale = localeFor(useLanguage());
   const [remittances, setRemittances] = useState<Remittance[]>([]);
-  useEffect(() => { void run(async () => setRemittances(await api.remittances(userId))); }, [userId]);
+  const [platformSummary, setPlatformSummary] = useState<AdminSummary | null>(null);
+  useEffect(() => {
+    if (isAdmin) {
+      void run(async () => setPlatformSummary(await api.adminSummary(userId)));
+      return;
+    }
+    void run(async () => setRemittances(await api.remittances(userId)));
+  }, [userId, isAdmin]);
   const completed = remittances.filter(item => item.status === 'completed').length;
   const pending = remittances.filter(item => !['completed','cancelled','rejected'].includes(item.status)).length;
   const recent = [...remittances].slice(0, 5);
+  // Los administradores ven agregados de toda la plataforma; el resto de
+  // usuarios conserva el resumen de sus propias operaciones.
+  const formatAmounts = (items: Array<{ currency: string; amount: string }>): string =>
+    items.length === 0 ? '—' : items.map((item) => `${Number(item.amount).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${item.currency}`).join(' · ');
+  const totals = platformSummary?.totals;
+  const adminMetrics: Array<{ label: string; value: string | number; hint: string; icon: string }> = totals ? [
+    { label: t('admin.users'), value: totals.total_users, hint: `${t('dashboard.activeUsers')}: ${totals.active_users}`, icon: 'users' },
+    { label: t('dashboard.customers'), value: totals.customer_users, hint: `${t('dashboard.managers')}: ${totals.manager_users}`, icon: 'user' },
+    { label: t('nav.remittances'), value: totals.total_remittances, hint: `${t('dashboard.quotes')}: ${totals.total_quotes}`, icon: 'history' },
+    { label: t('common.completed'), value: totals.completed_remittances, hint: `${t('common.inProgress')}: ${totals.pending_remittances}`, icon: 'check' },
+    { label: t('nav.beneficiaries'), value: totals.total_beneficiaries, hint: t('dashboard.platformUsers'), icon: 'users' },
+    { label: t('dashboard.sentAmount'), value: formatAmounts(platformSummary?.amounts.sent ?? []), hint: t('dashboard.platformPayments'), icon: 'send' },
+    { label: t('dashboard.receivedAmount'), value: formatAmounts(platformSummary?.amounts.received ?? []), hint: t('dashboard.platformPayments'), icon: 'transfer' },
+    { label: t('dashboard.fees'), value: formatAmounts(platformSummary?.amounts.fees ?? []), hint: t('dashboard.platformPayments'), icon: 'receipt' },
+    { label: t('dashboard.deposits'), value: totals.total_deposits, hint: `${t('dashboard.confirmedDeposits')}: ${totals.confirmed_deposits}`, icon: 'receipt' },
+    { label: t('dashboard.payouts'), value: totals.total_payouts, hint: `${t('dashboard.paidPayouts')}: ${totals.paid_payouts}`, icon: 'transfer' },
+    { label: t('admin.kycReview'), value: totals.total_kyc_cases, hint: `${t('dashboard.pendingKycCases')}: ${totals.pending_kyc_cases}`, icon: 'shield' },
+    { label: t('dashboard.kycDocuments'), value: totals.total_kyc_documents, hint: `${t('status.approved')}: ${totals.approved_kyc_cases}`, icon: 'receipt' },
+    { label: t('dashboard.complianceChecks'), value: totals.total_compliance_checks, hint: t('admin.compliance'), icon: 'shield' },
+    { label: t('nav.notifications'), value: totals.total_notifications, hint: `${t('dashboard.unreadNotifications')}: ${totals.unread_notifications}`, icon: 'bell' },
+    { label: t('nav.accounting'), value: totals.total_accounting_postings, hint: `${t('dashboard.reviewFlags')}: ${totals.total_review_flags}`, icon: 'receipt' },
+    { label: t('dashboard.reconciliationCases'), value: totals.total_reconciliation_cases, hint: `${t('dashboard.openReconciliationCases')}: ${totals.open_reconciliation_cases}`, icon: 'clock' },
+    { label: t('admin.tabAudit'), value: totals.total_audit_logs, hint: t('admin.operationsPerformed'), icon: 'history' },
+    { label: t('dashboard.fundingMethods'), value: totals.active_funding_methods, hint: `${t('dashboard.fundingAccounts')}: ${totals.active_funding_accounts}`, icon: 'settings' },
+    { label: t('dashboard.bankConnections'), value: totals.active_bank_connections, hint: t('dashboard.platformSystem'), icon: 'globe' },
+  ] : [];
   return <div className="dashboard-view">
-    <div className="view-heading"><div><span className="eyebrow">{t('dashboard.activity')}</span><h2>{t('dashboard.title')}</h2><p className="muted">{t('dashboard.description')}</p></div><span className="status-pill status-success"><Icon name="shield" /> {t('dashboard.accountActive')}</span></div>
-    <div className="dashboard-stats">
-      <article className="metric-card metric-primary"><span>{t('dashboard.remittancesCreated')}</span><strong>{remittances.length}</strong><small><Icon name="receipt" /> {t('dashboard.operationsRegistered')}</small></article>
-      <article className="metric-card"><span>{t('common.completed')}</span><strong>{completed}</strong><small className="metric-positive"><Icon name="check" /> {t('dashboard.deliveriesCompleted')}</small></article>
-      <article className="metric-card"><span>{t('common.inProgress')}</span><strong>{pending}</strong><small><Icon name="clock" /> {t('dashboard.needTracking')}</small></article>
-    </div>
-    <section className="card dashboard-actions"><div className="section-heading"><div><span className="eyebrow">{t('dashboard.quickAccess')}</span><h2>{t('dashboard.whatNext')}</h2></div></div><div className="action-grid">
-      <button className="action-tile" onClick={() => setView('quote')}><span className="action-icon"><Icon name="send"/></span><strong>{t('nav.quote')}</strong><small>{t('dashboard.quoteDescription')}</small><span className="action-arrow">→</span></button>
-      <button className="action-tile" onClick={() => setView('beneficiaries')}><span className="action-icon action-green"><Icon name="users"/></span><strong>{t('dashboard.manageBeneficiaries')}</strong><small>{t('dashboard.beneficiariesDescription')}</small><span className="action-arrow">→</span></button>
-      <button className="action-tile" onClick={() => setView('remittances')}><span className="action-icon action-coral"><Icon name="history"/></span><strong>{t('dashboard.trackRemittances')}</strong><small>{t('dashboard.trackingDescription')}</small><span className="action-arrow">→</span></button>
-    </div></section>
-    <section className="card recent-activity"><div className="section-heading"><div><span className="eyebrow">{t('dashboard.recentActivity')}</span><h2>{t('dashboard.latestOperations')}</h2></div><button className="text-button" onClick={() => setView('remittances')}>{t('common.viewAll')} <span>→</span></button></div>
-      {recent.length===0?<div className="empty-state"><span className="empty-icon"><Icon name="receipt"/></span><strong>{t('dashboard.noOperations')}</strong><p>{t('dashboard.noOperationsDescription')}</p><button onClick={() => setView('quote')}>{t('dashboard.createFirstQuote')}</button></div>:<div className="activity-list">{recent.map(item=><div className="activity-item" key={item.public_id}><span className="activity-symbol"><Icon name="transfer"/></span><div className="activity-main"><strong>{item.reference}</strong><small>{item.created_at ? new Date(item.created_at).toLocaleString(locale) : 'Fecha no disponible'}</small></div><div className="activity-amount"><strong>{item.send_amount} {item.send_currency}</strong><small>→ {item.receive_amount} {item.receive_currency}</small></div><StatusBadge status={item.status}/></div>)}</div>}
-    </section>
+    <div className="view-heading"><div>
+      <span className="eyebrow">{t(isAdmin ? 'dashboard.platformActivity' : 'dashboard.activity')}</span>
+      <h2>{t(isAdmin ? 'dashboard.platformTitle' : 'dashboard.title')}</h2>
+      <p className="muted">{t(isAdmin ? 'dashboard.platformDescription' : 'dashboard.description')}</p>
+    </div>{isAdmin
+      ? <span className="status-pill status-info"><Icon name="shield" /> {t('dashboard.platformScope')}</span>
+      : <span className="status-pill status-success"><Icon name="shield" /> {t('dashboard.accountActive')}</span>}</div>
+    {isAdmin ? (!platformSummary ? <p className="muted">{t('common.loading')}</p> : <>
+      <div className="admin-summary-metrics">{adminMetrics.map((metric) => <article className="metric-card" key={metric.label}>
+        <span>{metric.label}</span><strong>{metric.value}</strong><small><Icon name={metric.icon} /> {metric.hint}</small>
+      </article>)}</div>
+      <section className="card dashboard-actions"><div className="section-heading"><div><span className="eyebrow">{t('dashboard.quickAccess')}</span><h2>{t('dashboard.whatNext')}</h2></div></div><div className="action-grid">
+        <button className="action-tile" onClick={() => setView('admin')}><span className="action-icon"><Icon name="settings"/></span><strong>{t('dashboard.openAdmin')}</strong><small>{t('dashboard.openAdminDescription')}</small><span className="action-arrow">→</span></button>
+        <button className="action-tile" onClick={() => setView('accounting')}><span className="action-icon action-green"><Icon name="receipt"/></span><strong>{t('dashboard.openAccounting')}</strong><small>{t('dashboard.openAccountingDescription')}</small><span className="action-arrow">→</span></button>
+        <button className="action-tile" onClick={() => setView('notifications')}><span className="action-icon action-coral"><Icon name="bell"/></span><strong>{t('dashboard.openNotifications')}</strong><small>{t('dashboard.openNotificationsDescription')}</small><span className="action-arrow">→</span></button>
+      </div></section>
+      <section className="card recent-activity"><div className="section-heading"><div><span className="eyebrow">{t('dashboard.platformPayments')}</span><h2>{t('admin.transferredByDirection')}</h2></div></div>
+        <div className="table-wrap"><table><thead><tr><th>{t('admin.direction')}</th><th>{t('admin.operations')}</th><th>{t('admin.sent')}</th><th>{t('admin.received')}</th></tr></thead><tbody>
+          {platformSummary.directions.map((item) => <tr key={`${item.direction}-${item.currency}`}><td>{t('direction.'+item.direction) === 'direction.'+item.direction ? item.direction : t('direction.'+item.direction)}</td><td>{item.operations}</td><td>{item.sent_amount} {item.currency}</td><td>{item.received_amount} {item.receive_currency}</td></tr>)}
+          {platformSummary.directions.length === 0 && <tr><td colSpan={4}><em>{t('dashboard.platformNoOperations')}</em></td></tr>}
+        </tbody></table></div>
+        <h3>{t('admin.amountsByStatus')}</h3>
+        <div className="table-wrap"><table><thead><tr><th>{t('admin.status')}</th><th>{t('admin.operations')}</th><th>{t('admin.amountInFlow')}</th></tr></thead><tbody>
+          {platformSummary.statuses.map((item) => <tr key={`${item.status}-${item.currency}`}><td>{t('status.'+item.status) === 'status.'+item.status ? item.status : t('status.'+item.status)}</td><td>{item.operations}</td><td>{item.send_amount} {item.currency}</td></tr>)}
+          {platformSummary.statuses.length === 0 && <tr><td colSpan={3}><em>{t('dashboard.platformNoOperations')}</em></td></tr>}
+        </tbody></table></div>
+      </section>
+      <section className="card recent-activity"><div className="section-heading"><div><span className="eyebrow">{t('dashboard.recentActivity')}</span><h2>{t('dashboard.platformActivityTitle')}</h2></div><button className="text-button" onClick={() => setView('admin')}>{t('common.viewAll')} <span>→</span></button></div>
+        {platformSummary.recent_operations.length === 0
+          ? <div className="empty-state"><span className="empty-icon"><Icon name="receipt"/></span><strong>{t('dashboard.noOperations')}</strong><p>{t('dashboard.platformNoOperations')}</p></div>
+          : <div className="activity-list">{platformSummary.recent_operations.map((item) => <div className="activity-item" key={item.public_id}><span className="activity-symbol"><Icon name="transfer"/></span><div className="activity-main"><strong>{item.reference}</strong><small>{item.customer_name || item.customer_email} · {item.created_at ? new Date(item.created_at).toLocaleString(locale) : 'Fecha no disponible'}</small></div><div className="activity-amount"><strong>{item.send_amount} {item.send_currency}</strong><small>→ {item.receive_amount} {item.receive_currency}</small></div><StatusBadge status={item.status}/></div>)}</div>}
+      </section>
+    </>) : <>
+      <div className="dashboard-stats">
+        <article className="metric-card metric-primary"><span>{t('dashboard.remittancesCreated')}</span><strong>{remittances.length}</strong><small><Icon name="receipt" /> {t('dashboard.operationsRegistered')}</small></article>
+        <article className="metric-card"><span>{t('common.completed')}</span><strong>{completed}</strong><small className="metric-positive"><Icon name="check" /> {t('dashboard.deliveriesCompleted')}</small></article>
+        <article className="metric-card"><span>{t('common.inProgress')}</span><strong>{pending}</strong><small><Icon name="clock" /> {t('dashboard.needTracking')}</small></article>
+      </div>
+      <section className="card dashboard-actions"><div className="section-heading"><div><span className="eyebrow">{t('dashboard.quickAccess')}</span><h2>{t('dashboard.whatNext')}</h2></div></div><div className="action-grid">
+        <button className="action-tile" onClick={() => setView('quote')}><span className="action-icon"><Icon name="send"/></span><strong>{t('nav.quote')}</strong><small>{t('dashboard.quoteDescription')}</small><span className="action-arrow">→</span></button>
+        <button className="action-tile" onClick={() => setView('beneficiaries')}><span className="action-icon action-green"><Icon name="users"/></span><strong>{t('dashboard.manageBeneficiaries')}</strong><small>{t('dashboard.beneficiariesDescription')}</small><span className="action-arrow">→</span></button>
+        <button className="action-tile" onClick={() => setView('remittances')}><span className="action-icon action-coral"><Icon name="history"/></span><strong>{t('dashboard.trackRemittances')}</strong><small>{t('dashboard.trackingDescription')}</small><span className="action-arrow">→</span></button>
+      </div></section>
+      <section className="card recent-activity"><div className="section-heading"><div><span className="eyebrow">{t('dashboard.recentActivity')}</span><h2>{t('dashboard.latestOperations')}</h2></div><button className="text-button" onClick={() => setView('remittances')}>{t('common.viewAll')} <span>→</span></button></div>
+        {recent.length===0?<div className="empty-state"><span className="empty-icon"><Icon name="receipt"/></span><strong>{t('dashboard.noOperations')}</strong><p>{t('dashboard.noOperationsDescription')}</p><button onClick={() => setView('quote')}>{t('dashboard.createFirstQuote')}</button></div>:<div className="activity-list">{recent.map(item=><div className="activity-item" key={item.public_id}><span className="activity-symbol"><Icon name="transfer"/></span><div className="activity-main"><strong>{item.reference}</strong><small>{item.created_at ? new Date(item.created_at).toLocaleString(locale) : 'Fecha no disponible'}</small></div><div className="activity-amount"><strong>{item.send_amount} {item.send_currency}</strong><small>→ {item.receive_amount} {item.receive_currency}</small></div><StatusBadge status={item.status}/></div>)}</div>}
+      </section>
+    </>}
   </div>;
 }
 function Beneficiaries({ userId, run }: { userId: string; run: (action: () => Promise<void>) => Promise<void> }) {
@@ -1936,8 +2002,8 @@ function TransfermovilAccountInfo({ accounts }: { accounts: FundingAccount[] }) 
         <div className="card-body">
           <div className="profile-field"><span className="profile-field-label">Cuenta CUP activa</span><span className="profile-field-value">{selected?.account_mask ?? '—'}</span></div>
           <div className="profile-field"><span className="profile-field-label">Teléfono de confirmación</span><span className="profile-field-value">{phone || '—'}</span></div>
-          <div className="profile-field"><span className="profile-field-label">Formato del payload</span><span className="profile-field-value">TRANSFERMOVIL_ETECSA,TRANSFERENCIA,&lt;cuenta CUP de 12 dígitos&gt;,&lt;teléfono de 8 dígitos&gt;</span></div>
-          {!ready && <p className="muted">La cuenta CUP debe tener 12 dígitos y el teléfono 8 dígitos. Si falta el teléfono, la generación del QR se bloqueará hasta configurarlo.</p>}
+          <div className="profile-field"><span className="profile-field-label">Formato del payload</span><span className="profile-field-value">TRANSFERMOVIL_ETECSA,TRANSFERENCIA,&lt;cuenta CUP de 16 dígitos&gt;,&lt;teléfono de 8 dígitos&gt;</span></div>
+          {!ready && <p className="muted">La cuenta CUP debe tener 16 dígitos y el teléfono 8 dígitos. Si falta el teléfono, la generación del QR se bloqueará hasta configurarlo.</p>}
         </div>
       </article>
     </div>
@@ -1962,8 +2028,8 @@ function FundingAccountEditor({ userId, account, methods, run, onSaved, onCancel
   const save = () => void run(async () => {
     if (!selectedMethods.length) { notifyError('Selecciona al menos un método compatible.'); return; }
     const identifier = accountIdentifier.replace(/\s/g, '');
-    if (isCup && identifier && identifier.replace(/\D/g, '').length !== 12) {
-      notifyError('La cuenta CUP debe tener exactamente 12 dígitos.');
+    if (isCup && identifier && identifier.replace(/\D/g, '').length !== 16) {
+      notifyError('La cuenta CUP debe tener exactamente 16 dígitos.');
       return;
     }
     const phone = confirmationPhone.replace(/\D/g, '');
@@ -1988,7 +2054,7 @@ function FundingAccountEditor({ userId, account, methods, run, onSaved, onCancel
     <label>Código del banco<input value={bankCode} onChange={event => setBankCode(event.target.value)} required /></label>
     <label>Tipo de cuenta<input value={accountType} onChange={event => setAccountType(event.target.value)} required /></label>
     <label>Denominación jurídica<input value={legalEntityName} onChange={event => setLegalEntityName(event.target.value)} /></label>
-    <label className="funding-full">Número de cuenta / identificador bancario<input value={accountIdentifier} onChange={event => setAccountIdentifier(event.target.value)} placeholder={isCup ? '12 dígitos; deja vacío para conservar el actual' : 'Deja vacío para conservar el actual'} autoComplete="off" />{isCup && <small className="muted">El número se cifra; por seguridad no se muestra una vez guardado.</small>}</label>
+    <label className="funding-full">Número de cuenta / identificador bancario<input value={accountIdentifier} onChange={event => setAccountIdentifier(event.target.value)} placeholder={isCup ? '16 dígitos; deja vacío para conservar el actual' : 'Deja vacío para conservar el actual'} autoComplete="off" />{isCup && <small className="muted">El número se cifra y debe tener 16 dígitos; por seguridad no se muestra una vez guardado.</small>}</label>
     <label className="funding-full">BIC / БИК / SWIFT / código de ruta<input value={routingIdentifier} onChange={event => setRoutingIdentifier(event.target.value)} placeholder="Deja vacío para conservar el actual" autoComplete="off" /></label>
     {isCup && <label className="funding-full">Teléfono de confirmación (opcional; obligatorio para el QR)<input value={confirmationPhone} onChange={event => setConfirmationPhone(event.target.value)} placeholder="55820206" inputMode="tel" /></label>}
     <div className="funding-full"><strong>Métodos compatibles</strong>{compatible.length === 0 ? <p className="muted">No hay métodos definidos para este país.</p> : compatible.map(method => <label className="funding-checkbox" key={method.code}><input type="checkbox" checked={selectedMethods.includes(method.code)} onChange={() => toggle(method.code)} />{method.name} <small>{method.method_type === 'instant_qr' ? 'QR sandbox' : 'Transferencia'}</small></label>)}</div>
@@ -2131,6 +2197,10 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
   });
   const create=()=>void run(async()=>{
     if(!selectedMethods.length)throw new Error('Selecciona al menos un método compatible.');
+    const identifier = accountIdentifier.replace(/\s/g, '');
+    if (currency === 'CUP' && !/^\d{16}$/.test(identifier)) {
+      throw new Error('La cuenta CUP debe tener exactamente 16 dígitos.');
+    }
     setSaving(true);
     try{
       await api.createFundingAccount(userId,{country_code:country,currency_code:currency,bank_code:bankCode,bank_name:bankName,account_holder_name:'SEDERG_PAY',legal_entity_name:legalEntityName||null,account_identifier:accountIdentifier,routing_identifier:routingIdentifier,confirmation_phone:confirmationPhone||null,environment:'sandbox',status:'active',methods:selectedMethods,notes});
@@ -2153,7 +2223,7 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
     <p className="muted funding-full">Datos de referencia (BIC/SWIFT, БИК y razón social) obtenidos de directorios/registros públicos (Banco Central de Rusia y SWIFT para RU; Banco Central de Cuba y SWIFT para CU). Verificar contra la fuente oficial vigente antes de uso en producción.</p>
     <label>Titular<input value="SEDERG_PAY" readOnly/></label>
     <label className="funding-full">Denominación jurídica / razón social<input value={legalEntityName} onChange={e=>setLegalEntityName(e.target.value)} placeholder="Nombre legal registrado"/></label>
-    <label className="funding-full">Número de cuenta / identificador bancario<input value={accountIdentifier} onChange={e=>setAccountIdentifier(e.target.value)} required autoComplete="off" /></label>
+    <label className="funding-full">Número de cuenta / identificador bancario<input value={accountIdentifier} onChange={e=>setAccountIdentifier(e.target.value)} placeholder={currency === 'CUP' ? '16 dígitos' : 'Número de cuenta'} inputMode={currency === 'CUP' ? 'numeric' : undefined} required autoComplete="off" />{currency === 'CUP' && <small className="muted">Debe tener exactamente 16 dígitos.</small>}</label>
     <label className="funding-full">BIC / БИК / SWIFT / código de ruta<input value={routingIdentifier} onChange={e=>setRoutingIdentifier(e.target.value)} autoComplete="off" placeholder="SWIFT/BIC o БИК" /></label>
     {country==='CU' && <label className="funding-full">Teléfono de confirmación (opcional; obligatorio para el QR TransferMóvil)<input value={confirmationPhone} onChange={e=>setConfirmationPhone(e.target.value)} placeholder="55820206" inputMode="tel" /></label>}
     <div className="funding-full"><strong>Métodos compatibles</strong>{compatible.length===0?<p className="muted">No hay métodos definidos para este país.</p>:compatible.map(method=><label className="funding-checkbox" key={method.code}><input type="checkbox" checked={selectedMethods.includes(method.code)} onChange={()=>toggle(method.code)}/>{method.name} <small>{method.method_type==='instant_qr'?'QR sandbox':'Transferencia'}</small></label>)}</div>
