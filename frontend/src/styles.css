@@ -1115,7 +1115,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 .payment-bank-details span{font-size:.75rem;color:var(--muted,#718078)}
 .payment-bank-details strong{overflow-wrap:anywhere}
 .sandbox-note{font-size:.8rem;color:#8a5a12;background:#fff6df;border-radius:8px;padding:10px}
-.funding-method-row,.funding-account-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line,#e6ebe8)}
+.funding-method-row,.funding-account-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line,#e6ebe8)}
 .funding-method-row:last-child,.funding-account-row:last-child{border-bottom:0}
 .funding-method-row>div,.funding-account-row>div:first-child{min-width:0}
 .switch-label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
@@ -1136,7 +1136,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 .funding-checkbox small{color:var(--ink-400);font-size:.78rem}
 .funding-account-row>div:last-child{display:flex;align-items:center;gap:10px}
 .funding-account-row>div:last-child .compact-button{min-width:96px;justify-content:center}
-.funding-account-editor{flex:0 0 100%;margin-top:14px;padding-top:14px;border-top:1px solid var(--line,#e6ebe8)}
+.funding-account-editor{flex:0 0 100%;width:100%;margin-top:14px;padding-top:14px;border-top:1px solid var(--line,#e6ebe8)}
 @media(max-width:680px){.payment-bank-details,.funding-account-form{grid-template-columns:1fr}.funding-account-row,.funding-method-row{align-items:flex-start;flex-direction:column}.funding-account-row>div:last-child{width:100%;justify-content:space-between}}
 
 
