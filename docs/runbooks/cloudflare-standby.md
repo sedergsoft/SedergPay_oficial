@@ -1,41 +1,51 @@
-# Runbook: standby completo en Cloudflare — SEDERG_PAY
+# Runbook: standby con Cloudflare free + UpCloud secundario — SEDERG_PAY
 
-> Estado: **configuración preparada, no desplegada**. No se han tocado DNS, UpCloud ni el entorno productivo.
+> Estado: **configuración preparada, no desplegada**. No se han tocado DNS, UpCloud primario ni el entorno productivo.
 >
 > Checklist de GitHub: `cloudflare/GITHUB_SETUP.md`.
 
-## 1. Arquitectura acordada
+## 1. Arquitectura acordada (plan free)
 
 ```text
 Internet
-  └─ Cloudflare Workers/Pages (URLs *.workers.dev / *.pages.dev; sin dominio propio aún)
-       ├─ Frontend espejo: Cloudflare Pages (sederg-pay)
-       └─ API standby: Worker sederg-pay-api-standby
-            └─ Cloudflare Container con PHP/Yii2
-                 ├─ PostgreSQL réplica en OTRA REGIÓN de UpCloud
-                 └─ R2 montado por FUSE para archivos privados/KYC
+  └─ Cloudflare free
+       ├─ Pages: sederg-pay.pages.dev (frontend espejo)
+       └─ Worker: sederg-pay-api-standby.<subdomain>.workers.dev
+            └─ proxy HTTPS con secreto compartido
+                 └─ Segundo servidor UpCloud (otra región)
+                      ├─ Caddy + PHP/Yii2 (docker compose)
+                      ├─ PostgreSQL 17 réplica física
+                      ├─ Volumen privado KYC
+                      └─ AWS CLI → R2 (dumps + archivos privados)
 ```
+
+Cloudflare Containers **no se usan**: requieren Workers Paid. El Worker free no
+ejecuta PHP ni guarda estado; solo reenvía la petición al API del servidor
+secundario con el header `X-Standby-Token`.
 
 ### Reglas importantes
 
-- **PostgreSQL no se ejecuta dentro del Container.** El disco de Cloudflare Containers es efímero; al dormir o reiniciarse se pierde. Los snapshots son inmutables y R2/FUSE no es adecuado como data directory de PostgreSQL.
-- El Container es solamente la capa PHP/Yii2. Se conecta a una réplica PostgreSQL real en UpCloud.
-- R2/FUSE se usa solo para archivos privados/KYC y backups, nunca para datos de la base.
-- Sin dominio propio no existe failover DNS automático. El cambio se hace reconstruyendo el frontend con otra `VITE_API_BASE_URL`. Cuando haya dominio, se podrá añadir health check y failover DNS.
-- El standby es **escribible**, por eso hay que evitar split-brain: nunca promover la réplica mientras el primario siga aceptando escrituras.
+- PostgreSQL corre en el servidor UpCloud secundario, nunca en Cloudflare.
+- La réplica física es de **solo lectura** hasta que se promueve. No aplicar
+  migraciones ni arrancar `rate-updater` antes de la promoción.
+- R2 guarda dumps y archivos privados/KYC; no es la data directory de PostgreSQL.
+- Sin dominio propio no hay failover DNS: se reconstruye el frontend con otra
+  `VITE_API_BASE_URL` apuntando al Worker.
+- Evitar split-brain: nunca promover la réplica mientras el primario siga
+  aceptando escrituras.
 
 ## 2. Requisitos
 
-- Cloudflare **Workers Paid** (necesario para Containers).
-- Token de Cloudflare con Workers, Pages, R2 y Account Settings.
-- API token guardado como secreto de GitHub `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID` si se usan los workflows manuales.
-- Segundo servidor UpCloud en otra región con PostgreSQL 17 y espacio para la réplica.
-- Conectividad saliente del Container hacia la IP de la réplica (p. ej. `5432`) y hacia R2 (`443`).
-- Mismas claves de cifrado que producción (`SEDERG_PII_KEY`, `SEDERG_ACCOUNT_ENCRYPTION_KEY`) o los datos cifrados no serán legibles.
+- Cloudflare plan **Free**: Pages, Workers y R2 alcanzan.
+- Token de Cloudflare con `Workers Scripts: Edit`, `Pages: Edit` y
+  `Account Settings: Read`. El token actual carece de `Pages: Edit`.
+- Segundo servidor UpCloud en otra región, bootstrapeado con
+  `deploy/bootstrap-upcloud.sh`.
+- Acceso saliente del standby al primario (`5432`) y a R2 (`443`).
+- Mismas claves de cifrado/cookies que producción.
+- Un secreto aleatorio compartido entre Worker y servidor standby.
 
-## 3. Réplica PostgreSQL en otra región de UpCloud
-
-### 3.1 En el primario
+## 3. Preparar el primario para replicación
 
 ```sql
 CREATE ROLE sederg_repl WITH REPLICATION LOGIN PASSWORD 'CAMBIAR';
@@ -51,169 +61,164 @@ En `pg_hba.conf`:
 host replication sederg_repl <IP_STANDBY>/32 scram-sha-256
 ```
 
-Recargar PostgreSQL y comprobar que el puerto `5432` del primario solo sea alcanzable desde la IP del standby.
+Recargar PostgreSQL y comprobar que `5432` del primario solo sea alcanzable
+desde la IP del standby.
 
-### 3.2 En el standby (otra región)
+## 4. Inicializar la réplica en el standby
 
-```bash
-sudo systemctl stop postgresql
-sudo rm -rf /var/lib/postgresql/17/main/*
-sudo -u postgres pg_basebackup \
-  -h <IP_PRIMARIO> -p 5432 -U sederg_repl \
-  -D /var/lib/postgresql/17/main -Fp -Xs -P -R
-sudo chown -R postgres:postgres /var/lib/postgresql/17/main
-sudo chmod 700 /var/lib/postgresql/17/main
-sudo systemctl start postgresql
-```
-
-Si la base está en Docker Compose, adaptar `pg_basebackup` con `docker compose exec -T postgres ...` y un volumen separado en el segundo servidor.
-
-### 3.3 Verificación
-
-```sql
-SELECT status, receive_start_lsn, latest_end_lsn
-FROM pg_stat_wal_receiver;
-
-SELECT pg_is_in_recovery();
-```
-
-`pg_is_in_recovery()` debe devolver `true` en el standby.
-
-## 4. R2
-
-1. Crear bucket: `sederg-pay-standby`.
-2. Habilitar versionado y, si la política lo permite, bloqueo de objetos para `backups/`.
-3. Crear API token con permisos **Object Read & Write** sobre ese bucket.
-4. El Container monta el bucket completo en `/var/lib/sederg-private`; la aplicación usa el subdirectorio `private/`. Los dumps van en `backups/`.
-
-> El token de R2 da acceso a todo el bucket. No reuse credenciales de producción con permisos más amplios de lo necesario.
-
-## 5. Variables y secretos del Worker
-
-Editar `cloudflare/standby/wrangler.jsonc` y reemplazar todos los `REPLACE_WITH_*`:
-
-- `R2_ACCOUNT_ID`
-- `SEDERG_CORS_ORIGINS` debe incluir `https://sederg-pay.pages.dev` y cualquier otro origen frontend permitido.
-- `SEDERG_APP_URL` debe apuntar al frontend espejo.
-
-`SEDERG_OIDC_ISSUER`, `SEDERG_OIDC_JWKS_URI` y `YOOKASSA_SHOP_ID` se entregan como secretos del Worker, no como vars.
-
-Secretos:
+En el servidor secundario, dentro de `~/sederg-pay`:
 
 ```bash
-cd cloudflare/standby
-npm install
-
-npx wrangler secret put SEDERG_DB_DSN
-# pgsql:host=<IP_STANDBY>;port=5432;dbname=sederg_pay;sslmode=require
-
-npx wrangler secret put SEDERG_DB_PASSWORD
-npx wrangler secret put SEDERG_COOKIE_KEY
-npx wrangler secret put SEDERG_PII_KEY
-npx wrangler secret put SEDERG_ACCOUNT_ENCRYPTION_KEY
-npx wrangler secret put SEDERG_OIDC_ISSUER
-npx wrangler secret put SEDERG_OIDC_JWKS_URI
-npx wrangler secret put SEDERG_MAIL_API_KEY
-npx wrangler secret put YOOKASSA_SHOP_ID
-npx wrangler secret put YOOKASSA_SECRET_KEY
-npx wrangler secret put AWS_ACCESS_KEY_ID
-npx wrangler secret put AWS_SECRET_ACCESS_KEY
+PRIMARY_HOST=<IP_PRIMARIO> PRIMARY_PORT=5432 REPL_PASSWORD=<SECRETO> \
+  bash cloudflare/standby/upcloud/setup-replica.sh
 ```
 
-Notas:
+El script recrea el volumen `sederg_postgres_data`, ejecuta `pg_basebackup -R`
+y espera a `pg_is_in_recovery() = true`. Verificación manual:
 
-- Usar las **mismas** claves de cifrado/cookies que producción para poder leer datos cifrados y sesiones.
-- `SEDERG_ALLOW_DEV_HEADER_AUTH=0`: no exponer autenticación de desarrollo en una URL pública.
-- ClamAV corre **dentro** del mismo Container (`127.0.0.1:3310`); no hace falta el servicio `clamav` de Compose. Las firmas se descargan al arrancar si el disco efímero no las trae.
-- Configurar `SEDERG_TRUSTED_PROXIES` con los rangos/IPs reales del proxy para que el allowlist de YooKassa y el rate limit vean la IP correcta.
-- Cambiar un secreto no cambia el proceso ya arrancado; el Container lo leerá en el próximo arranque. Para aplicarlo de inmediato, esperar al inactivity timeout o reiniciar el Container desde el dashboard.
+```bash
+docker compose -f docker-compose.yml \
+  -f docker-compose.production.yml \
+  -f cloudflare/standby/upcloud/docker-compose.standby.yml \
+  exec -T postgres psql -U sederg_app -d sederg_pay -tAc 'SELECT pg_is_in_recovery();'
+```
 
-## 6. Despliegue
+Debe devolver `t`.
+
+## 5. Desplegar el API en el servidor standby
+
+1. Copiar `cloudflare/standby/upcloud/.env.example` a `.env` y completarlo.
+   `SEDERG_STANDBY_TOKEN` debe coincidir con `STANDBY_API_TOKEN` del Worker.
+2. Ejecutar Actions → `Deploy API standby to second UpCloud (manual)`, o en el
+   servidor:
+   ```bash
+   cd ~/sederg-pay && bash cloudflare/standby/upcloud/deploy-standby.sh
+   ```
+3. Verificar desde el propio servidor:
+   ```bash
+   bash cloudflare/standby/upcloud/verify-standby.sh
+   ```
+
+El compose standby desactiva `frontend` y `rate-updater`. Después de promover la
+réplica se puede arrancar el scheduler con:
+
+```bash
+docker compose -f docker-compose.yml \
+  -f docker-compose.production.yml \
+  -f cloudflare/standby/upcloud/docker-compose.standby.yml \
+  --profile standby-writable up -d rate-updater
+```
+
+## 6. Desplegar el Worker proxy
+
+Secretos del Worker (`wrangler secret put` o dashboard):
 
 ```bash
 cd cloudflare/standby
-npx wrangler deploy
+npx wrangler secret put STANDBY_API_ORIGIN   # https://<host-standby>
+npx wrangler secret put STANDBY_API_TOKEN    # igual que SEDERG_STANDBY_TOKEN
+npx wrangler deploy --config wrangler.jsonc
 ```
 
-El primer despliegue puede tardar varios minutos mientras se construye/sube la imagen. Verificar:
-
-```bash
-npx wrangler containers list
-npx wrangler containers images list
-```
-
-Probar:
+Actions → `Deploy API standby to Cloudflare (manual)` hace lo mismo sin bajar
+secretos al runner. Verificar:
 
 ```bash
 curl https://sederg-pay-api-standby.<TU_SUBDOMINIO>.workers.dev/__standby/status
 curl https://sederg-pay-api-standby.<TU_SUBDOMINIO>.workers.dev/health
 ```
 
-`/health` arranca el Container, espera a que monte R2, a que ClamAV esté listo y a que Yii responda. Si falla el montaje R2 o ClamAV, el Container termina y el health check no pasa. Si la primera descarga de firmas tarda más que el timeout del health check, repetir la llamada: el arranque continúa en segundo plano.
+`/__standby/status` solo informa si los dos secretos están configurados; no
+revela sus valores. `/health` se reenvía al servidor standby y responde JSON tras consultar la DB.
+
+Notas de red:
+
+- El Worker elimina `X-Forwarded-*` del cliente y genera `X-Forwarded-For` desde
+  `cf-connecting-ip`. Configurar `SEDERG_TRUSTED_PROXIES` con los rangos
+  publicados por Cloudflare para que Yii vea la IP real.
+- `SEDERG_STANDBY_TOKEN` se valida en `backend/web/index.php`; `/health` queda
+  accesible sin token para monitorización.
+- `SEDERG_ALLOW_DEV_HEADER_AUTH=0`: no exponer autenticación de desarrollo.
 
 ## 7. Frontend Pages
 
-Configuración en `cloudflare/pages/README.md`. En operación normal, `VITE_API_BASE_URL` apunta al API principal de UpCloud. Durante un failover se reconstruye con:
+En operación normal, `VITE_API_BASE_URL` apunta al API principal de UpCloud.
+Durante un failover se reconstruye con:
 
 ```text
 VITE_API_BASE_URL=https://sederg-pay-api-standby.<TU_SUBDOMINIO>.workers.dev
-VITE_AUTH_MODE=production
+CLOUDFLARE_VITE_AUTH_MODE=production
 ```
 
-También existe el workflow manual `.github/workflows/deploy-cloudflare-pages.yml`.
+Luego Actions → `Deploy frontend to Cloudflare Pages (manual)`. La URL será
+`https://sederg-pay.pages.dev`. El token de Cloudflare necesita `Pages: Edit`;
+si el proyecto no existe, el workflow lo crea automáticamente.
 
-## 8. Backups a R2
+## 8. R2 y backups
 
-En el servidor UpCloud:
+Bucket: `sederg-pay-standby`, con versionado y bloqueo de objetos para `backups/`.
+Credenciales S3-compatible en el `.env` del servidor standby.
+
+Backups de base (en el servidor standby):
 
 ```bash
-R2_ACCOUNT_ID=... \
-R2_BUCKET_NAME=sederg-pay-standby \
-AWS_ACCESS_KEY_ID=... \
-AWS_SECRET_ACCESS_KEY=... \
-bash cloudflare/backup-to-r2.sh
+R2_PREFIX=backups/standby bash cloudflare/backup-to-r2.sh
 ```
 
-El script genera/cifra el dump con los scripts existentes, calcula SHA-256 y sube ambos objetos a `s3://<bucket>/backups/`. Programarlo con cron/systemd timer según la política de retención.
+Archivos privados/KYC (el directorio debe ser visible en el host; si es un
+volumen named de Docker, usar un bind mount o `docker cp`):
 
-## 9. Prueba periódica del standby (sin failover)
+```bash
+PRIVATE_DIR=/ruta/al/private \
+  bash cloudflare/standby/upcloud/sync-private-to-r2.sh push
+```
 
-1. Verificar réplica al día (`pg_stat_wal_receiver`).
-2. Ejecutar los smoke tests de API contra la URL `workers.dev` con datos de prueba.
-3. Comprobar que `ledger_entries` sigue balanceado y que el QR/reporte funcionan con datos temporales.
-4. Restaurar/eliminar los datos temporales y verificar backups en R2.
-5. Registrar fecha, resultado y responsable.
+En un cambio al standby, invertir con `pull`. El script no usa `--delete` para
+evitar pérdidas por sincronizaciones parciales.
 
-No promover la réplica durante esta prueba.
+## 9. Prueba periódica (sin failover)
+
+1. Comprobar `pg_is_in_recovery() = true` y `pg_stat_wal_receiver`.
+2. Verificar `/__standby/status` y `/health` a través del Worker.
+3. Probar endpoints **de solo lectura** (cotizaciones, listados, contabilidad)
+   con el frontend apuntando al Worker en un entorno de prueba.
+4. Comprobar que los backups existen en R2 con su SHA-256.
+5. Registrar fecha, resultado y responsable. No promover la réplica.
 
 ## 10. Failover (solo con autorización)
 
-1. **Congelar escrituras** en el primario: detener el API principal o poner la app en modo solo lectura.
+1. **Congelar escrituras** en el primario: detener el API principal o poner la
+   app en modo solo lectura.
 2. Verificar que la réplica alcanzó el LSN del primario:
    ```sql
    SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
    ```
 3. Promover la réplica:
    ```bash
-   sudo pg_ctlcluster 17 main promote
+   docker compose -f docker-compose.yml \
+     -f docker-compose.production.yml \
+     -f cloudflare/standby/upcloud/docker-compose.standby.yml \
+     exec -T postgres pg_ctl -D /var/lib/postgresql/data/pgdata promote
    ```
-4. Confirmar `pg_is_in_recovery() = false` en el nuevo primario.
-5. Reconstruir el frontend Pages con `VITE_API_BASE_URL` apuntando al Worker standby.
-6. Validar `/health`, login OIDC, cotización CU→RU, contabilidad y flujo QR/reporte.
-7. Dejar el antiguo primario **apagado** hasta reconstruirlo como nueva réplica. Nunca permitir dos primarios escribibles.
+4. Confirmar `pg_is_in_recovery() = false` y arrancar `rate-updater` con el
+   perfil `standby-writable`.
+5. Cambiar `VITE_API_BASE_URL` al Worker y republicar Pages.
+6. Validar `/health`, login OIDC, cotización CU→RU, contabilidad y QR/reporte.
+7. Dejar el antiguo primario apagado hasta reconstruirlo como nueva réplica.
 
 ## 11. Vuelta al primario
 
 1. Detener escrituras en el standby promovido.
 2. Reparar/reconstruir el antiguo primario como réplica del nuevo primario.
 3. Verificar replicación.
-4. Volver a publicar el frontend con la URL del API principal.
+4. Republicar Pages con la URL del API principal.
 5. Solo entonces reanudar escrituras en UpCloud.
 
 ## 12. Limitaciones conocidas
 
-- No hay dominio propio: URLs `*.workers.dev` y `*.pages.dev`; failover manual.
-- Cloudflare Containers no ofrece disco persistente; no poner PostgreSQL ni estado crítico dentro.
-- R2/FUSE no tiene semántica POSIX completa ni rendimiento de SSD local: adecuado para KYC/archivos, no para la base.
-- Cold start del Container: puede tardar segundos en arrancar tras inactividad.
-- Workers/Pages son públicos: la protección real es OIDC y CORS, no la oscuridad de la URL.
+- Sin dominio propio: URLs `*.workers.dev` y `*.pages.dev`; failover manual.
+- Workers free tiene límites de CPU/tiempo: el Worker es solo un proxy delgado.
+- No hay Containers: PHP corre en UpCloud, no en Cloudflare.
+- La réplica es de solo lectura hasta la promoción.
+- `aws s3 sync` no es un filesystem POSIX: no sustituye al volumen privado local.
+- Las URLs son públicas; la protección real es OIDC, CORS y el token compartido.
