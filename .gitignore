@@ -4,6 +4,9 @@
 /backend/.phpunit.result.cache
 /frontend/node_modules/
 *.tsbuildinfo
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
 /.env
 /.env.*
 !.env.example
