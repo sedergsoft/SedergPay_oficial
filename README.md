@@ -220,6 +220,25 @@ docker compose up -d --build
 docker compose run --rm backend php yii migrate --interactive=0
 ```
 
+#### Si Docker Desktop (Windows) no puede montar la unidad
+
+Síntoma: `docker compose up -d --build` falla con
+`error while creating mount source path '/run/desktop/mnt/host/d/...'` y el
+frontend termina con `host not found in upstream "backend"`.
+
+La causa suele ser el recurso compartido 9p de la unidad, no el proyecto:
+
+```powershell
+docker run --rm -v "D:\proyectos\SEDERG_PAY\backend:/app" alpine:3.20 ls /app
+```
+
+Si falla igual, reinicia el motor y vuelve a levantar el stack:
+
+```powershell
+docker desktop restart
+docker compose up -d --build
+```
+
 ### Opción 3 — Solo el backend en PHP local
 
 ```bash
