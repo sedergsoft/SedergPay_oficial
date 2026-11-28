@@ -6,12 +6,5 @@
   "workers_dev": true,
   "observability": {
     "enabled": true
-  },
-  "//": "Plan free: sin Containers, sin Durable Objects y sin binding de R2. PHP/Yii2 y PostgreSQL corren en el segundo servidor UpCloud; R2 se usa desde ese servidor para backups.",
-  "secrets": {
-    "required": [
-      "STANDBY_API_ORIGIN",
-      "STANDBY_API_TOKEN"
-    ]
   }
 }

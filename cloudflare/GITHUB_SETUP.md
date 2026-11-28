@@ -44,7 +44,14 @@ En `Settings → Secrets and variables → Actions → Variables`:
 ## 3. Secretos del Worker
 
 No son GitHub Secrets. Se configuran en Cloudflare Dashboard → Worker
-`sederg-pay-api-standby` → Settings → Variables and Secrets:
+`sederg-pay-api-standby` → Settings → Variables and Secrets **después del primer
+despliegue** (Wrangler no permite `secret put` en un Worker que aún no existe):
+
+```bash
+cd cloudflare/standby
+npx wrangler secret put STANDBY_API_ORIGIN
+npx wrangler secret put STANDBY_API_TOKEN
+```
 
 | Secreto | Valor |
 |---|---|
