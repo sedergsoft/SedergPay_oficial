@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace app\Infrastructure\Compliance;
 
 use app\Domain\Remittance\RemittanceStateMachine;
+use app\Infrastructure\Accounting\AccountingRepository;
 use yii\db\Connection;
 use yii\db\JsonExpression;
 use yii\db\Transaction;
@@ -41,7 +42,7 @@ final class ComplianceRepository
     public function findIdempotency(string $scope, string $key): ?array
     {
         $row = $this->db->createCommand(
-            'SELECT * FROM {{%idempotency_keys}} WHERE scope = :scope AND idempotency_key = :key AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP()) LIMIT 1',
+            'SELECT * FROM {{%idempotency_keys}} WHERE scope = :scope AND idempotency_key = :key AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) LIMIT 1',
             [':scope' => $scope, ':key' => $key]
         )->queryOne();
 
@@ -89,6 +90,14 @@ final class ComplianceRepository
             'actor_user_id' => $actorUserId,
             'reason' => $reason,
         ])->execute();
+
+        if ($decision === 'rejected') {
+            (new AccountingRepository($this->db))->reverseAll(
+                (int) $remittance['id'],
+                $transaction,
+                'Rechazo en revisión de cumplimiento: ' . $reason
+            );
+        }
     }
 
     public function saveIdempotency(

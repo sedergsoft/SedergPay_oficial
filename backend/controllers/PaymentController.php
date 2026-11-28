@@ -14,6 +14,7 @@ use yii\web\Controller;
 use yii\web\ForbiddenHttpException;
 use yii\web\NotFoundHttpException;
 use yii\web\Response;
+use yii\web\TooManyRequestsHttpException;
 use yii\web\UnprocessableEntityHttpException;
 
 final class PaymentController extends Controller
@@ -28,8 +29,14 @@ final class PaymentController extends Controller
         ]];
     }
 
+    private function throttle(string $action, int $limit, int $windowSeconds): void
+    {
+        \app\Infrastructure\Security\RateLimiter::enforce($action, $limit, $windowSeconds);
+    }
+
     public function actionCreateDeposit(string $publicId): array
     {
+        $this->throttle('sim-deposit-create', 30, 600);
         $userId = $this->authenticatedUserId();
         $request = Yii::$app->request;
         $key = trim((string) $request->headers->get('Idempotency-Key', ''));
@@ -87,6 +94,10 @@ final class PaymentController extends Controller
 
     public function actionSimulateConfirm(string $publicId): array
     {
+        $this->throttle('sim-deposit-confirm', 30, 600);
+        if (getenv('SEDERG_AUTH_MODE') !== 'development') {
+            throw new ForbiddenHttpException('Simulated payment confirmation is available only in development/sandbox.');
+        }
         $userId = $this->authenticatedUserId();
         $repository = new SimulatedPaymentRepository(Yii::$app->db);
         $deposit = $repository->findDeposit($publicId, $userId);
@@ -106,6 +117,17 @@ final class PaymentController extends Controller
                 $transaction->rollBack();
             }
             throw new UnprocessableEntityHttpException($exception->getMessage(), $exception);
+        }
+        try {
+            (new \app\Infrastructure\Notification\NotificationService(Yii::$app->db))->notifyUser(
+                $userId,
+                'deposit.confirmed',
+                'Pago confirmado (simulación)',
+                'Tu pago fue confirmado y la remesa pasó a revisión de cumplimiento.',
+                ['deposit_public_id' => $publicId, 'status' => 'confirmed', 'remittance_status' => 'compliance_review']
+            );
+        } catch (\Throwable $exception) {
+            Yii::warning('Deposit confirmed notification failed: ' . $exception->getMessage(), __METHOD__);
         }
         return ['public_id' => $publicId, 'status' => 'confirmed', 'remittance_status' => 'compliance_review'];
     }

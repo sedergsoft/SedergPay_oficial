@@ -4,7 +4,15 @@
 /backend/.phpunit.result.cache
 /frontend/node_modules/
 *.tsbuildinfo
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
 /.env
 /.env.*
 !.env.example
+/backups/
 *.log
+__pycache__/
+SEDERG_PAY_SVG_Assets.zip
+/9drive/
+.vscode/
