@@ -1,0 +1,66 @@
+name: Deploy frontend to Cloudflare Pages (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build SPA
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_AUTH_MODE: ${{ vars.CLOUDFLARE_VITE_AUTH_MODE || 'production' }}
+          DEFAULT_API_BASE_URL: https://5-22-219-30.sslip.io
+        run: |
+          if [ -z "$VITE_API_BASE_URL" ]; then
+            VITE_API_BASE_URL="$DEFAULT_API_BASE_URL"
+            echo "::notice::VITE_API_BASE_URL no configurada; se usa $DEFAULT_API_BASE_URL"
+          fi
+          if [ "$VITE_AUTH_MODE" != "production" ]; then
+            echo "::error::El standby requiere VITE_AUTH_MODE=production; usa CLOUDFLARE_VITE_AUTH_MODE"
+            exit 1
+          fi
+          echo "::notice::Publicando con VITE_API_BASE_URL=$VITE_API_BASE_URL y VITE_AUTH_MODE=$VITE_AUTH_MODE"
+          VITE_API_BASE_URL="$VITE_API_BASE_URL" VITE_AUTH_MODE="$VITE_AUTH_MODE" npm run build
+
+      - name: Ensure Cloudflare Pages project exists
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if npx --yes wrangler@latest pages project list | grep -qw "sederg-pay"; then
+            echo "::notice::El proyecto Pages sederg-pay ya existe"
+          else
+            npx --yes wrangler@latest pages project create sederg-pay --production-branch=main
+          fi
+
+      - name: Publish to Cloudflare Pages
+        working-directory: frontend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@latest pages deploy dist \
+            --project-name=sederg-pay \
+            --branch=main

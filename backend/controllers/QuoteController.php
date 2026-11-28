@@ -9,6 +9,7 @@ use app\Infrastructure\Pricing\QuoteRepository;
 use app\Infrastructure\Pricing\ExchangeRateService;
 use app\Infrastructure\Auth\UserAuthenticator;
 use app\Infrastructure\Configuration\PlatformSettings;
+use app\Infrastructure\Compliance\KycDailyLimit;
 use DomainException;
 use Yii;
 use yii\filters\ContentNegotiator;
@@ -19,6 +20,7 @@ use yii\web\ForbiddenHttpException;
 use yii\web\HttpException;
 use yii\web\NotFoundHttpException;
 use yii\web\Response;
+use yii\web\TooManyRequestsHttpException;
 use yii\web\UnprocessableEntityHttpException;
 
 final class QuoteController extends Controller
@@ -35,8 +37,14 @@ final class QuoteController extends Controller
         ];
     }
 
+    private function throttle(string $action, int $limit, int $windowSeconds): void
+    {
+        \app\Infrastructure\Security\RateLimiter::enforce($action, $limit, $windowSeconds);
+    }
+
     public function actionCreate(): array
     {
+        $this->throttle('quote-create', 40, 600);
         if (!PlatformSettings::getBool(Yii::$app->db, 'operations.transfers_enabled')) {
             throw new ForbiddenHttpException('Transfers are temporarily disabled by the administrator');
         }
@@ -86,6 +94,20 @@ final class QuoteController extends Controller
             throw new UnprocessableEntityHttpException('Only RU-CU and CU-RU corridors are supported');
         }
 
+        // Enforce the settlement currencies of each corridor at the API boundary.
+        // This prevents a country/currency mismatch from bypassing RUB-denominated limits.
+        $expectedCurrencies = $payload['source_country_code'] === 'CU'
+            ? ['send' => 'CUP', 'receive' => 'RUB']
+            : ['send' => 'RUB', 'receive' => 'CUP'];
+        if (strtoupper($payload['send_currency']) !== $expectedCurrencies['send']
+            || strtoupper($payload['receive_currency']) !== $expectedCurrencies['receive']) {
+            throw new UnprocessableEntityHttpException(
+                'Currency pair does not match the selected remittance corridor'
+            );
+        }
+        $payload['send_currency'] = $expectedCurrencies['send'];
+        $payload['receive_currency'] = $expectedCurrencies['receive'];
+
         if (!$repository->paymentMethodExists($payload['payout_method_code'])) {
             throw new UnprocessableEntityHttpException('Unsupported payout method');
         }
@@ -114,6 +136,12 @@ final class QuoteController extends Controller
         }
 
         try {
+            // Limite diario para usuarios con el KYC sin verificar.
+            (new KycDailyLimit(Yii::$app->db))->assertWithinLimit(
+                $userId,
+                (string) $payload['send_amount'],
+                (string) $payload['send_currency']
+            );
             $exchangeRate = (new ExchangeRateService(Yii::$app->db))->resolve(
                 $payload['send_currency'],
                 $payload['receive_currency']
