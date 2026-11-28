@@ -6,13 +6,15 @@ namespace app\controllers;
 
 use app\Infrastructure\Auth\UserAuthenticator;
 use app\Infrastructure\Configuration\PlatformSettings;
-use app\Infrastructure\Kyc\Provider\BallerineConfig;
+use app\Infrastructure\Identity\VerificationMailer;
 use app\Infrastructure\Pricing\ExchangeRateService;
 use DomainException;
 use Yii;
 use yii\filters\ContentNegotiator;
 use yii\web\BadRequestHttpException;
 use yii\web\Controller;
+use yii\web\ForbiddenHttpException;
+use yii\web\NotFoundHttpException;
 use yii\web\UnprocessableEntityHttpException;
 use yii\web\Response;
 use yii\db\JsonExpression;
@@ -69,6 +71,12 @@ final class AdminController extends Controller
     public function actionRateHistory(): array
     {
         (new UserAuthenticator(Yii::$app->db))->requireRole('admin');
+        $request = Yii::$app->request;
+        $base = strtoupper(trim($request->get('base', 'RUB')));
+        $quote = strtoupper(trim($request->get('quote', 'CUP')));
+        if (!in_array($base, ['RUB', 'CUP'], true) || !in_array($quote, ['RUB', 'CUP'], true) || $base === $quote) {
+            throw new BadRequestHttpException('Par de monedas no soportado.');
+        }
 
         return ['rates' => Yii::$app->db->createCommand(
             'SELECT e.rate, e.source, e.valid_from, e.valid_until, e.created_at,
@@ -77,7 +85,7 @@ final class AdminController extends Controller
              LEFT JOIN {{%users}} u ON u.id = e.created_by_user_id
              WHERE e.base_currency = :base AND e.quote_currency = :quote
              ORDER BY e.valid_from DESC, e.id DESC LIMIT 500',
-            [':base' => 'RUB', ':quote' => 'CUP']
+            [':base' => $base, ':quote' => $quote]
         )->queryAll()];
     }
 
@@ -114,6 +122,118 @@ final class AdminController extends Controller
         ];
     }
 
+    /**
+     * Resumen global del portal para el módulo "Resumen" de los administradores.
+     * A diferencia del listado del cliente, aquí se agregan los datos de todas
+     * las entidades de la plataforma sin filtrar por usuario.
+     */
+    public function actionSummary(): array
+    {
+        (new UserAuthenticator(Yii::$app->db))->requireRole('admin');
+        $db = Yii::$app->db;
+
+        $totals = $db->createCommand(
+            "SELECT
+                (SELECT COUNT(*) FROM {{%users}} WHERE deleted_at IS NULL) AS total_users,
+                (SELECT COUNT(*) FROM {{%users}} WHERE deleted_at IS NULL AND status = 'active') AS active_users,
+                (SELECT COUNT(*) FROM {{%users}} WHERE deleted_at IS NULL AND role = 'customer') AS customer_users,
+                (SELECT COUNT(*) FROM {{%users}} WHERE deleted_at IS NULL AND role = 'admin') AS admin_users,
+                (SELECT COUNT(*) FROM {{%users}} WHERE deleted_at IS NULL AND role = 'remittance_manager') AS manager_users,
+                (SELECT COUNT(*) FROM {{%beneficiaries}}) AS total_beneficiaries,
+                (SELECT COUNT(*) FROM {{%remittance_quotes}}) AS total_quotes,
+                (SELECT COUNT(*) FROM {{%remittances}}) AS total_remittances,
+                (SELECT COUNT(*) FROM {{%remittances}} WHERE status = 'completed') AS completed_remittances,
+                (SELECT COUNT(*) FROM {{%remittances}} WHERE status NOT IN ('completed', 'cancelled', 'rejected')) AS pending_remittances,
+                (SELECT COUNT(*) FROM {{%deposit_requests}}) AS total_deposits,
+                (SELECT COUNT(*) FROM {{%deposit_requests}} WHERE status = 'confirmed') AS confirmed_deposits,
+                (SELECT COUNT(*) FROM {{%payout_orders}}) AS total_payouts,
+                (SELECT COUNT(*) FROM {{%payout_orders}} WHERE status = 'paid') AS paid_payouts,
+                (SELECT COUNT(*) FROM {{%kyc_cases}}) AS total_kyc_cases,
+                (SELECT COUNT(*) FROM {{%kyc_cases}} WHERE status = 'pending_review') AS pending_kyc_cases,
+                (SELECT COUNT(*) FROM {{%kyc_cases}} WHERE status = 'approved') AS approved_kyc_cases,
+                (SELECT COUNT(*) FROM {{%kyc_documents}}) AS total_kyc_documents,
+                (SELECT COUNT(*) FROM {{%compliance_checks}}) AS total_compliance_checks,
+                (SELECT COUNT(*) FROM {{%notifications}}) AS total_notifications,
+                (SELECT COUNT(*) FROM {{%notifications}} WHERE is_read = FALSE) AS unread_notifications,
+                (SELECT COUNT(*) FROM {{%accounting_postings}}) AS total_accounting_postings,
+                (SELECT COUNT(*) FROM {{%accounting_review_flags}}) AS total_review_flags,
+                (SELECT COUNT(*) FROM {{%reconciliation_cases}}) AS total_reconciliation_cases,
+                (SELECT COUNT(*) FROM {{%reconciliation_cases}} WHERE status = 'open') AS open_reconciliation_cases,
+                (SELECT COUNT(*) FROM {{%audit_logs}}) AS total_audit_logs,
+                (SELECT COUNT(*) FROM {{%funding_payment_methods}} WHERE is_active = TRUE) AS active_funding_methods,
+                (SELECT COUNT(*) FROM {{%platform_funding_accounts}} WHERE status = 'active') AS active_funding_accounts,
+                (SELECT COUNT(*) FROM {{%bank_connections}} WHERE status = 'active') AS active_bank_connections"
+        )->queryOne() ?: [];
+        $totals = array_map(static fn ($value): int => (int) $value, $totals);
+
+        $usersByRole = $db->createCommand(
+            'SELECT role, COUNT(*) AS total FROM {{%users}} WHERE deleted_at IS NULL GROUP BY role ORDER BY role'
+        )->queryAll();
+
+        $directions = $db->createCommand(
+            'SELECT direction, send_currency AS currency, COUNT(*) AS operations,
+                    COALESCE(SUM(send_amount), 0) AS sent_amount,
+                    receive_currency, COALESCE(SUM(receive_amount), 0) AS received_amount
+             FROM {{%remittances}}
+             GROUP BY direction, send_currency, receive_currency
+             ORDER BY direction'
+        )->queryAll();
+        $statuses = $db->createCommand(
+            'SELECT status, COUNT(*) AS operations,
+                    COALESCE(SUM(send_amount), 0) AS send_amount,
+                    send_currency AS currency
+             FROM {{%remittances}}
+             GROUP BY status, send_currency
+             ORDER BY status, send_currency'
+        )->queryAll();
+
+        $amounts = [];
+        $amountColumns = [
+            'sent' => ['send_currency', 'send_amount'],
+            'received' => ['receive_currency', 'receive_amount'],
+            'fees' => ['fee_currency', 'fee_amount'],
+        ];
+        foreach ($amountColumns as $key => [$currencyColumn, $amountColumn]) {
+            $amounts[$key] = array_map(
+                static fn (array $row): array => [
+                    'currency' => $row['currency'],
+                    'amount' => (string) $row['amount'],
+                ],
+                $db->createCommand(
+                    "SELECT {$currencyColumn} AS currency, COALESCE(SUM({$amountColumn}), 0) AS amount
+                     FROM {{%remittances}}
+                     GROUP BY {$currencyColumn}
+                     ORDER BY {$currencyColumn}"
+                )->queryAll()
+            );
+        }
+
+        $recentOperations = $db->createCommand(
+            "SELECT r.public_id, r.reference, r.send_amount, r.send_currency,
+                    r.receive_amount, r.receive_currency, r.status, r.created_at,
+                    u.email AS customer_email,
+                    CONCAT(COALESCE(p.first_name, ''), ' ', COALESCE(p.last_name, '')) AS customer_name
+             FROM {{%remittances}} r
+             INNER JOIN {{%users}} u ON u.id = r.sender_user_id
+             LEFT JOIN {{%user_profiles}} p ON p.user_id = u.id
+             ORDER BY r.created_at DESC
+             LIMIT 5"
+        )->queryAll();
+
+        return [
+            'scope' => 'platform',
+            'totals' => $totals,
+            'users_by_role' => array_map(
+                static fn (array $row): array => ['role' => $row['role'], 'total' => (int) $row['total']],
+                $usersByRole
+            ),
+            'amounts' => $amounts,
+            'directions' => $directions,
+            'statuses' => $statuses,
+            'recent_operations' => $recentOperations,
+        ];
+    }
+
     public function actionSetExchangeRate(): array
     {
         $authenticator = new UserAuthenticator(Yii::$app->db);
@@ -121,11 +241,16 @@ final class AdminController extends Controller
         $authenticator->requireRole('admin');
         $payload = Yii::$app->request->bodyParams;
         if (!is_array($payload) || !isset($payload['rate']) || !is_string($payload['rate'])) {
-            throw new BadRequestHttpException('A RUB/CUP rate is required');
+            throw new BadRequestHttpException('La tasa es requerida.');
+        }
+        $base = strtoupper(trim($payload['base'] ?? 'RUB'));
+        $quote = strtoupper(trim($payload['quote'] ?? 'CUP'));
+        if (!in_array($base, ['RUB', 'CUP'], true) || !in_array($quote, ['RUB', 'CUP'], true) || $base === $quote) {
+            throw new BadRequestHttpException('Par de monedas no soportado.');
         }
 
         try {
-            return (new ExchangeRateService(Yii::$app->db))->saveAdminOverride($payload['rate'], $userId);
+            return (new ExchangeRateService(Yii::$app->db))->saveAdminOverride($payload['rate'], $userId, $base, $quote);
         } catch (DomainException $exception) {
             throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
         }
@@ -140,13 +265,19 @@ final class AdminController extends Controller
         if (!is_array($payload) || !is_string($payload['source'] ?? null)) {
             throw new BadRequestHttpException('La fuente de tasa es obligatoria.');
         }
+        $base = strtoupper(trim($payload['base'] ?? 'RUB'));
+        $quote = strtoupper(trim($payload['quote'] ?? 'CUP'));
+        if (!in_array($base, ['RUB', 'CUP'], true) || !in_array($quote, ['RUB', 'CUP'], true) || $base === $quote) {
+            throw new BadRequestHttpException('Par de monedas no soportado.');
+        }
+        $pairKey = "{$base}/{$quote}";
         try {
-            $rate = (new ExchangeRateService(Yii::$app->db))->setActiveSource($payload['source'], $userId);
+            $rate = (new ExchangeRateService(Yii::$app->db))->setActiveSource($payload['source'], $userId, $base, $quote);
             Yii::$app->db->createCommand()->insert('{{%audit_logs}}', [
                 'actor_user_id' => $userId,
                 'action' => 'exchange_rate.source.changed',
                 'entity_type' => 'exchange_rate',
-                'entity_id' => 'RUB/CUP',
+                'entity_id' => $pairKey,
                 'ip_address' => Yii::$app->request->userIP,
                 'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
                 'after_data' => new JsonExpression(['source' => $payload['source'], 'rate' => $rate['rate']]),
@@ -162,91 +293,21 @@ final class AdminController extends Controller
         (new UserAuthenticator(Yii::$app->db))->requireRole('admin');
         return ['cases' => Yii::$app->db->createCommand(
             'SELECT k.public_id, k.status, k.submitted_at, k.reviewed_at, k.review_reason,
-                    k.provider_name, k.provider_status, k.provider_last_event_at,
                     u.public_id AS user_public_id, u.email,
                     p.first_name, p.last_name,
                     (SELECT COUNT(*) FROM {{%kyc_documents}} d WHERE d.kyc_case_id=k.id) AS document_count
              FROM {{%kyc_cases}} k
              INNER JOIN {{%users}} u ON u.id=k.user_id
              LEFT JOIN {{%user_profiles}} p ON p.user_id=u.id
-             ORDER BY FIELD(k.status, "pending_review", "pending_verification", "manual_review",
-                            "resubmission_required", "draft", "in_progress", "rejected", "approved"),
-                      k.updated_at DESC
+             ORDER BY CASE k.status
+                        WHEN \'pending_review\' THEN 0
+                        WHEN \'draft\' THEN 1
+                        WHEN \'rejected\' THEN 2
+                        WHEN \'approved\' THEN 3
+                        ELSE 4
+                      END, k.updated_at DESC
              LIMIT 300'
         )->queryAll()];
-    }
-
-    public function actionKycProvider(): array
-    {
-        (new UserAuthenticator(Yii::$app->db))->requireRole('admin');
-
-        $state = [
-            'configured' => false,
-            'enabled' => false,
-            'session_configured' => false,
-            'webhook_configured' => false,
-            'configuration_error' => false,
-            'events_available' => false,
-        ];
-        try {
-            $config = BallerineConfig::fromEnvironment();
-            $state['enabled'] = $config->enabled;
-            $state['session_configured'] = $config->isSessionConfigured();
-            $state['webhook_configured'] = $config->isWebhookConfigured();
-            $state['configured'] = $state['session_configured'] && $state['webhook_configured'];
-        } catch (\InvalidArgumentException | \yii\base\InvalidConfigException) {
-            // Never echo configuration values or secrets to the admin client.
-            $state['configuration_error'] = true;
-        }
-
-        $events = [];
-        $lastEventAt = null;
-        $pendingReviewCases = 0;
-        try {
-            $events = Yii::$app->db->createCommand(
-                'SELECT outcome, COUNT(*) AS event_count
-                 FROM {{%kyc_provider_events}}
-                 WHERE provider_name = :provider AND received_at >= :cutoff
-                 GROUP BY outcome ORDER BY outcome',
-                [
-                    ':provider' => 'ballerine',
-                    ':cutoff' => gmdate('Y-m-d H:i:s', time() - 86400),
-                ]
-            )->queryAll();
-            $lastEventAt = Yii::$app->db->createCommand(
-                'SELECT MAX(received_at) FROM {{%kyc_provider_events}} WHERE provider_name = :provider',
-                [':provider' => 'ballerine']
-            )->queryScalar();
-            $pendingReviewCases = (int) Yii::$app->db->createCommand(
-                'SELECT COUNT(*) FROM {{%kyc_cases}}
-                 WHERE provider_name = :provider
-                   AND status IN (:pending, :manual)',
-                [
-                    ':provider' => 'ballerine',
-                    ':pending' => 'pending_verification',
-                    ':manual' => 'manual_review',
-                ]
-            )->queryScalar();
-            $state['events_available'] = true;
-        } catch (\Throwable $exception) {
-            // The endpoint still reports configuration health before the
-            // migration is applied or when the events table is unavailable.
-            Yii::warning($exception->getMessage(), __METHOD__);
-        }
-
-        return [
-            'provider' => $state,
-            'last_event_at' => $lastEventAt === false ? null : $lastEventAt,
-            'events_last_24h' => array_map(
-                static fn (array $row): array => [
-                    'outcome' => (string) $row['outcome'],
-                    'count' => (int) $row['event_count'],
-                ],
-                $events
-            ),
-            'pending_review_cases' => $pendingReviewCases,
-            'webhook_path' => '/api/v1/kyc/webhooks/ballerine',
-        ];
     }
 
     public function actionKycReview(string $publicId): array
@@ -272,11 +333,10 @@ final class AdminController extends Controller
         $tx = $db->beginTransaction();
         try {
             $case = $db->createCommand(
-                'SELECT id,user_id,status,provider_name,provider_session_id,provider_status
-                 FROM {{%kyc_cases}} WHERE public_id=:id LIMIT 1 FOR UPDATE',
+                'SELECT id,user_id,status FROM {{%kyc_cases}} WHERE public_id=:id LIMIT 1 FOR UPDATE',
                 [':id' => $publicId]
             )->queryOne();
-            if ($case === false || !in_array($case['status'], ['pending_review', 'pending_verification', 'manual_review'], true)) {
+            if ($case === false || $case['status'] !== 'pending_review') {
                 throw new UnprocessableEntityHttpException('KYC case is not awaiting review');
             }
 
@@ -289,13 +349,9 @@ final class AdminController extends Controller
                     'SELECT DISTINCT document_type FROM {{%kyc_documents}} WHERE kyc_case_id=:id',
                     [':id' => $case['id']]
                 )->queryColumn();
-                $hasLocalDocuments = in_array('identity', $types, true) && in_array('address', $types, true);
-                $hasProviderEvidence = $case['provider_name'] === 'ballerine'
-                    && !empty($case['provider_session_id'])
-                    && strtolower((string) $case['provider_status']) === 'approved';
                 if ($profile === false || empty($profile['date_of_birth']) || empty($profile['address_line'])
                     || empty($profile['city']) || empty($profile['residence_country_id'])
-                    || (!$hasLocalDocuments && !$hasProviderEvidence)) {
+                    || !in_array('identity', $types, true) || !in_array('address', $types, true)) {
                     throw new UnprocessableEntityHttpException('KYC requirements are incomplete; approval is blocked');
                 }
             }
@@ -306,7 +362,7 @@ final class AdminController extends Controller
                 'reviewed_at' => gmdate('Y-m-d H:i:s'),
                 'reviewed_by_user_id' => $reviewerId,
                 'review_reason' => $reason !== '' ? $reason : null,
-            ], ['id' => $case['id'], 'status' => $case['status']])->execute();
+            ], ['id' => $case['id'], 'status' => 'pending_review'])->execute();
 
             $db->createCommand()->insert('{{%audit_logs}}', [
                 'actor_user_id' => $reviewerId,
@@ -315,11 +371,7 @@ final class AdminController extends Controller
                 'entity_id' => $publicId,
                 'ip_address' => Yii::$app->request->userIP,
                 'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
-                'after_data' => new JsonExpression([
-                    'status' => $status,
-                    'reason' => $reason,
-                    'provider_status' => $case['provider_status'],
-                ]),
+                'after_data' => new JsonExpression(['status' => $status, 'reason' => $reason]),
             ])->execute();
             $tx->commit();
         } catch (\Throwable $exception) {
@@ -329,7 +381,65 @@ final class AdminController extends Controller
             throw $exception;
         }
 
+        // Aviso al cliente del cambio de estado (aprobado / denegado / mas datos).
+        $this->notifyKycStatusChange((int) $case['user_id'], $status, $reason);
+        $this->notifyUserKycReviewed((int) $case['user_id'], $status, $reason, $publicId);
+
         return ['public_id' => $publicId, 'status' => $status, 'review_reason' => $reason];
+    }
+
+    /**
+     * Avisa por correo al cliente del cambio de estado de su expediente KYC.
+     * Un fallo del correo no debe romper la revision ya confirmada.
+     */
+    private function notifyKycStatusChange(int $userId, string $status, string $reason): void
+    {
+        try {
+            $user = Yii::$app->db->createCommand(
+                'SELECT u.email, p.first_name FROM {{%users}} u
+                 LEFT JOIN {{%user_profiles}} p ON p.user_id=u.id
+                 WHERE u.id=:id LIMIT 1',
+                [':id' => $userId]
+            )->queryOne();
+            if ($user === false || empty($user['email'])) {
+                return;
+            }
+            (new VerificationMailer())->sendKycStatusChange(
+                (string) $user['email'],
+                (string) ($user['first_name'] ?: 'usuario'),
+                $status,
+                $reason
+            );
+        } catch (\Throwable $exception) {
+            Yii::warning('KYC status notification failed: ' . $exception->getMessage(), __METHOD__);
+        }
+    }
+
+    private function notifyUserKycReviewed(int $userId, string $status, string $reason, string $casePublicId): void
+    {
+        $titles = [
+            'approved' => 'Verificación KYC aprobada',
+            'rejected' => 'Verificación KYC rechazada',
+            'requires_action' => 'Acción requerida en tu verificación KYC',
+        ];
+        $bodies = [
+            'approved' => 'Tu verificación de identidad fue aprobada. Ya puedes operar sin las restricciones del límite diario para usuarios no verificados.',
+            'rejected' => 'Tu verificación de identidad fue rechazada.',
+            'requires_action' => 'Tu verificación de identidad requiere información o documentos adicionales.',
+        ];
+        $title = $titles[$status] ?? 'Actualización de verificación KYC';
+        $body = $bodies[$status] ?? 'El estado de tu verificación de identidad ha cambiado.';
+        $reason = trim($reason);
+        if ($reason !== '' && $status !== 'approved') {
+            $body .= ' Motivo: ' . $reason;
+        }
+        (new \app\Infrastructure\Notification\NotificationService(Yii::$app->db))->notifyUser(
+            $userId,
+            'kyc.status_changed',
+            $title,
+            $body,
+            ['status' => $status, 'reason' => $reason !== '' ? $reason : null, 'kyc_case_public_id' => $casePublicId]
+        );
     }
 
     public function actionKycDocuments(string $publicId): array
@@ -350,6 +460,136 @@ final class AdminController extends Controller
              FROM {{%kyc_documents}} WHERE kyc_case_id=:id ORDER BY created_at',
             [':id' => $case['id']]
         )->queryAll()];
+    }
+
+    /** Descargar un documento KYC específico (archivo descifrado). */
+    public function actionKycDownload(string $publicId): array
+    {
+        $auth = new UserAuthenticator(Yii::$app->db);
+        $reviewerId = $auth->userId();
+        $auth->requireRole('admin');
+        if (!preg_match('/^[0-9a-f-]{36}$/i', $publicId)) {
+            throw new BadRequestHttpException('Invalid KYC document identifier');
+        }
+
+        $doc = Yii::$app->db->createCommand(
+            'SELECT d.id,d.storage_key,d.original_name,d.mime_type,d.file_size,d.sha256,k.public_id AS case_public_id
+             FROM {{%kyc_documents}} d
+             INNER JOIN {{%kyc_cases}} k ON k.id=d.kyc_case_id
+             WHERE d.public_id=:id LIMIT 1',
+            [':id' => $publicId]
+        )->queryOne();
+        if ($doc === false) {
+            throw new BadRequestHttpException('KYC document not found');
+        }
+
+        $root = realpath((string) getenv('SEDERG_PRIVATE_STORAGE_PATH'));
+        $path = $root === false ? false : realpath($root . DIRECTORY_SEPARATOR . $doc['storage_key']);
+        if ($path === false || !str_starts_with($path, $root . DIRECTORY_SEPARATOR) || !is_file($path)) {
+            throw new BadRequestHttpException('KYC file is unavailable');
+        }
+
+        $key = (string) getenv('SEDERG_PII_KEY');
+        if (strlen($key) < 32) {
+            throw new \yii\web\ServerErrorHttpException('KYC encryption key is not configured');
+        }
+        $encrypted = file_get_contents($path);
+        $content = $encrypted === false ? false : Yii::$app->security->decryptByKey($encrypted, $key);
+        if ($content === false || strlen($content) !== (int) $doc['file_size'] || !hash_equals((string) $doc['sha256'], hash('sha256', $content))) {
+            throw new \yii\web\ServerErrorHttpException('KYC document integrity or decryption check failed');
+        }
+
+        Yii::$app->db->createCommand()->insert('{{%audit_logs}}', [
+            'actor_user_id' => $reviewerId,
+            'action' => 'kyc.document.downloaded',
+            'entity_type' => 'kyc_document',
+            'entity_id' => $publicId,
+            'ip_address' => Yii::$app->request->userIP,
+            'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
+            'after_data' => new JsonExpression(['case_public_id' => $doc['case_public_id']]),
+        ])->execute();
+
+        Yii::$app->response->headers->set('X-Content-Type-Options', 'nosniff');
+        Yii::$app->response->headers->set('Cache-Control', 'no-store, private');
+        return Yii::$app->response->sendContentAsFile(
+            $content,
+            basename((string) $doc['original_name']),
+            ['mimeType' => $doc['mime_type'], 'inline' => false]
+        );
+    }
+
+    public function actionUserToggle(string $publicId): array
+    {
+        $auth = new UserAuthenticator(Yii::$app->db);
+        $auth->requireRole('admin');
+        if (!preg_match('/^[0-9a-f-]{36}$/i', $publicId)) {
+            throw new BadRequestHttpException('Invalid user identifier');
+        }
+
+        $user = Yii::$app->db->createCommand(
+            'SELECT public_id, email, role, status FROM {{%users}} WHERE public_id=:id LIMIT 1',
+            [':id' => $publicId]
+        )->queryOne();
+        if ($user === false) {
+            throw new NotFoundHttpException('User not found');
+        }
+        if (($user['role'] ?? '') === 'admin') {
+            throw new ForbiddenHttpException('Cannot change the status of an administrator account');
+        }
+
+        $newStatus = ($user['status'] === 'active') ? 'suspended' : 'active';
+        Yii::$app->db->createCommand()
+            ->update('{{%users}}', ['status' => $newStatus], ['public_id' => $publicId])
+            ->execute();
+
+        return ['public_id' => $publicId, 'status' => $newStatus];
+    }
+
+    /**
+     * Cambia el rol de un usuario. Solo administradores. El rol
+     * `remittance_manager` habilita el módulo de contabilidad en modo auditor.
+     */
+    public function actionUserRole(string $publicId): array
+    {
+        $auth = new UserAuthenticator(Yii::$app->db);
+        $actorId = $auth->userId();
+        $auth->requireRole('admin');
+        if (!preg_match('/^[0-9a-f-]{36}$/i', $publicId)) {
+            throw new BadRequestHttpException('Invalid user identifier');
+        }
+        $payload = Yii::$app->request->bodyParams;
+        $role = is_array($payload) ? trim((string) ($payload['role'] ?? '')) : '';
+        if (!in_array($role, ['customer', 'admin', 'remittance_manager'], true)) {
+            throw new UnprocessableEntityHttpException('Role must be customer, admin or remittance_manager');
+        }
+
+        $user = Yii::$app->db->createCommand(
+            'SELECT id, public_id, role FROM {{%users}} WHERE public_id=:id AND deleted_at IS NULL LIMIT 1',
+            [':id' => $publicId]
+        )->queryOne();
+        if ($user === false) {
+            throw new NotFoundHttpException('User not found');
+        }
+        if ((int) $user['id'] === $actorId && $role !== 'admin') {
+            throw new ForbiddenHttpException('No puedes cambiar tu propio rol de administrador');
+        }
+
+        $before = (string) $user['role'];
+        Yii::$app->db->createCommand()
+            ->update('{{%users}}', ['role' => $role], ['public_id' => $publicId])
+            ->execute();
+        Yii::$app->db->createCommand()->insert('{{%audit_logs}}', [
+            'actor_user_id' => $actorId,
+            'action' => 'admin.user.role_changed',
+            'entity_type' => 'user',
+            'entity_id' => $publicId,
+            'ip_address' => Yii::$app->request->userIP,
+            'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
+            'before_data' => new JsonExpression(['role' => $before]),
+            'after_data' => new JsonExpression(['role' => $role]),
+        ])->execute();
+
+        return ['public_id' => $publicId, 'role' => $role];
     }
 
     public function actionKycDocument(string $publicId)

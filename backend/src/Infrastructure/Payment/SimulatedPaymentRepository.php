@@ -6,6 +6,7 @@ namespace app\Infrastructure\Payment;
 
 use app\Domain\Ledger\DoubleEntryValidator;
 use app\Domain\Remittance\RemittanceStateMachine;
+use app\Infrastructure\Accounting\AccountingRepository;
 use yii\db\Connection;
 use yii\db\JsonExpression;
 use yii\db\Transaction;
@@ -63,7 +64,7 @@ final class SimulatedPaymentRepository
     public function findIdempotency(string $scope, string $key): ?array
     {
         $row = $this->db->createCommand(
-            'SELECT * FROM {{%idempotency_keys}} WHERE scope = :scope AND idempotency_key = :key AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP()) LIMIT 1',
+            'SELECT * FROM {{%idempotency_keys}} WHERE scope = :scope AND idempotency_key = :key AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) LIMIT 1',
             [':scope' => $scope, ':key' => $key]
         )->queryOne();
         return $row === false ? null : $row;
@@ -81,7 +82,7 @@ final class SimulatedPaymentRepository
         $activeDeposit = (int) $this->db->createCommand(
             "SELECT COUNT(*) FROM {{%deposit_requests}}
              WHERE remittance_id = :remittance_id AND status IN ('pending', 'confirmed')
-               AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP())",
+               AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)",
             [':remittance_id' => $remittance['id']]
         )->queryScalar();
         if ($activeDeposit > 0) {
@@ -104,7 +105,7 @@ final class SimulatedPaymentRepository
             'status' => 'pending',
             'expires_at' => (new \DateTimeImmutable('+24 hours'))->format('Y-m-d H:i:s'),
         ])->execute();
-        return (int) $this->db->getLastInsertID();
+        return (int) $this->db->createCommand("SELECT currval(pg_get_serial_sequence('deposit_requests', 'id'))")->queryScalar();
     }
 
     public function confirmDeposit(
@@ -114,7 +115,7 @@ final class SimulatedPaymentRepository
         Transaction $transaction
     ): void {
         $deposit = $this->db->createCommand(
-            'SELECT id, status, expires_at FROM {{%deposit_requests}}
+            'SELECT id, status FROM {{%deposit_requests}}
              WHERE public_id = :public_id AND remittance_id = :remittance_id FOR UPDATE',
             [':public_id' => $depositPublicId, ':remittance_id' => $remittance['id']]
         )->queryOne();
@@ -126,9 +127,6 @@ final class SimulatedPaymentRepository
         }
         if ($deposit['status'] !== 'pending') {
             throw new \DomainException('Deposit request is not pending');
-        }
-        if ($deposit['expires_at'] !== null && strtotime((string) $deposit['expires_at'] . ' UTC') <= time()) {
-            throw new \DomainException('Deposit request has expired. Generate a new payment link.');
         }
         $connectionId = (int) $this->db->createCommand(
             "SELECT id FROM {{%bank_connections}} WHERE bank_code = 'simulator' AND environment = 'sandbox' LIMIT 1"
@@ -146,14 +144,11 @@ final class SimulatedPaymentRepository
             'raw_payload' => new JsonExpression(['simulated' => true]),
             'source' => 'simulator',
         ])->execute();
-        $transactionId = (int) $this->db->getLastInsertID();
-        $confirmedAt = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+        $transactionId = (int) $this->db->createCommand("SELECT currval(pg_get_serial_sequence('bank_transactions', 'id'))")->queryScalar();
         $this->db->createCommand()->update('{{%deposit_requests}}', [
             'status' => 'confirmed',
             'matched_transaction_id' => $transactionId,
-            'confirmed_at' => $confirmedAt,
-            'paid_amount' => $remittance['total_debit_amount'],
-            'paid_at' => $confirmedAt,
+            'confirmed_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
         ], ['id' => $deposit['id']])->execute();
         (new RemittanceStateMachine())->assertCanTransition($remittance['status'], 'compliance_review');
         $this->db->createCommand()->update('{{%remittances}}', [
@@ -167,6 +162,7 @@ final class SimulatedPaymentRepository
             'reason' => 'Simulated deposit confirmed; pending compliance review',
         ])->execute();
         $this->postDepositLedger($remittance, $transactionId);
+        (new AccountingRepository($this->db))->postFundsReceived((int) $remittance['id'], $transaction);
     }
 
     private function postDepositLedger(array $remittance, int $bankTransactionId): void
@@ -197,7 +193,7 @@ final class SimulatedPaymentRepository
             'description' => 'Simulated deposit',
             'posted_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
         ])->execute();
-        $transactionId = (int) $this->db->getLastInsertID();
+        $transactionId = (int) $this->db->createCommand("SELECT currval(pg_get_serial_sequence('ledger_transactions', 'id'))")->queryScalar();
         foreach ([
             ['ledger-sandbox-funds-' . $suffix, 'debit'],
             ['ledger-sandbox-deposits-' . $suffix, 'credit'],

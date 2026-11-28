@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 
 declare(strict_types=1);
 
@@ -17,7 +17,7 @@ final class RemittanceRepository
     public function findIdempotency(string $scope, string $key): ?array
     {
         $row = $this->db->createCommand(
-            'SELECT * FROM {{%idempotency_keys}} WHERE scope = :scope AND idempotency_key = :key AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP()) LIMIT 1',
+            'SELECT * FROM {{%idempotency_keys}} WHERE scope = :scope AND idempotency_key = :key AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) LIMIT 1',
             [':scope' => $scope, ':key' => $key]
         )->queryOne();
 
@@ -150,7 +150,7 @@ final class RemittanceRepository
             'compliance_status' => 'pending',
             'metadata' => new JsonExpression($metadata),
         ])->execute();
-        $remittanceId = (int) $this->db->getLastInsertID();
+        $remittanceId = (int) $this->db->createCommand("SELECT currval(pg_get_serial_sequence('remittances', 'id'))")->queryScalar();
 
         $this->db->createCommand()->insert('{{%remittance_state_events}}', [
             'remittance_id' => $remittanceId,
@@ -203,6 +203,11 @@ final class RemittanceRepository
                     d.confirmed_at AS deposit_confirmed_at, d.qr_payload AS deposit_qr_payload,
                     d.qr_kind AS deposit_qr_kind, d.pay_token AS deposit_pay_token, d.paid_at AS deposit_paid_at,
                     d.account_snapshot AS deposit_account_snapshot, d.payment_reference AS deposit_reference_snapshot,
+                    d.funding_method_code AS deposit_funding_method_code,
+                    d.transfer_reference AS deposit_transfer_reference,
+                    d.reported_amount AS deposit_reported_amount,
+                    d.reported_transfer_date AS deposit_reported_transfer_date,
+                    d.reported_at AS deposit_reported_at,
                     po.public_id AS payout_public_id, po.status AS payout_status,
                     po.provider_reference AS payout_provider_reference, po.paid_at AS payout_paid_at
              FROM {{%remittances}} r
@@ -263,8 +268,18 @@ final class RemittanceRepository
         return $this->db->createCommand(
             'SELECT r.public_id, r.reference, r.direction, r.send_amount, r.send_currency,
                     r.receive_amount, r.receive_currency, r.total_debit_amount, r.status, r.compliance_status,
-                    r.created_at, r.updated_at
+                    r.created_at, r.updated_at,
+                    d.public_id AS deposit_public_id,
+                    d.status AS deposit_status,
+                    d.payment_reference
              FROM {{%remittances}} r
+             LEFT JOIN LATERAL (
+                 SELECT public_id, status, payment_reference
+                 FROM {{%deposit_requests}}
+                 WHERE remittance_id = r.id
+                 ORDER BY created_at DESC
+                 LIMIT 1
+             ) d ON TRUE
              WHERE r.sender_user_id = :user_id
              ORDER BY r.created_at DESC',
             [':user_id' => $userId]
