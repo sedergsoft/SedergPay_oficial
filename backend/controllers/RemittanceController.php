@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace app\controllers;
 
 use app\Infrastructure\Remittance\RemittanceRepository;
+use app\Infrastructure\Remittance\RemittanceExpiryService;
 use app\Infrastructure\Auth\UserAuthenticator;
 use app\Infrastructure\Configuration\PlatformSettings;
+use app\Infrastructure\Compliance\KycDailyLimit;
 use app\Infrastructure\Identity\VerificationMailer;
 use Yii;
 use yii\filters\ContentNegotiator;
@@ -16,6 +18,7 @@ use yii\web\Controller;
 use yii\web\ForbiddenHttpException;
 use yii\web\NotFoundHttpException;
 use yii\web\Response;
+use yii\web\TooManyRequestsHttpException;
 use yii\web\UnprocessableEntityHttpException;
 
 final class RemittanceController extends Controller
@@ -32,8 +35,14 @@ final class RemittanceController extends Controller
         ];
     }
 
+    private function throttle(string $action, int $limit, int $windowSeconds): void
+    {
+        \app\Infrastructure\Security\RateLimiter::enforce($action, $limit, $windowSeconds);
+    }
+
     public function actionCreate(): array
     {
+        $this->throttle('remittance-create', 30, 600);
         if (!PlatformSettings::getBool(Yii::$app->db, 'operations.transfers_enabled')) {
             throw new ForbiddenHttpException('Transfers are temporarily disabled by the administrator');
         }
@@ -101,6 +110,18 @@ final class RemittanceController extends Controller
             throw new UnprocessableEntityHttpException('Unsupported payout method');
         }
 
+        // Limite diario para usuarios con el KYC sin verificar: se comprueba
+        // sobre la cotizacion (importe y moneda de envio).
+        try {
+            (new KycDailyLimit(Yii::$app->db))->assertWithinLimit(
+                $userId,
+                (string) $quote['send_amount'],
+                (string) $quote['send_currency']
+            );
+        } catch (\DomainException $exception) {
+            throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
+        }
+
         $direction = $repository->findDirection((int) $quote['source_country_id'], (int) $quote['destination_country_id']);
         $publicId = $this->generateUuid();
         $reference = 'REM-' . gmdate('YmdHis') . '-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
@@ -144,6 +165,18 @@ final class RemittanceController extends Controller
             throw $exception;
         }
 
+        try {
+            (new \app\Infrastructure\Notification\NotificationService(Yii::$app->db))->notifyUser(
+                $userId,
+                'remittance.created',
+                'Remesa creada',
+                'Tu remesa ' . $reference . ' fue creada y está pendiente de pago.',
+                ['remittance_public_id' => $publicId, 'reference' => $reference, 'status' => 'awaiting_payment']
+            );
+        } catch (\Throwable $exception) {
+            Yii::warning('Remittance created notification failed: ' . $exception->getMessage(), __METHOD__);
+        }
+
         Yii::$app->response->statusCode = 201;
         $detail = $repository->findForUser($publicId, $userId);
         if ($detail !== null) {
@@ -164,7 +197,10 @@ final class RemittanceController extends Controller
 
     public function actionIndex(): array
     {
-        return (new RemittanceRepository(Yii::$app->db))->listForUser($this->authenticatedUserId());
+        $userId = $this->authenticatedUserId();
+        (new RemittanceExpiryService(Yii::$app->db))->expireOverdue($userId);
+
+        return (new RemittanceRepository(Yii::$app->db))->listForUser($userId);
     }
 
     public function actionView(string $publicId): array
@@ -172,8 +208,10 @@ final class RemittanceController extends Controller
         if (!$this->isUuid($publicId)) {
             throw new NotFoundHttpException('Remittance not found');
         }
+        $userId = $this->authenticatedUserId();
+        (new RemittanceExpiryService(Yii::$app->db))->expireOverdue($userId);
         $remittance = (new RemittanceRepository(Yii::$app->db))
-            ->findForUser($publicId, $this->authenticatedUserId());
+            ->findForUser($publicId, $userId);
         if ($remittance === null) {
             throw new NotFoundHttpException('Remittance not found');
         }

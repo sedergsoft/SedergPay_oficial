@@ -1,0 +1,103 @@
+name: Deploy API standby to second UpCloud (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standby-vm-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Desplegar API + PostgreSQL réplica en UpCloud secundario
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparar acceso SSH
+        env:
+          SSH_KEY: ${{ secrets.STANDBY_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.STANDBY_DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::error::Faltan STANDBY_DEPLOY_SSH_KEY o STANDBY_DEPLOY_SSH_KNOWN_HOSTS."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/standby_key
+          chmod 600 ~/.ssh/standby_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Comprobar conectividad con el servidor standby
+        env:
+          DEPLOY_HOST: ${{ secrets.STANDBY_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.STANDBY_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/standby_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            'echo "Servidor standby: $(hostname)"; docker --version; docker compose version'
+
+      - name: Sincronizar código (rsync incremental)
+        env:
+          DEPLOY_HOST: ${{ secrets.STANDBY_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.STANDBY_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          rsync -az --delete \
+            --exclude '.git/' \
+            --exclude '.github/' \
+            --exclude 'frontend/node_modules/' \
+            --exclude 'frontend/dist/' \
+            --exclude 'backend/vendor/' \
+            --exclude 'backend/runtime/' \
+            --exclude 'docs/' \
+            --exclude '*.docx' \
+            --exclude '.env' \
+            --exclude '*.log' \
+            -e "ssh -i ~/.ssh/standby_key -o BatchMode=yes -o StrictHostKeyChecking=yes" \
+            ./ "$DEPLOY_USER@$DEPLOY_HOST:~/sederg-pay/"
+
+      - name: Restaurar .env del standby
+        env:
+          DEPLOY_HOST: ${{ secrets.STANDBY_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.STANDBY_DEPLOY_USER }}
+          DEPLOY_ENV: ${{ secrets.STANDBY_DEPLOY_ENV }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DEPLOY_ENV" ]; then
+            echo "::error::Falta el secret STANDBY_DEPLOY_ENV con la configuración del servidor standby."
+            exit 1
+          fi
+          printf '%s\n' "$DEPLOY_ENV" | ssh -i ~/.ssh/standby_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" 'umask 077; cat > ~/sederg-pay/.env; chmod 600 ~/sederg-pay/.env; echo ".env del standby restaurado"'
+
+      - name: Desplegar API standby
+        env:
+          DEPLOY_HOST: ${{ secrets.STANDBY_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.STANDBY_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/standby_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd ~/sederg-pay && bash cloudflare/standby/upcloud/deploy-standby.sh"
+
+      - name: Verificar /health del standby
+        env:
+          DEPLOY_HOST: ${{ secrets.STANDBY_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.STANDBY_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/standby_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd ~/sederg-pay && bash cloudflare/standby/upcloud/verify-standby.sh"

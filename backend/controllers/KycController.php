@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace app\controllers;
 
 use app\Infrastructure\Auth\UserAuthenticator;
+use app\Infrastructure\Compliance\KycDailyLimit;
+use app\Infrastructure\Identity\VerificationMailer;
 use app\Infrastructure\Kyc\KycDocumentSecurity;
 use Yii;
 use yii\filters\ContentNegotiator;
@@ -15,9 +17,13 @@ use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
 use yii\web\UnprocessableEntityHttpException;
 use yii\web\ServerErrorHttpException;
+use yii\web\TooManyRequestsHttpException;
 
 final class KycController extends Controller
 {
+    /** Tamaño máximo admitido para un documento KYC (5 MB). */
+    public const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
+
     public $enableCsrfValidation = false;
 
     public function behaviors(): array
@@ -26,6 +32,11 @@ final class KycController extends Controller
             'class' => ContentNegotiator::class,
             'formats' => ['application/json' => Response::FORMAT_JSON],
         ]];
+    }
+
+    private function throttle(string $action, int $limit, int $windowSeconds): void
+    {
+        \app\Infrastructure\Security\RateLimiter::enforce($action, $limit, $windowSeconds);
     }
 
     private function userId(): int
@@ -50,8 +61,11 @@ final class KycController extends Controller
             [':id' => $userId]
         )->queryOne();
 
+        // Limite diario de envios mientras el KYC no este verificado.
+        $dailyLimit = (new KycDailyLimit(Yii::$app->db))->status($userId);
+
         if ($case === false) {
-            return ['status' => 'not_started', 'documents' => []];
+            return ['status' => 'not_started', 'documents' => [], 'daily_limit' => $dailyLimit];
         }
 
         $case['documents'] = Yii::$app->db->createCommand(
@@ -61,12 +75,14 @@ final class KycController extends Controller
              ORDER BY created_at',
             [':id' => $userId]
         )->queryAll();
+        $case['daily_limit'] = $dailyLimit;
 
         return $case;
     }
 
     public function actionUploadDocument(): array
     {
+        $this->throttle('kyc-upload', 20, 600);
         $userId = $this->userId();
         $type = (string) Yii::$app->request->post('document_type', 'identity');
         if (!in_array($type, ['identity', 'address', 'selfie'], true)) {
@@ -75,6 +91,17 @@ final class KycController extends Controller
 
         $file = UploadedFile::getInstanceByName('file');
         if ($file === null || $file->error !== UPLOAD_ERR_OK || !is_file($file->tempName)) {
+            // PHP descarta la subida cuando el fichero supera upload_max_filesize
+            // o el cuerpo entero supera post_max_size. En ese caso hay que
+            // explicarlo al cliente en lugar de devolver un error generico.
+            $declared = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+            $tooLarge = $declared > self::MAX_DOCUMENT_BYTES
+                || ($file !== null && in_array((int) $file->error, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true));
+            if ($tooLarge) {
+                throw new UnprocessableEntityHttpException(
+                    'The document exceeds the maximum allowed size of 5 MB'
+                );
+            }
             throw new UnprocessableEntityHttpException('A valid document upload is required');
         }
 
@@ -208,8 +235,73 @@ final class KycController extends Controller
         return ['uploaded' => true, 'document_type' => $type, 'file_name' => basename($file->name)];
     }
 
+    /**
+     * Avisa por correo al cliente de que su expediente entro en revision y
+     * avisa a los administradores de que hay un expediente pendiente.
+     * Un fallo del correo no debe romper el envio del expediente.
+     */
+    private function notifyKycSubmitted(int $userId): void
+    {
+        $customerName = '';
+        $documents = 0;
+        try {
+            $user = Yii::$app->db->createCommand(
+                'SELECT u.email, p.first_name, p.last_name FROM {{%users}} u
+                 LEFT JOIN {{%user_profiles}} p ON p.user_id=u.id
+                 WHERE u.id=:id LIMIT 1',
+                [':id' => $userId]
+            )->queryOne();
+            if ($user === false || empty($user['email'])) {
+                return;
+            }
+            $name = trim((string) ($user['first_name'] ?? ''));
+            $customerName = trim((string) ($user['first_name'] ?? '') . ' ' . (string) ($user['last_name'] ?? ''));
+            if ($customerName === '') {
+                $customerName = (string) $user['email'];
+            }
+            $documents = (int) Yii::$app->db->createCommand(
+                'SELECT COUNT(*) FROM {{%kyc_documents}} WHERE kyc_case_id=(SELECT id FROM {{%kyc_cases}} WHERE user_id=:id)',
+                [':id' => $userId]
+            )->queryScalar();
+
+            (new VerificationMailer())->sendKycStatusChange(
+                (string) $user['email'],
+                $name !== '' ? $name : 'usuario',
+                'pending_review'
+            );
+        } catch (\Throwable $exception) {
+            Yii::warning('KYC submission notification failed: ' . $exception->getMessage(), __METHOD__);
+        }
+
+        try {
+            if ($customerName !== '') {
+                $this->notifyAdminsKycPending($customerName, $documents);
+            }
+        } catch (\Throwable $exception) {
+            Yii::warning('KYC admin notification failed: ' . $exception->getMessage(), __METHOD__);
+        }
+    }
+
+    /**
+     * Avisa a los administradores de que hay un expediente en revision.
+     */
+    private function notifyAdminsKycPending(string $customerName, int $documentCount): void
+    {
+        $admins = Yii::$app->db->createCommand(
+            'SELECT u.email, p.first_name FROM {{%users}} u
+             LEFT JOIN {{%user_profiles}} p ON p.user_id=u.id
+             WHERE u.role=:role ORDER BY u.id',
+            [':role' => 'admin']
+        )->queryAll();
+        if ($admins === []) {
+            return;
+        }
+        (new VerificationMailer())->sendKycReviewRequested($admins, $customerName, $documentCount);
+    }
+
     public function actionSubmit(): array
     {
+        $this->throttle('kyc-submit', 10, 600);
         $userId = $this->userId();
         $db = Yii::$app->db;
         $tx = $db->beginTransaction();
@@ -266,6 +358,21 @@ final class KycController extends Controller
             throw $exception;
         }
 
+        // Aviso al cliente de que su expediente ya esta en revision.
+        $this->notifyKycSubmitted($userId);
+        $this->notifyUserKycSubmitted($userId);
+
         return ['status' => 'pending_review'];
+    }
+
+    private function notifyUserKycSubmitted(int $userId): void
+    {
+        (new \app\Infrastructure\Notification\NotificationService(Yii::$app->db))->notifyUser(
+            $userId,
+            'kyc.submitted',
+            'Verificación KYC enviada',
+            'Tu expediente de verificación fue enviado y está pendiente de revisión.',
+            ['status' => 'pending_review']
+        );
     }
 }

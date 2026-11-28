@@ -1,0 +1,15 @@
+PROMPT PARA IA DE DESARROLLO — INTEGRACIÓN DEL SISTEMA DE LOGOS SEDERG_PAY
+
+Trabaja sobre el repositorio existente de SEDERG_PAY. Antes de modificar, inspecciona estructura, framework, componentes, rutas, assets, estilos, temas, PWA y usos actuales del logotipo. No rediseñes la marca ni alteres el isotipo aprobado de Stage 4: la identidad es el símbolo de flujo/ribbon azul-rojo, wordmark SEDERG_PAY (PAY en rojo) y lema “Tu remesa, más cerca.”. Usa los SVG suministrados como base; si los SVG necesitan refinamiento, mantén proporciones, geometría, colores y significado, y no sustituyas por una imagen rasterizada.
+
+1. Centraliza el sistema en un componente Logo (props recomendadas: variant, theme, size, showTagline, context) y un mapa único de assets. El componente debe resolver variante/contexto y nunca duplicar rutas hardcoded.
+2. Selección contextual: logo horizontal completo con lema en landing, páginas institucionales y pantallas amplias; horizontal sin lema en headers; símbolo solo en sidebar compacta, favicon, app/PWA, avatar y espacios muy pequeños; versión blanca/negativa en fondos navy, azul o fotografía oscura; versión navy/color en superficies claras; mono para impresión, restricciones de color o documentos. En tamaños reducidos, elimina wordmark y lema, no los comprimas.
+3. Implementa soporte para modo claro/oscuro, respetando contraste: superficie clara usa logo color/navy; superficie oscura usa variante negativa. Evita fondos transparentes incompatibles, deformación, recorte, efectos, sombras, recolor arbitrario, cambios de proporción o versiones pixeladas. Conserva margen de seguridad y tamaño mínimo legible.
+4. Reemplaza usos antiguos en navbar, sidebar, login/registro, dashboard, perfil, KYC, beneficiarios, transferencias, admin, estados de carga/error, footer y mobile. Ajusta responsive y evita saltos de layout.
+5. Actualiza favicon y PWA: iconos apropiados 16/32/48, favicon SVG, Apple touch icon 180, manifest 192/512, máscara si aplica. Utiliza símbolo, padding consistente y tiles cuando corresponda; no emplees el logo completo en favicon.
+6. Añade tokens de marca: navy #102A56, azul #2569D8, rojo #D93645, blanco #FFFFFF, gris #667085, fondo suave #EFF4FA. Montserrat para marca y Inter para interfaz (si ya existe una estrategia tipográfica, intégrala sin duplicar).
+7. Crea una guía breve en el repositorio: matriz de uso por fondo, tema, superficie y tamaños; alt text accesible; marca decorativa redundante con aria-hidden; uso prohibido de estirar, recolorear, recortar o añadir efectos.
+8. No cambies lógica de negocio, API, autenticación ni flujos de remesas.
+9. Ejecuta build, lint y tests disponibles. Revisa visualmente/mediante pruebas todos los contextos, tamaños móviles y temas. Corrige errores. Entrega resumen de archivos modificados, decisiones, comandos ejecutados y resultados; señala cualquier SVG que requiera aprobación de diseño.
+
+Realiza cambios de forma incremental, conserva el estilo existente del proyecto y evita reemplazos masivos no verificados.

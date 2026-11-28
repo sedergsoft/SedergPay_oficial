@@ -5,14 +5,15 @@ declare(strict_types=1);
 namespace app\Infrastructure\Security;
 
 use Yii;
-use yii\web\HttpException;
+use yii\web\TooManyRequestsHttpException;
 
 /**
- * Rate limiter basado en el sistema de archivos (sin dependencias externas).
+ * Limítador de intentos unificado.
  *
- * Almacena marcas de tiempo en `runtime/rate_limits/{endpoint}:{ipHash}` para
- * limitar intentos por dirección IP y endpoint. Ventana de 15 minutos, máximo
- * 5 intentos por ventana por defecto.
+ * `enforce()` usa la caché de Yii cuando está disponible (API usada por el
+ * backend consolidado) y `check()` usa archivos bajo runtime/rate_limits como
+ * respaldo sin dependencias externas (C-02). Así el límite sigue activo aunque
+ * la aplicación no tenga un componente de caché configurado.
  */
 final class RateLimiter
 {
@@ -30,13 +31,12 @@ final class RateLimiter
     }
 
     /**
-     * Registra un intento y lanza TooManyRequestsHttpException si se supera el límite.
+     * Registra un intento y devuelve 429 si se supera el límite.
      *
      * @param string $endpoint identificador del endpoint (ej. 'auth:login')
      * @param string $ip dirección IP del cliente
      * @param int $maxAttempts máximo de intentos permitidos en la ventana
      * @param int $windowSeconds duración de la ventana en segundos
-     * @throws TooManyRequestsHttpException
      */
     public function check(string $endpoint, string $ip, int $maxAttempts = self::MAX_ATTEMPTS, int $windowSeconds = self::WINDOW_SECONDS): void
     {
@@ -65,6 +65,49 @@ final class RateLimiter
 
         $attempts[] = $now;
         $this->saveAttempts($file, $attempts);
+    }
+
+    public static function enforce(string $action, int $defaultLimit, int $defaultWindowSeconds): void
+    {
+        $enabled = getenv('SEDERG_THROTTLE_ENABLED');
+        if ($enabled === '0' || $enabled === 'false') {
+            return;
+        }
+        $limit = self::envInt('SEDERG_THROTTLE_' . strtoupper(str_replace(['-', ':', '.'], '_', $action)) . '_LIMIT', $defaultLimit);
+        $windowSeconds = self::envInt('SEDERG_THROTTLE_' . strtoupper(str_replace(['-', ':', '.'], '_', $action)) . '_WINDOW', $defaultWindowSeconds);
+        $ip = (string) (Yii::$app->request->userIP ?? 'unknown');
+        $cache = Yii::$app->has('cache') ? Yii::$app->cache : null;
+        if ($cache === null) {
+            // Sin caché se mantiene la protección con el almacenamiento en archivos.
+            (new self())->check('throttle:' . $action, $ip, $limit, $windowSeconds);
+            return;
+        }
+        $key = 'throttle:' . $action . ':' . hash('sha256', $ip);
+        $entry = $cache->get($key);
+        $count = 1;
+        if (is_array($entry) && isset($entry['count'], $entry['reset']) && (int) $entry['reset'] > time()) {
+            $count = (int) $entry['count'] + 1;
+            $windowSeconds = max(1, (int) $entry['reset'] - time());
+        }
+        $cache->set($key, ['count' => $count, 'reset' => time() + $windowSeconds], $windowSeconds);
+        if ($count > $limit) {
+            Yii::warning(['throttle_exceeded' => $action, 'ip' => $ip], 'security');
+            $retryAfter = min(300, $windowSeconds);
+            if (Yii::$app->has('response')) {
+                Yii::$app->response->headers->set('Retry-After', (string) $retryAfter);
+            }
+            throw new TooManyRequestsHttpException('Too many attempts. Please try again later.');
+        }
+    }
+
+    private static function envInt(string $name, int $default): int
+    {
+        $value = getenv($name);
+        if ($value === false || $value === '') {
+            return $default;
+        }
+        $int = (int) $value;
+        return $int > 0 ? $int : $default;
     }
 
     private function sanitizeKey(string $key): string
