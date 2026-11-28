@@ -1,0 +1,78 @@
+name: Run database migrations (TiDB Cloud)
+
+# Solo ejecucion manual: los secretos nunca se exponen a triggers de push/PR.
+on:
+  workflow_dispatch:
+
+# Minimo privilegio: el job no necesita escribir nada del repositorio.
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    container: php:8.3-cli
+    steps:
+      # Action fijada por SHA de commit (hardening de supply chain)
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install PostgreSQL driver and tooling
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libzip-dev unzip libpq-dev git
+          docker-php-ext-install bcmath pdo_pgsql zip
+          rm -rf /var/lib/apt/lists/*
+
+      # composer no viene preinstalado en la imagen php:8.3-cli
+      - name: Install Composer
+        run: |
+          php -r "copy('https://getcomposer.org/installer', '/tmp/composer-setup.php');"
+          php /tmp/composer-setup.php --install-dir=/usr/local/bin --filename=composer
+          php -r "unlink('/tmp/composer-setup.php');"
+          composer --version
+
+      - name: Install dependencies
+        working-directory: backend
+        env:
+          COMPOSER_ALLOW_SUPERUSER: '1'
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      # Guardiola: falla con mensaje claro si falta un secreto, sin imprimir valores.
+      - name: Check required secrets are configured
+        env:
+          SEDERG_DB_HOST: ${{ secrets.SEDERG_DB_HOST }}
+          SEDERG_DB_PORT: ${{ secrets.SEDERG_DB_PORT }}
+          SEDERG_DB_NAME: ${{ secrets.SEDERG_DB_NAME }}
+          SEDERG_DB_USER: ${{ secrets.SEDERG_DB_USER }}
+          SEDERG_DB_PASSWORD: ${{ secrets.SEDERG_DB_PASSWORD }}
+        run: |
+          fail="0"
+          test -n "$SEDERG_DB_HOST"     || { echo "::error::Falta el secreto SEDERG_DB_HOST"; fail="1"; }
+          test -n "$SEDERG_DB_PORT"     || { echo "::error::Falta el secreto SEDERG_DB_PORT"; fail="1"; }
+          test -n "$SEDERG_DB_NAME"     || { echo "::error::Falta el secreto SEDERG_DB_NAME"; fail="1"; }
+          test -n "$SEDERG_DB_USER"     || { echo "::error::Falta el secreto SEDERG_DB_USER"; fail="1"; }
+          test -n "$SEDERG_DB_PASSWORD" || { echo "::error::Falta el secreto SEDERG_DB_PASSWORD"; fail="1"; }
+          test "$fail" = "0" || exit 1
+
+      - name: Run migrations
+        working-directory: backend
+        run: php yii migrate --migrationPath=@app/migrations --interactive=0
+        env:
+          # DSN ensamblado a partir de secretos discretos (pgwire de TiDB Cloud)
+          SEDERG_DB_DSN: pgsql:host=${{ secrets.SEDERG_DB_HOST }};port=${{ secrets.SEDERG_DB_PORT }};dbname=${{ secrets.SEDERG_DB_NAME }};sslmode=require
+          SEDERG_DB_USER: ${{ secrets.SEDERG_DB_USER }}
+          SEDERG_DB_PASSWORD: ${{ secrets.SEDERG_DB_PASSWORD }}
+
+      # Idempotencia: una segunda pasada no debe detectar migraciones nuevas.
+      - name: Verify migrations are idempotent
+        working-directory: backend
+        run: |
+          output=$(php yii migrate --migrationPath=@app/migrations --interactive=0 2>&1)
+          echo "$output"
+          echo "$output" | grep -q "No new migrations found" \
+            && echo "OK: esquema al dia (idempotente)" \
+            || { echo "::error::Quedaron migraciones pendientes en la segunda pasada"; exit 1; }
+        env:
+          SEDERG_DB_DSN: pgsql:host=${{ secrets.SEDERG_DB_HOST }};port=${{ secrets.SEDERG_DB_PORT }};dbname=${{ secrets.SEDERG_DB_NAME }};sslmode=require
+          SEDERG_DB_USER: ${{ secrets.SEDERG_DB_USER }}
+          SEDERG_DB_PASSWORD: ${{ secrets.SEDERG_DB_PASSWORD }}

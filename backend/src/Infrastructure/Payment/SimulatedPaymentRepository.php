@@ -6,6 +6,7 @@ namespace app\Infrastructure\Payment;
 
 use app\Domain\Ledger\DoubleEntryValidator;
 use app\Domain\Remittance\RemittanceStateMachine;
+use app\Infrastructure\Accounting\AccountingRepository;
 use yii\db\Connection;
 use yii\db\JsonExpression;
 use yii\db\Transaction;
@@ -161,6 +162,7 @@ final class SimulatedPaymentRepository
             'reason' => 'Simulated deposit confirmed; pending compliance review',
         ])->execute();
         $this->postDepositLedger($remittance, $transactionId);
+        (new AccountingRepository($this->db))->postFundsReceived((int) $remittance['id'], $transaction);
     }
 
     private function postDepositLedger(array $remittance, int $bankTransactionId): void
