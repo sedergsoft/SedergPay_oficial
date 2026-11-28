@@ -1,6 +1,8 @@
 # Runbook: standby completo en Cloudflare — SEDERG_PAY
 
 > Estado: **configuración preparada, no desplegada**. No se han tocado DNS, UpCloud ni el entorno productivo.
+>
+> Checklist de GitHub: `cloudflare/GITHUB_SETUP.md`.
 
 ## 1. Arquitectura acordada
 

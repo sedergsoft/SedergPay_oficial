@@ -24,6 +24,14 @@ jobs:
         working-directory: cloudflare/standby
         run: npm install --no-audit --no-fund
 
+      - name: Validate placeholders
+        working-directory: cloudflare/standby
+        run: |
+          if grep -n "REPLACE_WITH_" wrangler.jsonc; then
+            echo "::error::Reemplaza los placeholders de wrangler.jsonc antes de desplegar"
+            exit 1
+          fi
+
       - name: Deploy Worker and Container
         working-directory: cloudflare/standby
         env:
