@@ -51,9 +51,54 @@ final class PlatformSettings
                 'type' => 'integer', 'default' => '20', 'min' => '1', 'max' => '100',
                 'label' => 'Máximo de beneficiarios por usuario', 'category' => 'operations',
             ],
+            'operations.payment_window_hours' => [
+                'type' => 'integer',
+                'default' => getenv('SEDERG_PAYMENT_WINDOW_HOURS') ?: '6',
+                'min' => '1', 'max' => '168',
+                'label' => 'Ventana para recibir el depósito antes de cancelar la remesa (horas)',
+                'category' => 'operations',
+            ],
             'security.verification_token_ttl_minutes' => [
                 'type' => 'integer', 'default' => '30', 'min' => '5', 'max' => '1440',
                 'label' => 'Expiración del enlace de verificación (minutos)', 'category' => 'security',
+            ],
+            'appearance.theme' => [
+                'type' => 'enum', 'default' => 'light',
+                'options' => ['light', 'dark', 'aurora', 'aurora-dark'],
+                'label' => 'Tema visual de la plataforma', 'category' => 'appearance',
+            ],
+            'chart.show_admin_rates' => [
+                'type' => 'boolean', 'default' => 'true',
+                'label' => 'Mostrar tasas definidas por el administrador', 'category' => 'chart',
+            ],
+            'chart.show_legend' => [
+                'type' => 'boolean', 'default' => 'true',
+                'label' => 'Mostrar leyenda (oficial / administrador)', 'category' => 'chart',
+            ],
+            'chart.show_hover' => [
+                'type' => 'boolean', 'default' => 'true',
+                'label' => 'Mostrar valor al pasar el cursor', 'category' => 'chart',
+            ],
+            'chart.show_crosshair' => [
+                'type' => 'boolean', 'default' => 'true',
+                'label' => 'Mostrar línea guía (crosshair)', 'category' => 'chart',
+            ],
+            'chart.show_admin_markers' => [
+                'type' => 'boolean', 'default' => 'true',
+                'label' => 'Mostrar marcadores de ajustes manuales', 'category' => 'chart',
+            ],
+            'chart.history_days' => [
+                'type' => 'integer', 'default' => '60', 'min' => '7', 'max' => '365',
+                'label' => 'Días de historial del gráfico', 'category' => 'chart',
+            ],
+            'chart.default_pair' => [
+                'type' => 'enum', 'default' => 'RUB_CUP',
+                'options' => ['RUB_CUP', 'CUP_RUB'],
+                'label' => 'Par de monedas por defecto', 'category' => 'chart',
+            ],
+            'chart.height' => [
+                'type' => 'integer', 'default' => '220', 'min' => '120', 'max' => '480',
+                'label' => 'Altura del gráfico (px)', 'category' => 'chart',
             ],
         ];
     }
@@ -121,15 +166,20 @@ final class PlatformSettings
             $validated[$key] = $normalized;
         }
         if (($validated['pricing.exchange_rate_source'] ?? null) === 'admin_override') {
-            $manualRateExists = (int) $db->createCommand(
-                'SELECT COUNT(*) FROM {{%exchange_rates}}
-                 WHERE (base_currency = :base1 AND quote_currency = :quote1 OR base_currency = :base2 AND quote_currency = :quote2)
-                   AND source = :source AND valid_from <= CURRENT_TIMESTAMP
-                   AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP)',
-                [':base1' => 'RUB', ':quote1' => 'CUP', ':base2' => 'CUP', ':quote2' => 'RUB', ':source' => 'admin_override']
-            )->queryScalar();
-            if ($manualRateExists === 0) {
-                throw new DomainException('No hay una tasa manual guardada para activar.');
+            $missing = [];
+            foreach ([['RUB', 'CUP'], ['CUP', 'RUB']] as [$base, $quote]) {
+                $exists = (int) $db->createCommand(
+                    'SELECT COUNT(*) FROM {{%exchange_rates}}
+                     WHERE base_currency = :base AND quote_currency = :quote
+                       AND source = :source AND valid_until IS NULL',
+                    [':base' => $base, ':quote' => $quote, ':source' => 'admin_override']
+                )->queryScalar();
+                if ($exists === 0) {
+                    $missing[] = $base . '/' . $quote;
+                }
+            }
+            if ($missing !== []) {
+                throw new DomainException('No hay una tasa manual activa para: ' . implode(', ', $missing) . '. Defina una tasa manual para cada par o use la selección por par en Control de mercado.');
             }
         }
 
@@ -153,6 +203,19 @@ final class PlatformSettings
                 'value_type' => $definition['type'],
                 'updated_by_user_id' => $userId,
             ])->execute();
+            if ($key === 'pricing.exchange_rate_source' && in_array($value, ['official', 'admin_override'], true)) {
+                foreach (['RUB_CUP', 'CUP_RUB'] as $pair) {
+                    $db->createCommand()->upsert('{{%platform_settings}}', [
+                        'setting_key' => 'pricing.exchange_rate_source_' . $pair,
+                        'setting_value' => $value,
+                        'value_type' => 'enum',
+                        'updated_by_user_id' => $userId,
+                    ], [
+                        'setting_value' => $value,
+                        'updated_by_user_id' => $userId,
+                    ])->execute();
+                }
+            }
         }
 
         return ['before' => $before, 'after' => $validated, 'settings' => self::all($db)];

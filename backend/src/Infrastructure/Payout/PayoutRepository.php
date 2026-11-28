@@ -6,6 +6,7 @@ namespace app\Infrastructure\Payout;
 
 use app\Domain\Ledger\DoubleEntryValidator;
 use app\Domain\Remittance\RemittanceStateMachine;
+use app\Infrastructure\Accounting\AccountingRepository;
 use yii\db\Connection;
 use yii\db\JsonExpression;
 use yii\db\Transaction;
@@ -117,6 +118,7 @@ final class PayoutRepository
             'finished_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
         ])->execute();
         $this->postLedger($remittance, $order['id']);
+        (new AccountingRepository($this->db))->postPayoutDelivered((int) $remittance['id'], $transaction);
 
         $this->transition((int) $remittance['id'], 'payout_pending', 'paid', 'Simulated payout completed', [
             'paid_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
