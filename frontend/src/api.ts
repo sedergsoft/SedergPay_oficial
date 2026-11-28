@@ -4,7 +4,14 @@ export const isDevelopmentAuth = authMode === 'development';
 
 function authHeaders(userId?: string): Record<string, string> {
   if (authMode === 'development') {
-    return userId ? { 'X-User-Public-Id': userId } : {};
+    // In sandbox, prefer the authenticated component identity and fall back to
+    // the same persisted public ID used to restore the session after reload.
+    // Never send an authenticated API request without an identity header.
+    const publicId = (userId ?? '').trim() || (localStorage.getItem('sederg_user') ?? '').trim();
+    if (!publicId) {
+      throw new Error('La sesión de desarrollo no contiene una identidad. Cierra sesión e inicia sesión nuevamente.');
+    }
+    return { 'X-User-Public-Id': publicId };
   }
   const token = localStorage.getItem('sederg_access_token');
   if (!token) {
@@ -65,12 +72,35 @@ export type Quote = {
 export type ExchangeRate = {
   base_currency: string;
   quote_currency: string;
+  base_amount?: string;
+  quote_amount?: string;
   rate: string;
+  previous_rate?: string | null;
+  variation_absolute?: string | null;
+  variation_percent?: string | null;
+  variation_direction?: 'up' | 'down' | 'flat' | 'unknown';
   source: string;
   source_label: string;
+  source_type?: 'official' | 'administrative';
+  source_type_label?: string;
+  source_url?: string | null;
+  provenance?: string | null;
+  active_source?: 'official' | 'admin_override';
   effective_date: string;
-  source_url: string | null;
+  updated_at?: string;
+  valid_from?: string;
   manual_override: boolean;
+  stale?: boolean;
+  stale_reason?: string | null;
+  previous_effective_date?: string;
+  previous_updated_at?: string | null;
+};
+
+export type ExchangeRateHistoryPoint = {
+  rate: string;
+  source: string;
+  effective_date: string;
+  valid_until: string | null;
 };
 
 export type Remittance = {
@@ -78,6 +108,7 @@ export type Remittance = {
   reference: string;
   direction: string;
   send_amount: string;
+  total_debit_amount?: string;
   send_currency: string;
   receive_amount: string;
   receive_currency: string;
@@ -86,7 +117,21 @@ export type Remittance = {
   created_at?: string;
   updated_at?: string;
   payment_qr_payload?: string | null;
-  payment_instructions?: Record<string, string | null>;
+  payment_qr_type?: string | null;
+  payment_method_code?: string | null;
+  payee_phone?: string | null;
+  deposit_public_id?: string | null;
+  deposit_status?: string | null;
+  payment_reference?: string | null;
+  deposit_expected_amount?: string | null;
+  deposit_currency?: string | null;
+  deposit_expires_at?: string | null;
+  deposit_funding_method_code?: string | null;
+  deposit_transfer_reference?: string | null;
+  deposit_reported_amount?: string | null;
+  deposit_reported_transfer_date?: string | null;
+  deposit_reported_at?: string | null;
+  payment_instructions?: Record<string, any>;
   receipt_email_sent?: boolean;
 };
 
@@ -124,14 +169,25 @@ export type RemittanceDetail = Remittance & {
   state_events: Array<{ from_status: string | null; to_status: string; reason: string; created_at: string }>;
 };
 
+export type UserRole = 'customer' | 'admin' | 'remittance_manager';
+
 export type User = {
   public_id: string;
   email: string;
   first_name: string;
   last_name: string;
-  role: 'customer' | 'admin';
+  role: UserRole;
   status: string;
+  two_factor_enabled?: boolean;
 };
+
+export type LoginChallenge = { requires_2fa: true; challenge: string; public_id: string };
+export type LoginResult = User | LoginChallenge;
+export const isLoginChallenge = (value: LoginResult): value is LoginChallenge => (value as LoginChallenge).requires_2fa === true;
+
+export type SecurityStatus = { public_id: string; email: string; two_factor_enabled: boolean; password_change_available: boolean };
+export type TwoFactorSetup = { secret: string; otpauth_uri: string };
+export type TwoFactorConfirmResult = { enabled: boolean; recovery_codes: string[] };
 
 export type AdminOperation = Remittance & {
   customer_email: string;
@@ -144,7 +200,7 @@ export type AdminUser = {
   public_id: string;
   email: string;
   phone_e164: string | null;
-  role: 'customer' | 'admin';
+  role: UserRole;
   status: string;
   email_verified_at: string | null;
   created_at: string;
@@ -169,14 +225,200 @@ export type AdminDashboard = {
   total_remittances: number;
 };
 
+export type AdminSummary = {
+  scope: 'platform';
+  totals: Record<string, number>;
+  users_by_role: Array<{ role: UserRole; total: number }>;
+  amounts: {
+    sent: Array<{ currency: string; amount: string }>;
+    received: Array<{ currency: string; amount: string }>;
+    fees: Array<{ currency: string; amount: string }>;
+  };
+  directions: AdminDashboard['directions'];
+  statuses: AdminDashboard['statuses'];
+  recent_operations: Array<{
+    public_id: string;
+    reference: string;
+    send_amount: string;
+    send_currency: string;
+    receive_amount: string;
+    receive_currency: string;
+    status: string;
+    created_at: string;
+    customer_email: string;
+    customer_name: string;
+  }>;
+};
+
+export type AccountingAccount = {
+  code: string;
+  name: string;
+  account_type: string;
+  currency: string;
+  balance: string;
+  role: string;
+};
+
+export type AccountingTotals = {
+  cash: string;
+  commission: string;
+  clearing: string;
+  total: string;
+};
+
+export type AccountingConsolidated = {
+  currency: string;
+  rate_cup_rub: string | null;
+  total_rub: string | null;
+};
+
+export type AccountingDeposit = {
+  public_id: string;
+  amount: string;
+  currency_code: string;
+  description: string | null;
+  created_at: string;
+  account_code: string;
+  account_name: string;
+  actor_email: string;
+};
+
+export type AccountingOverview = {
+  accounts: AccountingAccount[];
+  balances: Record<string, string>;
+  totals: Record<'RUB' | 'CUP', AccountingTotals>;
+  consolidated: AccountingConsolidated;
+  deposits: AccountingDeposit[];
+};
+
+export type AccountingEntry = {
+  account_code: string;
+  direction: string;
+  amount: string;
+  currency: string;
+};
+
+export type AccountingMovement = {
+  id: number;
+  event_type: 'funds_received' | 'payout_delivered' | 'reversal' | 'deposit';
+  status: string;
+  reason: string | null;
+  created_at: string;
+  reference: string;
+  description: string;
+  remittance_public_id: string | null;
+  remittance_reference: string | null;
+  remittance_status: string | null;
+  direction: string | null;
+  send_amount: string | null;
+  send_currency: string | null;
+  receive_amount: string | null;
+  receive_currency: string | null;
+  exchange_rate: string | null;
+  fee_amount: string | null;
+  fee_currency: string | null;
+  total_debit_amount: string | null;
+  deposit_amount: string | null;
+  deposit_currency: string | null;
+  deposit_account_code: string | null;
+  reverses_reference: string | null;
+  entries: AccountingEntry[];
+};
+
+export type AccountingAuditNote = {
+  id: number;
+  note: string;
+  author: string;
+  created_at: string;
+};
+
+export type AccountingAuditItem = {
+  public_id: string;
+  reference: string;
+  direction: string;
+  status: string;
+  send_amount: string;
+  send_currency: string;
+  receive_amount: string;
+  receive_currency: string;
+  exchange_rate: string;
+  fee_amount: string;
+  fee_currency: string;
+  created_at: string;
+  flag_reason: string | null;
+  flagged_at: string | null;
+  notes_count: number;
+  notes: AccountingAuditNote[];
+};
+
+export type AccountingTransfer = {
+  public_id: string;
+  payment_reference: string;
+  expected_amount: string;
+  currency_code: string;
+  status: string;
+  created_at: string;
+  expires_at: string | null;
+  qr_type: string | null;
+  transfer_reference: string | null;
+  reported_amount: string | null;
+  reported_transfer_date: string | null;
+  reported_at: string | null;
+  remittance_public_id: string;
+  remittance_reference: string;
+  remittance_status: string;
+  sender_email: string | null;
+};
+
+export type AccountingMovementFilters = {
+  event_type?: string;
+  remittance?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export type FundingMethod = { code: string; name: string; method_type: string; provider_code: string | null; supports_dynamic_qr: boolean | number; requires_reference: boolean | number; country_code?: string; currency_code?: string; is_active?: boolean | number; configuration?: Record<string, unknown> | null };
+export type FundingAccount = { public_id: string; country_code: string; currency_code: string; bank_code: string; bank_name: string; account_holder_name: string; legal_entity_name: string | null; account_type: string; account_mask: string; routing_mask: string | null; confirmation_phone: string | null; environment: string; status: string; notes: string | null; methods: string | null };
+
 export type PlatformSetting = {
   key: string;
   value: string | number | boolean;
   type: 'decimal' | 'integer' | 'boolean' | 'enum';
   options?: string[] | null;
   label: string;
-  category: 'pricing' | 'operations' | 'security';
+  category: 'pricing' | 'operations' | 'security' | 'appearance' | 'chart';
   updated_at: string | null;
+};
+
+export type AppNotification = {
+  public_id: string;
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown> | null;
+  is_read: boolean;
+  read_at: string | null;
+  created_at: string;
+};
+
+export class ApiError extends Error {
+  status: number;
+  body: Record<string, unknown>;
+  constructor(message: string, status: number, body: Record<string, unknown>) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/** True cuando el backend pide verificar el correo antes de iniciar sesion. */
+export const isEmailVerificationRequired = (error: unknown): boolean => {
+  if (!(error instanceof ApiError)) return false;
+  return error.body?.email_verification_required === true
+    || /verify your email/i.test(error.message || '');
 };
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -193,15 +435,27 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(body.message ?? body.name ?? `HTTP ${response.status}`);
+    throw new ApiError(body.message ?? body.name ?? `HTTP ${response.status}`, response.status, body);
   }
   return body as T;
 }
 
 export const api = {
-  login: (email: string, password: string) => request<User>('/api/v1/auth/login', {
+  login: (email: string, password: string) => request<LoginResult>('/api/v1/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email, password }),
+  }),
+  login2FA: (challenge: string, code: string) => request<User>('/api/v1/auth/2fa/login-verify', {
+    method: 'POST',
+    body: JSON.stringify({ challenge, code }),
+  }),
+  forgotPassword: (email: string) => request<{ sent: boolean; dev_reset_token?: string; dev_reset_url?: string; mail_warning?: string }>('/api/v1/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  }),
+  resetPassword: (email: string, token: string, password: string) => request<{ reset: boolean }>('/api/v1/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ email, token, password }),
   }),
   me: (userId: string) => request<User>('/api/v1/auth/me', {
     headers: authHeaders(userId),
@@ -210,7 +464,7 @@ export const api = {
     method: 'POST',
     body: JSON.stringify({ email, token }),
   }),
-  resendVerification: (email: string) => request<{ verification_sent: boolean }>('/api/v1/auth/resend-verification', {
+  resendVerification: (email: string) => request<{ verification_sent: boolean; dev_verification_token?: string; dev_verification_url?: string; mail_warning?: string }>('/api/v1/auth/resend-verification', {
     method: 'POST',
     body: JSON.stringify({ email }),
   }),
@@ -225,13 +479,24 @@ export const api = {
   submitKyc: (userId: string) => request<KycCase>('/api/v1/kyc/submit', { method: 'POST', headers: authHeaders(userId), body: '{}' }),
   uploadKycDocument: async (userId: string, file: File, documentType: string) => { const form = new FormData(); form.append('file', file); form.append('document_type', documentType); const headers = authHeaders(userId); const response = await fetch(`${apiBase}/api/v1/kyc/documents`, { method: 'POST', headers, body: form }); const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.message ?? `HTTP ${response.status}`); return body; },
   adminKycDocuments: (userId: string, publicId: string) => request<{ documents: Array<{ public_id: string; document_type: string; original_name: string; mime_type: string; file_size: number }> }>('/api/v1/admin/kyc/' + publicId + '/documents', { headers: authHeaders(userId) }),
-  downloadKycDocument: async (userId: string, publicId: string) => { const response = await fetch(apiBase + '/api/v1/admin/kyc/documents/' + publicId, { headers: authHeaders(userId) }); if (!response.ok) throw new Error('No se pudo descargar el documento KYC'); return await response.blob(); },
+  downloadKycDocument: async (userId: string, publicId: string) => {
+    const response = await fetch(apiBase + '/api/v1/admin/kyc/documents/' + publicId, { headers: authHeaders(userId) });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({} as { message?: string }));
+      const reason = body.message ?? `HTTP ${response.status}`;
+      throw new Error(reason === 'KYC file is unavailable'
+        ? 'El archivo ya no está disponible en el servidor (documento antiguo no almacenado). El cliente debe volver a subirlo.'
+        : `No se pudo descargar el documento KYC: ${reason}`);
+    }
+    return await response.blob();
+  },
   adminKyc: (userId: string) => request<{ cases: AdminKycCase[] }>('/api/v1/admin/kyc', { headers: authHeaders(userId) }),
   reviewKyc: (userId: string, publicId: string, decision: 'approved' | 'rejected' | 'more_information', reason: string) => request<KycCase>(`/api/v1/admin/kyc/${publicId}/review`, { method: 'POST', headers: authHeaders(userId), body: JSON.stringify({ decision, reason }) }),
   beneficiaries: (userId: string) => request<Beneficiary[]>('/api/v1/beneficiaries', {
     headers: authHeaders(userId),
   }),
   updateBeneficiary: (userId: string, publicId: string, body: Record<string, unknown>) => request<Beneficiary>('/api/v1/beneficiaries/' + publicId, { method: 'PUT', headers: authHeaders(userId), body: JSON.stringify(body) }),
+  deleteBeneficiary: (userId: string, publicId: string) => request<{ public_id: string; status: string }>('/api/v1/beneficiaries/' + publicId, { method: 'DELETE', headers: authHeaders(userId) }),
   createBeneficiary: (userId: string, body: Record<string, unknown>) => request<Beneficiary>('/api/v1/beneficiaries', {
     method: 'POST',
     headers: { ...authHeaders(userId), 'Idempotency-Key': `beneficiary-${crypto.randomUUID()}` },
@@ -248,16 +513,73 @@ export const api = {
   remittance: (userId: string, publicId: string) => request<RemittanceDetail>('/api/v1/remittances/' + publicId, {
     headers: authHeaders(userId),
   }),
+  fundingMethods: (userId: string, countryCode: string, direction?: string) => request<{ methods: FundingMethod[]; environment: string }>(`/api/v1/funding-methods/${countryCode}${direction ? `?direction=${encodeURIComponent(direction)}` : ''}`, { headers: authHeaders(userId) }),
+  adminFundingMethods: (userId: string) => request<{ methods: FundingMethod[] }>('/api/v1/admin/funding-methods', { headers: authHeaders(userId) }),
+  updateFundingMethod: (userId: string, code: string, isActive: boolean, configuration?: Record<string, unknown>) => request<{ code: string; is_active: boolean; configuration?: Record<string, unknown> | null }>(`/api/v1/admin/funding-methods/${code}`, { method: 'PUT', headers: authHeaders(userId), body: JSON.stringify({ is_active: isActive, ...(configuration ? { configuration } : {}) }) }),
+  adminFundingAccounts: (userId: string) => request<{ accounts: FundingAccount[] }>('/api/v1/admin/funding-accounts', { headers: authHeaders(userId) }),
+  createFundingAccount: (userId: string, body: Record<string, unknown>) => request<{ public_id: string; account_mask: string; routing_mask?: string | null; confirmation_phone?: string | null; methods?: string | null; status: string; environment: string }>('/api/v1/admin/funding-accounts', { method: 'POST', headers: authHeaders(userId), body: JSON.stringify(body) }),
+  updateFundingAccount: (userId: string, publicId: string, body: Record<string, unknown>) => request<{ public_id: string; status: string; account_mask: string; routing_mask: string | null; confirmation_phone: string | null; methods: string | null }>(`/api/v1/admin/funding-accounts/${publicId}`, { method: 'PUT', headers: authHeaders(userId), body: JSON.stringify(body) }),
+  updateUserRole: (userId: string, publicId: string, role: UserRole) => request<{ public_id: string; role: UserRole }>(`/api/v1/admin/users/${publicId}/role`, {
+    method: 'PUT', headers: authHeaders(userId), body: JSON.stringify({ role }),
+  }),
+  accountingOverview: (userId: string) => request<AccountingOverview>('/api/v1/accounting/overview', { headers: authHeaders(userId) }),
+  accountingDeposit: (userId: string, body: { account_code: string; amount: string; description?: string }) => request<{
+    public_id: string;
+    account_code: string;
+    account_name: string;
+    amount: string;
+    currency: string;
+    description: string | null;
+    balance_after: string;
+    created_at: string;
+  }>('/api/v1/accounting/deposits', {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify(body),
+  }),
+  accountingMovements: (userId: string, filters: AccountingMovementFilters = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== '') query.set(key, String(value));
+    });
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{ items: AccountingMovement[] }>(`/api/v1/accounting/movements${suffix}`, { headers: authHeaders(userId) });
+  },
+  accountingAudit: (userId: string) => request<{ items: AccountingAuditItem[] }>('/api/v1/accounting/audit', { headers: authHeaders(userId) }),
+  accountingTransfers: (userId: string) => request<{ items: AccountingTransfer[] }>('/api/v1/accounting/transfers', { headers: authHeaders(userId) }),
+  reportTransferReceived: (userId: string, depositPublicId: string, body: { transfer_number: string; amount: string; transfer_date: string }) => request<{
+    deposit_public_id: string;
+    remittance_public_id: string;
+    payment_reference: string;
+    status: string;
+    transfer_number: string;
+    amount: string;
+    transfer_date: string;
+    already_received: boolean;
+  }>(`/api/v1/accounting/transfers/${depositPublicId}/received`, {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify(body),
+  }),
+  accountingAddNote: (userId: string, remittancePublicId: string, note: string) => request<{ id: number; note: string }>('/api/v1/accounting/audit/notes', {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify({ remittance_public_id: remittancePublicId, note }),
+  }),
+  accountingFlag: (userId: string, remittancePublicId: string, reason: string) => request<{ ok: boolean }>('/api/v1/accounting/audit/flag', {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify({ remittance_public_id: remittancePublicId, reason }),
+  }),
+  accountingUnflag: (userId: string, remittancePublicId: string) => request<{ ok: boolean }>('/api/v1/accounting/audit/unflag', {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify({ remittance_public_id: remittancePublicId }),
+  }),
   adminOperations: (userId: string) => request<AdminOperation[]>('/api/v1/admin/operations', {
     headers: authHeaders(userId),
   }),
   adminUsers: (userId: string) => request<AdminUser[]>('/api/v1/admin/users', {
     headers: authHeaders(userId),
   }),
-  adminRateHistory: (userId: string) => request<{ rates: AdminRate[] }>('/api/v1/admin/rates/history', {
-    headers: authHeaders(userId),
+  adminUserToggle: (userId: string, publicId: string) => request<{ public_id: string; status: string }>(`/api/v1/admin/users/${publicId}/toggle`, {
+    method: 'PUT',
+    headers: { ...authHeaders(userId), 'Idempotency-Key': `user-toggle-${crypto.randomUUID()}` },
   }),
   adminDashboard: (userId: string) => request<AdminDashboard>('/api/v1/admin/dashboard', {
+    headers: authHeaders(userId),
+  }),
+  adminSummary: (userId: string) => request<AdminSummary>('/api/v1/admin/summary', {
     headers: authHeaders(userId),
   }),
   adminSettings: (userId: string) => request<{ settings: PlatformSetting[] }>('/api/v1/admin/settings', {
@@ -268,26 +590,55 @@ export const api = {
     headers: authHeaders(userId),
     body: JSON.stringify({ settings }),
   }),
-  currentExchangeRate: () => request<ExchangeRate>('/api/v1/exchange-rates/current'),
-  setExchangeRateSource: (userId: string, source: 'official' | 'admin_override') => request<ExchangeRate>('/api/v1/admin/exchange-rate/source', {
+  currentExchangeRate: (base = 'RUB', quote = 'CUP') => request<ExchangeRate>(`/api/v1/exchange-rates/current?base=${base}&quote=${quote}`),
+  exchangeRateHistory: (base = 'RUB', quote = 'CUP', limit = 30) => request<{ base_currency: string; quote_currency: string; points: ExchangeRateHistoryPoint[] }>(`/api/v1/exchange-rates/history?base=${base}&quote=${quote}&limit=${limit}`),
+  platformAppearance: () => request<{ theme: string }>('/api/v1/platform/appearance'),
+  platformChartSettings: () => request<{
+    show_admin_rates: boolean;
+    show_legend: boolean;
+    show_hover: boolean;
+    show_crosshair: boolean;
+    show_admin_markers: boolean;
+    history_days: number;
+    default_pair: 'RUB_CUP' | 'CUP_RUB';
+    height: number;
+  }>('/api/v1/platform/chart'),
+  bothExchangeRates: () => Promise.all([
+    request<ExchangeRate>('/api/v1/exchange-rates/current?base=RUB&quote=CUP'),
+    request<ExchangeRate>('/api/v1/exchange-rates/current?base=CUP&quote=RUB'),
+  ]),
+  adminRateHistory: (userId: string, base = 'RUB', quote = 'CUP') => request<{ rates: AdminRate[] }>(`/api/v1/admin/rates/history?base=${base}&quote=${quote}`, {
+    headers: authHeaders(userId),
+  }),
+  setExchangeRateSource: (userId: string, source: 'official' | 'admin_override', base = 'RUB', quote = 'CUP') => request<ExchangeRate>('/api/v1/admin/exchange-rate/source', {
     method: 'PUT',
     headers: authHeaders(userId),
-    body: JSON.stringify({ source }),
+    body: JSON.stringify({ source, base, quote }),
   }),
-  setExchangeRate: (userId: string, rate: string) => request<ExchangeRate>('/api/v1/admin/exchange-rate', {
+  setExchangeRate: (userId: string, rate: string, base = 'RUB', quote = 'CUP') => request<ExchangeRate>('/api/v1/admin/exchange-rate', {
     method: 'POST',
     headers: authHeaders(userId),
-    body: JSON.stringify({ rate }),
+    body: JSON.stringify({ rate, base, quote }),
   }),
   createRemittance: (userId: string, body: Record<string, unknown>) => request<Remittance>('/api/v1/remittances', {
     method: 'POST',
     headers: { ...authHeaders(userId), 'Idempotency-Key': `remittance-${crypto.randomUUID()}` },
     body: JSON.stringify(body),
   }),
-  deposit: (userId: string, remittanceId: string) => request<{ public_id: string; payment_reference: string }>('/api/v1/remittances/' + remittanceId + '/deposit', {
+  deposit: (userId: string, remittanceId: string, methodCode: string, options?: { payeePhoneE164?: string; purpose?: string }) => request<{ public_id: string; payment_reference: string; qr_payload: string | null; qr_type: string; provider?: string; provider_payment_id?: string | null; confirmation_url?: string | null; account_mask: string; bank_name: string }>('/api/v1/remittances/' + remittanceId + '/deposit', {
     method: 'POST',
-    headers: { ...authHeaders(userId), 'Idempotency-Key': `deposit-${crypto.randomUUID()}` },
-    body: '{}',
+    // Clave por remesa + método: evita reutilizar una clave expirada de otro
+    // método (el backend la conserva y devolvería un conflicto).
+    headers: { ...authHeaders(userId), 'Idempotency-Key': `deposit-${remittanceId}-${methodCode}` },
+    body: JSON.stringify({ method_code: methodCode, ...(options?.payeePhoneE164 ? { payee_phone_e164: options.payeePhoneE164 } : {}), ...(options?.purpose ? { purpose: options.purpose } : {}) }),
+  }),
+  /** Verifica el retorno de YooKassa; el backend re-consulta la pasarela, no confía en la URL. */
+  yookassaReturn: (userId: string, depositId: string) => request<{
+    status: 'confirmed' | 'pending' | 'canceled' | 'failed';
+    deposit_public_id: string;
+    remittance_public_id: string;
+  }>('/api/v1/payments/yookassa/return/' + encodeURIComponent(depositId), {
+    headers: authHeaders(userId),
   }),
   confirmDeposit: (userId: string, depositId: string) => request(`/api/v1/deposits/${depositId}/simulate-confirmation`, {
     method: 'POST', headers: authHeaders(userId), body: '{}',
@@ -305,5 +656,22 @@ export const api = {
   reconcile: (userId: string, remittanceId: string) => request(`/api/v1/remittances/${remittanceId}/reconcile`, {
     method: 'POST', headers: { ...authHeaders(userId), 'Idempotency-Key': `reconcile-${crypto.randomUUID()}` },
     body: JSON.stringify({ notes: 'Sandbox exact match verified' }),
+  }),
+  notifications: (userId: string, limit = 50) => request<{ items: AppNotification[]; unread_count: number }>(`/api/v1/notifications?limit=${limit}`, { headers: authHeaders(userId) }),
+  notificationsUnreadCount: (userId: string) => request<{ unread_count: number }>('/api/v1/notifications/unread-count', { headers: authHeaders(userId) }),
+  markNotificationRead: (userId: string, publicId: string) => request<{ public_id: string; is_read: boolean }>(`/api/v1/notifications/${publicId}/read`, { method: 'POST', headers: authHeaders(userId), body: '{}' }),
+  markAllNotificationsRead: (userId: string) => request<{ ok: boolean }>('/api/v1/notifications/read-all', { method: 'POST', headers: authHeaders(userId), body: '{}' }),
+  securityStatus: (userId: string) => request<SecurityStatus>('/api/v1/account/security', { headers: authHeaders(userId) }),
+  changePassword: (userId: string, currentPassword: string, newPassword: string) => request<{ changed: boolean }>('/api/v1/account/security/change-password', {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  }),
+  twoFactorSetup: (userId: string) => request<TwoFactorSetup>('/api/v1/account/security/2fa/setup', {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify({}),
+  }),
+  twoFactorConfirm: (userId: string, code: string) => request<TwoFactorConfirmResult>('/api/v1/account/security/2fa/confirm', {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify({ code }),
+  }),
+  twoFactorDisable: (userId: string, password: string, code: string) => request<{ enabled: boolean }>('/api/v1/account/security/2fa/disable', {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify({ password, code }),
   }),
 };
