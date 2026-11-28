@@ -44,7 +44,7 @@ final class RegistrationController extends Controller
         if (getenv('SEDERG_AUTH_MODE') !== 'development') {
             throw new ForbiddenHttpException('Client registration must be provisioned through OIDC');
         }
-        (new RateLimiter())->check('registration:create', (string) Yii::$app->request->getUserIP(), 3, 900);
+        $this->throttle('registration-create', 3, 900);
         if (!PlatformSettings::getBool(Yii::$app->db, 'operations.registrations_enabled')) {
             throw new ForbiddenHttpException('New registrations are temporarily disabled by the administrator');
         }
