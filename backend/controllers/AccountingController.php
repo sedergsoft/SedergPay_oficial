@@ -230,6 +230,18 @@ final class AccountingController extends Controller
                 throw new UnprocessableEntityHttpException('La transferencia no está pendiente de recepción');
             }
 
+            $expectedAmount = bcadd((string) $row['expected_amount'], '0.00', 2);
+            $reportedAmount = bcadd($amount, '0.00', 2);
+            if (bccomp($reportedAmount, $expectedAmount, 2) !== 0) {
+                throw new UnprocessableEntityHttpException(sprintf(
+                    'El importe informado (%s %s) debe coincidir con el importe esperado (%s %s)',
+                    $reportedAmount,
+                    $row['currency_code'],
+                    $expectedAmount,
+                    $row['currency_code']
+                ));
+            }
+
             try {
                 (new RemittanceStateMachine())->assertCanTransition((string) $row['remittance_status'], 'compliance_review');
             } catch (\DomainException $exception) {

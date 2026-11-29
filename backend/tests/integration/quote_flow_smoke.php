@@ -295,6 +295,13 @@ assertTrue($retryDepositStatus === 200 && ($retryDeposit['public_id'] ?? null) =
 assertTrue($transfersStatus === 200, 'manager can list pending Cuba → Russia transfers');
 assertTrue(in_array($deposit['public_id'], array_column($transfersList['items'] ?? [], 'public_id'), true), 'pending TransferMóvil deposit appears in the manager queue');
 
+[$badReportStatus] = apiRequest('/api/v1/accounting/transfers/' . $deposit['public_id'] . '/received', [
+    'transfer_number' => 'TM-CI-BAD-AMOUNT',
+    'amount' => bcadd((string) $deposit['expected_amount'], '1.00', 2),
+    'transfer_date' => gmdate('Y-m-d'),
+], 'ci-transfer-report-bad-amount-20261128');
+assertTrue($badReportStatus === 422, 'manager cannot report a TransferMóvil deposit with an amount different from the expected amount');
+
 $reportPayload = [
     'transfer_number' => 'TM-CI-20261128-001',
     'amount' => $deposit['expected_amount'],
