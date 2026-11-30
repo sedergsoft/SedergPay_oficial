@@ -39,22 +39,38 @@ jobs:
             "$DEPLOY_USER@$DEPLOY_HOST" 'bash -s' <<'REMOTE'
           set -uo pipefail
           cd ~/sederg-pay
-          echo "=== compose ps ==="
-          docker compose -f docker-compose.yml -f docker-compose.production.yml ps || true
-          echo "=== clamav health ==="
-          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T clamav clamdscan --version || true
-          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T clamav sh -c "echo PING | nc -w 3 127.0.0.1 3310 || true" || true
-          echo "=== private storage ==="
-          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend sh -c "ls -ld /var/lib/sederg-private && touch /var/lib/sederg-private/.write_test && rm /var/lib/sederg-private/.write_test && echo writable" || true
+          echo "=== GD/KYC upload smoke ==="
+          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -r '
+            $gd = extension_loaded("gd");
+            echo "gd_loaded=" . ($gd?"1":"0") . PHP_EOL;
+            echo "imagecreatefromjpeg=" . (function_exists("imagecreatefromjpeg")?"1":"0") . PHP_EOL;
+            echo "finfo_open=" . (function_exists("finfo_open")?"1":"0") . PHP_EOL;
+            if (!$gd) { echo "NO_GD\n"; exit(0); }
+            $im = imagecreatetruecolor(120, 80);
+            $white = imagecolorallocate($im, 255,255,255);
+            imagefill($im,0,0,$white);
+            $path = "/tmp/kyc_test.jpg";
+            imagejpeg($im, $path, 90);
+            imagedestroy($im);
+            echo "test_jpg_bytes=" . filesize($path) . PHP_EOL;
+            require "/app/vendor/autoload.php";
+            require "/app/vendor/yiisoft/yii2/Yii.php";
+            $config = require "/app/config/web.php";
+            new yii\web\Application($config);
+            try {
+              \app\Infrastructure\Kyc\KycDocumentSecurity::validateAndScan($path, "image/jpeg");
+              echo "VALIDATE_SCAN=OK\n";
+            } catch (Throwable $e) {
+              echo "VALIDATE_SCAN=ERR:" . get_class($e) . ":" . $e->getMessage() . "\n";
+            }
+            @unlink($path);
+          ' 2>&1 || true
           echo "=== php upload limits ==="
-          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -r "echo ini_get('upload_max_filesize').PHP_EOL; echo ini_get('post_max_size').PHP_EOL; echo ini_get('file_uploads').PHP_EOL; echo ini_get('upload_tmp_dir').PHP_EOL;" || true
-          echo "=== php extensions gd/fileinfo ==="
-          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -m | grep -iE 'gd|fileinfo' || echo NO_GD_OR_FILEINFO
-          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -r "var_dump(function_exists('imagecreatefromjpeg')); var_dump(function_exists('finfo_open')); " || true
+          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -r "echo ini_get('upload_max_filesize').PHP_EOL; echo ini_get('post_max_size').PHP_EOL;" || true
           echo "=== kyc env presence (redacted) ==="
-          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -r "foreach(['SEDERG_PRIVATE_STORAGE_PATH','SEDERG_PII_KEY','SEDERG_CLAMD_HOST','SEDERG_KYC_REQUIRED','SEDERG_AUTH_MODE','SEDERG_ALLOW_DEV_HEADER_AUTH'] as \$k){ \$v=getenv(\$k); echo \$k.'='.(\$v===false||\$v===''?'MISSING':(strlen(\$v)>0?'set(len='.strlen(\$v).')':'MISSING')).PHP_EOL; }" || true
-          echo "=== recent backend logs (kyc/upload/clam/storage/gd) ==="
-          docker compose -f docker-compose.yml -f docker-compose.production.yml logs --tail=300 backend | grep -iE 'kyc|upload|clam|malware|private document|storage|encrypt|undefined function|Fatal|GD|imagecreate|Call to undefined' | tail -150 || true
+          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -r "foreach(['SEDERG_PRIVATE_STORAGE_PATH','SEDERG_PII_KEY','SEDERG_CLAMD_HOST','SEDERG_KYC_REQUIRED','SEDERG_AUTH_MODE'] as \$k){ \$v=getenv(\$k); echo \$k.'='.(\$v===false||\$v===''?'MISSING':(strlen(\$v)>0?'set(len='.strlen(\$v).')':'MISSING')).PHP_EOL; }" || true
+          echo "=== recent kyc errors ==="
+          docker compose -f docker-compose.yml -f docker-compose.production.yml logs --tail=300 backend | grep -iE 'kyc|upload|clam|malware|private document|storage|encrypt|undefined function|Fatal|GD|imagecreate|Call to undefined' | tail -60 || true
           REMOTE
           )
           echo "$out"
