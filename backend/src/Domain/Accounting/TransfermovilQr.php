@@ -10,8 +10,8 @@ use DomainException;
  * Payload del QR de TransferMóvil/ETECSA para fondeos Cuba → Rusia.
  *
  * Formato base: TRANSFERMOVIL_ETECSA,TRANSFERENCIA,<cuenta CUP>,<teléfono de confirmación>
- * Formato extendido (prueba): agrega monto y moneda de la remesa.
- * Cuenta y teléfono se toman de la configuración de la plataforma.
+ * Formato extendido (prueba): TRANSFERMOVIL_ETECSA,TRANSFERENCIA,<cuenta>,<monto>,<moneda>,<móvil>
+ * Cuenta y teléfono se toman de la configuración de la plataforma; monto/moneda de la remesa.
  */
 final class TransfermovilQr
 {
@@ -31,25 +31,32 @@ final class TransfermovilQr
             throw new DomainException('El teléfono de confirmación debe tener exactamente 8 dígitos');
         }
 
-        $payload = self::PREFIX . ',' . self::OPERATION . ',' . $cupAccountNumber . ',' . $confirmationPhone;
-
         $amount = $amount !== null ? trim($amount) : null;
         $currency = $currency !== null ? strtoupper(trim($currency)) : null;
+        $hasAmount = $amount !== null && $amount !== '';
+        $hasCurrency = $currency !== null && $currency !== '';
 
-        if ($amount !== null && $amount !== '') {
+        if ($hasAmount) {
             if (preg_match('/^\d{1,12}(?:\.\d{1,2})?$/', $amount) !== 1 || (float) $amount <= 0) {
                 throw new DomainException('El monto del QR debe ser un número positivo con hasta 2 decimales');
             }
-            $payload .= ',' . $amount;
         }
-
-        if ($currency !== null && $currency !== '') {
+        if ($hasCurrency) {
             if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
                 throw new DomainException('La moneda del QR debe ser un código ISO de 3 letras');
             }
-            $payload .= ',' . $currency;
         }
 
-        return $payload;
+        // Formato base observado: cuenta,movil
+        // Formato prueba solicitado: cuenta,monto,moneda,movil
+        if ($hasAmount || $hasCurrency) {
+            return self::PREFIX . ',' . self::OPERATION . ','
+                . $cupAccountNumber . ','
+                . ($hasAmount ? $amount : '') . ','
+                . ($hasCurrency ? $currency : '') . ','
+                . $confirmationPhone;
+        }
+
+        return self::PREFIX . ',' . self::OPERATION . ',' . $cupAccountNumber . ',' . $confirmationPhone;
     }
 }
