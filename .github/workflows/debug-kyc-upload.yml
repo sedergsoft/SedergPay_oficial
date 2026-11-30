@@ -1,0 +1,55 @@
+name: Debug KYC upload (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    name: Diagnóstico KYC en UpCloud
+    if: ${{ vars.VM_DEPLOY == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: sederg-production
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar acceso SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Diagnóstico
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd ~/sederg-pay
+          echo "=== compose ps ==="
+          docker compose -f docker-compose.yml -f docker-compose.production.yml ps || true
+          echo "=== clamav health ==="
+          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T clamav clamdscan --version || true
+          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T clamav sh -c "echo PING | nc -w 3 127.0.0.1 3310" || true
+          echo "=== private storage ==="
+          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend sh -c "ls -ld /var/lib/sederg-private && touch /var/lib/sederg-private/.write_test && rm /var/lib/sederg-private/.write_test && echo writable" || true
+          echo "=== php upload limits ==="
+          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -r "echo ini_get('upload_max_filesize').PHP_EOL; echo ini_get('post_max_size').PHP_EOL; echo ini_get('file_uploads').PHP_EOL; echo ini_get('upload_tmp_dir').PHP_EOL;" || true
+          echo "=== kyc env presence (redacted) ==="
+          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -r "foreach(['SEDERG_PRIVATE_STORAGE_PATH','SEDERG_PII_KEY','SEDERG_CLAMD_HOST','SEDERG_KYC_REQUIRED','SEDERG_AUTH_MODE','SEDERG_ALLOW_DEV_HEADER_AUTH'] as \$k){ \$v=getenv(\$k); echo \$k.'='.(\$v===false||\$v===''?'MISSING':(strlen(\$v)>0?'set(len='.strlen(\$v).')':'MISSING')).PHP_EOL; }" || true
+          echo "=== recent backend logs (kyc/upload/clam/storage) ==="
+          docker compose -f docker-compose.yml -f docker-compose.production.yml logs --tail=200 backend | grep -iE 'kyc|upload|clam|malware|private document|storage|encrypt' | tail -80 || true
+          REMOTE
