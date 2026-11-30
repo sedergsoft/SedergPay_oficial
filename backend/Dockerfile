@@ -1,8 +1,9 @@
 FROM php:8.3-cli
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libzip-dev unzip libpq-dev \
+    && apt-get install -y --no-install-recommends libzip-dev unzip libpq-dev libpng-dev libjpeg62-turbo-dev libfreetype6-dev \
+    && docker-php-ext-configure gd --with-jpeg --with-freetype \
     && docker-php-ext-configure zip \
-    && docker-php-ext-install bcmath pdo_pgsql zip \
+    && docker-php-ext-install bcmath gd pdo_pgsql zip \
     && rm -rf /var/lib/apt/lists/*
 # KYC uploads allow up to 5 MB per document; PHP's 2 MB default rejects
 # those files before the application can validate them.
