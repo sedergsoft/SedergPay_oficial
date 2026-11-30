@@ -1149,7 +1149,7 @@ function Remittances({ userId, run }: { userId: string; run: (action: () => Prom
     onClose={()=>setPayingFor(null)}
     onCompleted={()=>{void refresh();}}
   />}
-  {selected && <RemittanceDetails detail={selected} onClose={() => setSelected(null)} />}
+  {selected && <RemittanceDetails detail={selected} userId={userId} onClose={() => setSelected(null)} onReported={async () => { setSelected(await api.remittance(userId, selected.public_id)); refresh(); }} />}
   </div>;
 }
 function fundingMethodLabel(method: FundingMethod): string {
@@ -1246,7 +1246,7 @@ function PaymentFlowModal({
       {justCreated && <div className="wizard-confirm-banner"><Icon name="shield"/><div><strong>{remittance.reference}</strong><small>{remittance.total_debit_amount ?? remittance.send_amount} {remittance.send_currency} · {t('payment.chooseMethod')}</small></div></div>}
       {detail ? <div className="payment-flow-instructions">
         <h3>{t('payment.instructions')}</h3>
-        <PaymentQr remittance={detail}/>
+        <PaymentQr remittance={detail} userId={userId} onReported={async () => { const fresh = await api.remittance(userId, remittance.public_id); setDetail(fresh); onCompleted?.(); }} />
         <div className="form-actions">
           <button type="button" onClick={onClose}>{t('payment.goToRemittances')} <span aria-hidden="true">→</span></button>
         </div>
@@ -1262,16 +1262,44 @@ function PaymentFlowModal({
   </div>;
 }
 
-function PaymentQr({ remittance }: { remittance: Remittance }) {
+function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance; userId?: string; onReported?: () => Promise<void> }) {
   const t = useT();
   const [src, setSrc] = useState('');
+  const [showReport, setShowReport] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [reportError, setReportError] = useState('');
   const instructions = remittance.payment_instructions ?? {};
+  const amount = String(instructions.amount ?? remittance.deposit_expected_amount ?? remittance.send_amount ?? '');
+  const currency = String(instructions.currency_code ?? remittance.deposit_currency ?? remittance.send_currency ?? '');
+  const [transferNumber, setTransferNumber] = useState('');
+  const [reportAmount, setReportAmount] = useState(amount);
+  const [transferDate, setTransferDate] = useState(() => new Date().toISOString().slice(0, 10));
   useEffect(() => { setSrc(''); if (!remittance.payment_qr_payload) return; void QRCode.toDataURL(remittance.payment_qr_payload, { width: 220, margin: 2 }).then(setSrc); }, [remittance.payment_qr_payload]);
+  useEffect(() => { setReportAmount(amount); }, [amount]);
   const confirmationUrl = typeof instructions.confirmation_url === 'string' ? instructions.confirmation_url : '';
-  const amount = instructions.amount ?? remittance.deposit_expected_amount ?? remittance.send_amount;
-  const currency = instructions.currency_code ?? remittance.deposit_currency ?? remittance.send_currency;
   const isTransfermovil = remittance.payment_qr_type === 'transfermovil_etecsa';
   const received = remittance.deposit_status === 'received';
+  const canReport = isTransfermovil && !received && remittance.status === 'awaiting_payment' && !!remittance.deposit_public_id && !!userId;
+
+  const submitReport = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!userId || !remittance.deposit_public_id) return;
+    setReportError('');
+    setSubmitting(true);
+    try {
+      await api.reportDeposit(userId, remittance.deposit_public_id, {
+        transfer_number: transferNumber.trim(),
+        amount: reportAmount.trim(),
+        transfer_date: transferDate,
+      });
+      setShowReport(false);
+      await onReported?.();
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : 'No se pudo reportar el pago.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   if (confirmationUrl) return <div className="payment-panel payment-panel-modern"><div><span className="eyebrow">{t('payment.platformPayment')}</span><h3>{t('payment.transferCreated')}: {remittance.reference}</h3><p>Importe a pagar: <strong>{amount} {currency}</strong></p><p>Serás redirigido a la pasarela segura de YooKassa. El pago se confirma automáticamente por webhook.</p><div className="form-actions"><a className="button" href={confirmationUrl}>Ir a pagar</a></div><p className="muted">Si ya pagaste y la remesa sigue pendiente, espera unos segundos y actualiza.</p></div></div>;
 
@@ -1287,14 +1315,29 @@ function PaymentQr({ remittance }: { remittance: Remittance }) {
       </div>
       {received
         ? <div className="payment-received-badge"><Icon name="check"/> {t('payment.transferReceived')}{remittance.deposit_transfer_reference ? ` · ${remittance.deposit_transfer_reference}` : ''}</div>
-        : <p className="sandbox-note">{t('payment.waitingTransfer')}</p>}
+        : <>
+            <p className="sandbox-note">{t('payment.waitingTransfer')}</p>
+            {canReport && !showReport && <div className="form-actions"><button type="button" onClick={() => setShowReport(true)}>Pago realizado</button></div>}
+          </>}
+      {canReport && showReport && <form className="modern-form transfermovil-report-form" onSubmit={submitReport}>
+        <h4 style={{ margin: '16px 0 8px' }}>Reportar pago realizado</h4>
+        <p className="muted" style={{ marginBottom: 12 }}>Introduce los datos de la transferencia TransferMóvil que realizaste.</p>
+        <label>Número de transferencia<input value={transferNumber} onChange={e => setTransferNumber(e.target.value)} required maxLength={120} placeholder="Ej: 12345678" /></label>
+        <label>Monto transferido ({currency})<input value={reportAmount} onChange={e => setReportAmount(e.target.value)} required inputMode="decimal" placeholder={amount} /></label>
+        <label>Fecha de transferencia<input type="date" value={transferDate} onChange={e => setTransferDate(e.target.value)} required max={new Date().toISOString().slice(0, 10)} /></label>
+        {reportError && <p className="field-error-message" role="alert">{reportError}</p>}
+        <div className="form-actions">
+          <button type="submit" disabled={submitting}>{submitting ? 'Enviando...' : 'Enviar reporte'}</button>
+          <button type="button" className="secondary" disabled={submitting} onClick={() => { setShowReport(false); setReportError(''); }}>Cancelar</button>
+        </div>
+      </form>}
     </div>
     {src && <img className="payment-qr" src={src} alt={t('payment.transfermovilTitle')} />}
   </div>;
 
   return <div className="payment-panel payment-panel-modern"><div><span className="eyebrow">{t('payment.platformPayment')}</span><h3>{t('payment.transferCreated')}: {remittance.reference}</h3><p>Transfiere <strong>{amount} {currency}</strong></p><div className="payment-bank-details"><p><span>Banco</span><strong>{instructions.bank_name ?? '—'}</strong></p><p><span>Titular</span><strong>{instructions.account_holder_name ?? 'SEDERG_PAY'}</strong></p><p><span>Cuenta</span><strong>{instructions.account_mask ?? '—'}</strong></p><p><span>BIC / código de ruta</span><strong>{instructions.routing_mask ?? '—'}</strong></p><p><span>Referencia obligatoria</span><strong>{instructions.reference ?? remittance.payment_reference ?? '—'}</strong></p></div>{remittance.payment_qr_payload && <p className="sandbox-note">{remittance.payment_qr_type === 'yookassa_sbp' ? 'QR СБП de YooKassa: escanéalo desde tu app bancaria; el ingreso se confirma automáticamente.' : remittance.payment_qr_type === 'sbp_c2b_sandbox' ? 'QR SBP C2B de sandbox. No es pagable ni confirma el ingreso.' : remittance.payment_qr_type === 'sbp_c2p_sandbox' ? 'QR SBP C2P persona a persona (sandbox). No es pagable ni confirma el ingreso.' : 'QR de prueba SEDERG_PAY. No es pagable ni confirma el ingreso.'}</p>}{!remittance.payment_qr_payload && <p className="muted">Este método utiliza transferencia bancaria con referencia; no dispone de QR.</p>}</div>{src && <img className="payment-qr" src={src} alt={`QR de pago sandbox ${remittance.reference}`} />}</div>;
 }
-function RemittanceDetails({ detail, onClose }: { detail: RemittanceDetail; onClose: () => void }) {
+function RemittanceDetails({ detail, userId, onClose, onReported }: { detail: RemittanceDetail; userId?: string; onClose: () => void; onReported?: () => Promise<void> }) {
   const t = useT();
   const locale = localeFor(useLanguage());
   const events = detail.state_events || [];
@@ -1355,7 +1398,7 @@ function RemittanceDetails({ detail, onClose }: { detail: RemittanceDetail; onCl
         <Detail label={t('field.payoutMethod')} value={`${t('payout.' + detail.payout_method_code)}${detail.payout_provider ? ` · ${detail.payout_provider}` : ''}`} />
         <Detail label={t('details.accountCard')} value={detail.payout_account_last4 ? `Cuenta ****${detail.payout_account_last4}` : detail.payout_card_last4 ? `Tarjeta ****${detail.payout_card_last4}` : '—'} />
       </div>
-      {detail.deposit_public_id && <PaymentQr remittance={detail} />}
+      {detail.deposit_public_id && <PaymentQr remittance={detail} userId={userId} onReported={onReported} />}
       <div className="timeline-heading"><span className="eyebrow">{t('details.traceability')}</span><h3>{t('details.statusHistory')}</h3></div>
       {events.length === 0 ? <p className="muted">{t('details.noEvents')}</p> : <div className="timeline timeline-modern">{events.map((event) => <div className="timeline-item" key={`${event.to_status}-${event.created_at}`}><span className="timeline-dot"><Icon name="check"/></span><div><strong>{event.to_status}</strong><span>{event.created_at}</span><small>{event.reason}</small></div></div>)}</div>}
     </section>

@@ -120,6 +120,7 @@ return [
                 // Cualquier otro método responde 405 (JSON) en vez de 404.
                 'api/v1/remittances/<publicId:[0-9a-fA-F-]{36}>/deposit' => 'funding/deposit-method-not-allowed',
                 'POST api/v1/deposits/<publicId:[0-9a-fA-F-]{36}>/simulate-confirmation' => 'payment/simulate-confirm',
+                'POST api/v1/deposits/<publicId:[0-9a-fA-F-]{36}>/report' => 'funding/report-deposit',
                 // Retorno del pagador: re-consulta la API antes de registrarlo.
                 'GET api/v1/payments/yookassa/return/<publicId:[0-9a-fA-F-]{36}>' => 'payment-return/yookassa',
                 // Webhook público de la pasarela: autenticado por IP allowlist + re-consulta API.
