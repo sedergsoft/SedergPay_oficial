@@ -285,12 +285,13 @@ public function sendDepositInstruction(string $email, string $firstName, array $
 
     $qrBlock = '';
     if ($qrPayload !== '') {
-        $qrDataUri = $this->qrDataUri($qrPayload);
+        // Preferimos una URL HTTPS publica: Gmail/Outlook bloquean `data:`.
+        $qrImageSrc = $this->qrImageUrl($qrPayload) ?? $this->qrDataUri($qrPayload);
         $safeQrPayload = $esc($qrPayload);
-        if ($qrDataUri !== null) {
+        if ($qrImageSrc !== null) {
             $qrBlock = '<div style="margin:22px 0 0;text-align:center;">'
                 . '<p style="margin:0 0 10px;font-size:13px;color:#42536b;font-weight:600;">QR de pago</p>'
-                . '<img src="' . $esc($qrDataUri) . '" alt="QR de pago" width="220" height="220" style="display:inline-block;width:220px;height:220px;border:1px solid #dde6f2;border-radius:12px;padding:8px;background:#ffffff;" />'
+                . '<img src="' . $esc($qrImageSrc) . '" alt="QR de pago" width="220" height="220" style="display:inline-block;width:220px;height:220px;border:1px solid #dde6f2;border-radius:12px;padding:8px;background:#ffffff;" />'
                 . '<p style="margin:10px 0 0;padding:12px;background:#f4f7fc;border-radius:10px;word-break:break-all;font-size:11px;color:#71809d;"><strong style="color:#10264d;">Datos del QR:</strong><br>' . $safeQrPayload . '</p>'
                 . '</div>';
         } else {
@@ -322,6 +323,17 @@ public function sendDepositInstruction(string $email, string $firstName, array $
 </table></td></tr></table></body></html>
 HTML;
     $this->deliver($email, $subject, $body, $html, $config);
+}
+
+/**
+ * URL HTTPS publica y firmada del QR (endpoint /api/v1/qr).
+ *
+ * Devuelve null si no hay base publica o clave de firma; en ese caso el
+ * llamador conserva el data URI como respaldo.
+ */
+private function qrImageUrl(string $payload): ?string
+{
+    return QrSigner::imageUrl($payload);
 }
 
 private function qrDataUri(string $payload): ?string
