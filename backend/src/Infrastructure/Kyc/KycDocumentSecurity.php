@@ -164,6 +164,9 @@ final class KycDocumentSecurity
 
     private static function sanitizeImage(string $path, string $expectedMime): void
     {
+        if (!extension_loaded('gd')) {
+            throw new ServerErrorHttpException('Image sanitization requires the GD PHP extension');
+        }
         $src = match ($expectedMime) {
             'image/jpeg' => imagecreatefromjpeg($path),
             'image/png' => imagecreatefrompng($path),
@@ -206,7 +209,9 @@ final class KycDocumentSecurity
                 throw new ServerErrorHttpException('Cannot replace image with sanitized version');
             }
         } catch (\Throwable $e) {
-            imagedestroy($src ?? null);
+            if (isset($src) && $src instanceof \GdImage) {
+                imagedestroy($src);
+            }
             throw $e;
         }
     }
