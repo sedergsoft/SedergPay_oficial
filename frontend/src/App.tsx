@@ -1329,7 +1329,7 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
         ? <div className="payment-received-badge"><Icon name="check"/> {t('payment.transferReceived')}{remittance.deposit_transfer_reference ? ` · ${remittance.deposit_transfer_reference}` : ''}</div>
         : <>
             <p className="sandbox-note">{t('payment.waitingTransfer')}</p>
-            {isAndroid && <div className="form-actions"><a className="button secondary" href={openTransfermovilIntent} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.png`} alt="" aria-hidden="true" style={{ height: 22, width: 'auto' }} />Abrir Transfermóvil (experimental)</a></div>}
+            {isAndroid && <div className="form-actions"><a className="button secondary" href={openTransfermovilIntent} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.jpg`} alt="" aria-hidden="true" style={{ height: 22, width: 'auto', borderRadius: 4 }} />Abrir Transfermóvil (experimental)</a></div>}
             {canReport && !showReport && <div className="form-actions"><button type="button" onClick={() => setShowReport(true)}>Pago realizado</button></div>}
           </>}
       {canReport && showReport && <form className="modern-form transfermovil-report-form" onSubmit={submitReport}>
