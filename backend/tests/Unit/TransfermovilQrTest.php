@@ -18,6 +18,28 @@ final class TransfermovilQrTest extends TestCase
         );
     }
 
+    public function testBuildsTransfermovilPayloadWithAmountAndCurrency(): void
+    {
+        self::assertSame(
+            'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,9205959877771234,55820206,150.50,CUP',
+            TransfermovilQr::build('9205959877771234', '55820206', '150.50', 'CUP')
+        );
+    }
+
+    public function testNormalizesCurrency(): void
+    {
+        self::assertSame(
+            'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,9205959877771234,55820206,150,CUP',
+            TransfermovilQr::build('9205959877771234', '55820206', '150', 'cup')
+        );
+    }
+
+    public function testRejectsInvalidAmount(): void
+    {
+        $this->expectException(DomainException::class);
+        TransfermovilQr::build('9205959877771234', '55820206', '-1', 'CUP');
+    }
+
     public function testRejectsAccountWithMoreThanSixteenDigits(): void
     {
         $this->expectException(DomainException::class);

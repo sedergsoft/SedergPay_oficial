@@ -608,9 +608,17 @@ final class FundingController extends Controller
             } elseif ($methodCode === 'cu_bank_transfer' && $remittance['direction'] === 'cu_to_ru'
                 && $remittance['send_currency'] === 'CUP' && ($account['country_code'] ?? '') === 'CU'
                 && ($configuration['qr_format'] ?? '') === 'transfermovil_etecsa') {
-                // TransferMóvil/ETECSA: la cuenta y el teléfono se toman de la
-                // cuenta receptora CUP activa, no de la configuración del método.
-                $qrData = $this->resolveTransfermovilQrData($account);
+                // TransferMóvil/ETECSA: cuenta y teléfono se toman de la cuenta
+                // receptora CUP activa configurada en la plataforma; monto/moneda de la remesa.
+                $amount = (string) ($remittance['total_debit_amount'] ?? '');
+                if ($amount !== '' && is_numeric($amount)) {
+                    $amount = rtrim(rtrim(number_format((float) $amount, 2, '.', ''), '0'), '.');
+                }
+                $qrData = $this->resolveTransfermovilQrData(
+                    $account,
+                    $amount,
+                    (string) ($remittance['send_currency'] ?? 'CUP')
+                );
                 $cupAccountNumber = $qrData['account'];
                 $confirmationPhone = $qrData['phone'];
                 $qrPayload = $qrData['payload'];
@@ -888,7 +896,11 @@ final class FundingController extends Controller
      * @param array<string,mixed> $account
      * @return array{account:string,phone:string,payload:string}
      */
-    private function resolveTransfermovilQrData(array $account): array
+    private function resolveTransfermovilQrData(
+        array $account,
+        ?string $amount = null,
+        ?string $currency = null
+    ): array
     {
         $cupAccountNumber = preg_replace('/\D/', '', (string) ($this->decryptAccountValue($account['account_identifier_ciphertext'] ?? null) ?? '')) ?? '';
         $confirmationPhone = preg_replace('/\D/', '', (string) ($account['confirmation_phone'] ?? '')) ?? '';
@@ -898,7 +910,7 @@ final class FundingController extends Controller
             );
         }
         try {
-            $payload = TransfermovilQr::build($cupAccountNumber, $confirmationPhone);
+            $payload = TransfermovilQr::build($cupAccountNumber, $confirmationPhone, $amount, $currency);
         } catch (\DomainException $exception) {
             throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
         }
