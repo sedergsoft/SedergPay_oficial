@@ -23,6 +23,18 @@ Migrar autenticación de desarrollo (`X-User-Public-Id`) a OIDC/JWT Bearer en `S
    ```
 4. Verificar admin: `SELECT public_id,email,role FROM users WHERE role='admin' AND oidc_subject IS NOT NULL;`
 
+## Preflight automatizado (solo lectura)
+
+Antes de abrir la ventana de corte, ejecuta en el servidor:
+
+```bash
+cd ~/sederg-pay && bash deploy/oidc-cutover-preflight.sh
+```
+
+Comprueba: issuer OIDC no placeholder, audience, JWKS/clave pública, usuarios y
+al menos un admin con `oidc_subject`, y el modo del frontend. Devuelve código 1
+si falta algún requisito obligatorio. No modifica nada.
+
 ## Validación en staging (criterio de salida)
 - `SEDERG_AUTH_MODE=production`, `SEDERG_ALLOW_DEV_HEADER_AUTH=0`, `SEDERG_EXPOSE_AUTH_STATE=0`, OIDC configurado.
 - Sin token o con `X-User-Public-Id` → 401/403. Token inválido/expirado/issuer-audience-firma incorrectos → rechazado.

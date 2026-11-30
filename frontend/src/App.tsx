@@ -1303,6 +1303,20 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
 
   if (confirmationUrl) return <div className="payment-panel payment-panel-modern"><div><span className="eyebrow">{t('payment.platformPayment')}</span><h3>{t('payment.transferCreated')}: {remittance.reference}</h3><p>Importe a pagar: <strong>{amount} {currency}</strong></p><p>Serás redirigido a la pasarela segura de YooKassa. El pago se confirma automáticamente por webhook.</p><div className="form-actions"><a className="button" href={confirmationUrl}>Ir a pagar</a></div><p className="muted">Si ya pagaste y la remesa sigue pendiente, espera unos segundos y actualiza.</p></div></div>;
 
+  const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+  const cupAccount = String(instructions.cup_account_number ?? instructions.account_mask ?? '').trim();
+  const confirmPhone = String(instructions.confirmation_phone ?? remittance.payee_phone ?? '').trim();
+  const qrPayload = String(remittance.payment_qr_payload ?? '').trim();
+  const tmActionParams = new URLSearchParams({
+    importe: amount,
+    moneda: currency,
+    cuenta: cupAccount,
+    movil: confirmPhone,
+    descripcion: `SEDERG_PAY ${remittance.reference}`,
+  });
+  if (qrPayload) tmActionParams.set('qr', qrPayload);
+  const openTransfermovilIntent = `intent://transfermovil.app/action?${tmActionParams.toString()}#Intent;scheme=https;package=cu.etecsa.cubacel.tr.tm;S.browser_fallback_url=https%3A%2F%2Fwww.etecsa.cu%2Fes%2Faplicaciones%2Ftransfermovil;end`;
+
   if (isTransfermovil) return <div className="payment-panel payment-panel-modern transfermovil-panel">
     <div>
       <span className="eyebrow">{t('payment.platformPayment')}</span>
@@ -1317,6 +1331,13 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
         ? <div className="payment-received-badge"><Icon name="check"/> {t('payment.transferReceived')}{remittance.deposit_transfer_reference ? ` · ${remittance.deposit_transfer_reference}` : ''}</div>
         : <>
             <p className="sandbox-note">{t('payment.waitingTransfer')}</p>
+            {isAndroid && <div className="transfermovil-open" style={{ marginTop: 16 }}>
+              <a className="button secondary" href={openTransfermovilIntent} style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                <img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.png`} alt="Transfermóvil" style={{ height: 28, width: 'auto', display: 'block' }} />
+                <span>Abrir con Transfermóvil</span>
+              </a>
+              <p className="muted" style={{ margin: '8px 0 0', fontSize: 12 }}>Abre la app con los datos de la transferencia. Si no se abre, escanea el QR.</p>
+            </div>}
             {canReport && !showReport && <div className="form-actions"><button type="button" onClick={() => setShowReport(true)}>Pago realizado</button></div>}
           </>}
       {canReport && showReport && <form className="modern-form transfermovil-report-form" onSubmit={submitReport}>

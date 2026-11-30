@@ -37,6 +37,9 @@ services:
       SEDERG_MAIL_API_KEY_HEADER: ${SEDERG_MAIL_API_KEY_HEADER:-api-key}
       SEDERG_MAIL_FROM_NAME: ${SEDERG_MAIL_FROM_NAME:-SEDERG_PAY}
       SEDERG_APP_URL: ${SEDERG_APP_URL:-http://localhost:5173}
+      # URL publica del backend para recursos de correo (p. ej. el QR).
+      SEDERG_PUBLIC_API_URL: ${SEDERG_PUBLIC_API_URL:-}
+      API_DOMAIN: ${API_DOMAIN:-}
       SEDERG_OIDC_ISSUER: ${SEDERG_OIDC_ISSUER:-https://identity.example.invalid/realms/sederg}
       SEDERG_OIDC_AUDIENCE: ${SEDERG_OIDC_AUDIENCE:-sederg-pay-api}
       SEDERG_OIDC_PUBLIC_KEY: ${SEDERG_OIDC_PUBLIC_KEY:-}

@@ -50,6 +50,7 @@ return [
             'showScriptName' => false,
             'rules' => [
                 'GET health' => 'health/index',
+                'GET api/v1/qr' => 'qr/image',
                 'api/v1/auth/login' => 'auth/login',
                 'api/v1/auth/verify-email' => 'auth/verify-email',
                 'api/v1/auth/resend-verification' => 'auth/resend-verification',
