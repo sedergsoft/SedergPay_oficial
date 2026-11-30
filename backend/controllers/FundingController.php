@@ -230,7 +230,7 @@ final class FundingController extends Controller
             if (strlen($routingIdentifier) > 160) {
                 throw new UnprocessableEntityHttpException('Invalid bank routing identifier');
             }
-            $routingCiphertext = base64_encode(Yii::$app->security->encryptByKey($routingIdentifier, $key));
+            $routingCiphertext = $this->encryptAccountValue($routingIdentifier);
             $routingMask = '••••' . substr(preg_replace('/\\D/', '', $routingIdentifier) ?: $routingIdentifier, -4);
         }
         $tx = $db->beginTransaction();

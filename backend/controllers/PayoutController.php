@@ -30,6 +30,7 @@ final class PayoutController extends Controller
 
     public function actionCreate(string $publicId): array
     {
+        $this->requireSimulationAllowed();
         $this->requireBackOfficeAccess();
         $userId = $this->authenticatedUserId();
         $request = Yii::$app->request;
@@ -88,6 +89,7 @@ final class PayoutController extends Controller
 
     public function actionSimulateComplete(string $publicId): array
     {
+        $this->requireSimulationAllowed();
         $this->requireBackOfficeAccess();
         $userId = $this->authenticatedUserId();
         $repository = new PayoutRepository(Yii::$app->db);
@@ -124,6 +126,13 @@ final class PayoutController extends Controller
     {
         if (getenv('SEDERG_AUTH_MODE') !== 'development') {
             (new UserAuthenticator(Yii::$app->db))->requireRole('admin');
+        }
+    }
+
+    private function requireSimulationAllowed(): void
+    {
+        if (getenv('SEDERG_AUTH_MODE') !== 'development') {
+            throw new ForbiddenHttpException('Simulated payouts are available only in development/sandbox.');
         }
     }
 
