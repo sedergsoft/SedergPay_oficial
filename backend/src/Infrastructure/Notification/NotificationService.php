@@ -18,7 +18,7 @@ final class NotificationService
     /**
      * @param array<string, mixed>|null $data
      */
-    public function notifyUser(int $userId, string $type, string $title, string $body, ?array $data = null): ?string
+    public function notifyUser(int $userId, string $type, string $title, string $body, ?array $data = null, bool $sendEmail = true): ?string
     {
         $publicId = null;
         try {
@@ -40,7 +40,9 @@ final class NotificationService
 
         // Enviar tambien un correo electronico al usuario involucrado, de modo
         // que la notificacion llegue tanto en la aplicacion como por email.
-        $this->sendEmailNotification($userId, $title, $body, $type);
+        if ($sendEmail) {
+            $this->sendEmailNotification($userId, $title, $body, $type);
+        }
 
         return $publicId;
     }

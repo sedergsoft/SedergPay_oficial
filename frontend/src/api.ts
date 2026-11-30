@@ -675,6 +675,9 @@ export const api = {
   confirmDeposit: (userId: string, depositId: string) => request(`/api/v1/deposits/${depositId}/simulate-confirmation`, {
     method: 'POST', headers: authHeaders(userId), body: '{}',
   }),
+  reportDeposit: (userId: string, depositId: string, payload: { transfer_number: string; amount: string; transfer_date: string }) => request<{ deposit_public_id: string; remittance_public_id: string; status: string; transfer_number: string; amount: string; transfer_date: string; already_received?: boolean }>(`/api/v1/deposits/${depositId}/report`, {
+    method: 'POST', headers: authHeaders(userId), body: JSON.stringify(payload),
+  }),
   // Legacy payment-intent helpers used by PaymentPanel.tsx. The active flow uses
   // the consolidated deposit and YooKassa endpoints above.
   depositStatus: (userId: string, depositId: string) => request<PaymentIntentState>('/api/v1/deposits/' + depositId, { headers: authHeaders(userId) }),

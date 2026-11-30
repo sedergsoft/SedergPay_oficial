@@ -222,6 +222,126 @@ HTML;
 }
 
 /**
+ * Envía la orden de pago (instrucción de depósito) con el QR generado.
+ *
+ * @param array<string,mixed> $deposit
+ */
+public function sendDepositInstruction(string $email, string $firstName, array $deposit): void
+{
+    $transport = $this->transport();
+    $config = $this->mailConfig();
+    $canSend = ($transport === 'smtp' && !$config['smtp_incomplete'])
+        || ($transport === 'api' && !$config['api_incomplete']);
+    if (!$canSend) {
+        if ($transport === 'log' || $transport === 'file' || $this->isDevelopmentMode()) {
+            $this->logGeneric($email, 'deposit-instruction', 'Orden de pago ' . (string) ($deposit['payment_reference'] ?? ''));
+            return;
+        }
+        throw new \RuntimeException($transport === 'api'
+            ? 'MAIL API configuration is incomplete'
+            : 'SMTP email configuration is incomplete');
+    }
+
+    $esc = static fn(mixed $v): string => htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $dash = static fn(mixed $v): string => ($v === null || $v === '') ? '—' : (string) $v;
+    $reference = (string) ($deposit['payment_reference'] ?? '');
+    $subject = 'Orden de pago ' . $reference . ' — SEDERG_PAY';
+    $amount = $dash($deposit['expected_amount'] ?? $deposit['amount'] ?? '') . ' ' . $dash($deposit['currency_code'] ?? '');
+    $qrPayload = (string) ($deposit['qr_payload'] ?? '');
+
+    $rows = [
+        'Referencia de pago' => $reference,
+        'Importe a transferir' => $amount,
+        'Banco' => $dash($deposit['bank_name'] ?? ''),
+        'Titular' => $dash($deposit['account_holder_name'] ?? 'SEDERG_PAY'),
+        'Cuenta' => $dash($deposit['account_mask'] ?? ''),
+        'Teléfono de confirmación' => $dash($deposit['confirmation_phone'] ?? $deposit['payee_phone'] ?? ''),
+        'Método' => $dash($deposit['method_name'] ?? $deposit['method_code'] ?? ''),
+        'Vence' => $dash($deposit['expires_at'] ?? ''),
+    ];
+
+    $lines = ["Hola {$firstName}", '', 'Se generó tu orden de pago:', ''];
+    foreach ($rows as $label => $value) {
+        if ($value !== '—') {
+            $lines[] = $label . ': ' . $value;
+        }
+    }
+    if ($qrPayload !== '') {
+        $lines[] = '';
+        $lines[] = 'Datos del QR: ' . $qrPayload;
+    }
+    $lines[] = '';
+    $lines[] = 'Ingresa a SEDERG_PAY para ver la orden y reportar tu pago.';
+    $body = implode("\n", $lines);
+
+    $rowsHtml = '';
+    foreach ($rows as $label => $value) {
+        if ($value === '—') {
+            continue;
+        }
+        $rowsHtml .= '<tr><td style="padding:5px 0;font-size:13px;color:#8a94a9;">' . $esc($label) . '</td>'
+            . '<td style="padding:5px 0 5px 14px;font-size:13px;color:#17213d;text-align:right;">' . $esc($value) . '</td></tr>';
+    }
+
+    $qrBlock = '';
+    if ($qrPayload !== '') {
+        $qrDataUri = $this->qrDataUri($qrPayload);
+        $safeQrPayload = $esc($qrPayload);
+        if ($qrDataUri !== null) {
+            $qrBlock = '<div style="margin:22px 0 0;text-align:center;">'
+                . '<p style="margin:0 0 10px;font-size:13px;color:#42536b;font-weight:600;">QR de pago</p>'
+                . '<img src="' . $esc($qrDataUri) . '" alt="QR de pago" width="220" height="220" style="display:inline-block;width:220px;height:220px;border:1px solid #dde6f2;border-radius:12px;padding:8px;background:#ffffff;" />'
+                . '<p style="margin:10px 0 0;padding:12px;background:#f4f7fc;border-radius:10px;word-break:break-all;font-size:11px;color:#71809d;"><strong style="color:#10264d;">Datos del QR:</strong><br>' . $safeQrPayload . '</p>'
+                . '</div>';
+        } else {
+            $qrBlock = '<p style="margin:20px 0 0;padding:16px;background:#f4f7fc;border-radius:12px;word-break:break-all;font-size:12px;color:#71809d;"><strong style="color:#10264d;">Datos del QR:</strong><br>' . $safeQrPayload . '</p>';
+        }
+    }
+
+    $safeFirstName = $esc($firstName);
+    $safeReference = $esc($reference);
+    $safeAppUrl = $esc($this->appUrl());
+    $logoSrc = $this->logoSource(true);
+    $html = <<<HTML
+<!doctype html><html lang="es"><body style="margin:0;background:#eef3fa;color:#0f1f3d;font-family:'Inter',Arial,Helvetica,sans-serif;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:36px 12px;background:#eef3fa;"><tr><td align="center">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#ffffff;border-radius:24px;overflow:hidden;border:1px solid #dde6f2;box-shadow:0 24px 60px rgba(15,31,61,.12);">
+<tr><td style="padding:26px 40px;background:linear-gradient(135deg,#0a2b6b 0%,#0b4f9c 52%,#00aeef 100%);">
+  <img src="{$logoSrc}" alt="SEDERG_PAY" style="height:42px;width:auto;display:block;filter:drop-shadow(0 4px 12px rgba(0,0,0,.25));" />
+  <p style="margin:10px 0 0;color:rgba(255,255,255,.82);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;">Orden de pago</p>
+</td></tr>
+<tr><td style="padding:34px 40px;">
+<p style="margin:0 0 10px;color:#0b4f9c;font-size:12px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;">Instrucción de pago</p>
+<h1 style="margin:0 0 16px;font-size:26px;color:#10264d;">Orden {$safeReference}</h1>
+<p style="margin:0 0 22px;font-size:15px;color:#42536b;">Hola {$safeFirstName}, usa estos datos para realizar la transferencia. Una vez pagado, reporta tu pago desde SEDERG_PAY.</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #edf0f6;">{$rowsHtml}</table>
+{$qrBlock}
+<table role="presentation" cellspacing="0" cellpadding="0" style="margin-top:24px;"><tr><td style="border-radius:14px;background:linear-gradient(135deg,#0b4f9c,#00aeef);box-shadow:0 10px 24px rgba(11,79,156,.28);"><a href="{$safeAppUrl}" style="display:block;padding:14px 28px;border-radius:14px;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;letter-spacing:.02em;">Ver orden en SEDERG_PAY</a></td></tr></table>
+</td></tr>
+<tr><td style="padding:20px 40px;background:#f4f7fc;color:#71809d;font-size:12px;border-top:1px solid #e1e7f3;">SEDERG_PAY — Conserva esta orden de pago para completar tu transferencia.</td></tr>
+</table></td></tr></table></body></html>
+HTML;
+    $this->deliver($email, $subject, $body, $html, $config);
+}
+
+private function qrDataUri(string $payload): ?string
+{
+    try {
+        $options = new \chillerlan\QRCode\QROptions([
+            'outputType' => \chillerlan\QRCode\QRCode::OUTPUT_IMAGE_PNG,
+            'imageBase64' => true,
+            'scale' => 5,
+            'imageTransparent' => false,
+        ]);
+        $result = (new \chillerlan\QRCode\QRCode($options))->render($payload);
+        return is_string($result) && $result !== '' ? $result : null;
+    } catch (\Throwable $exception) {
+        Yii::warning('QR email generation failed: ' . $exception->getMessage(), __METHOD__);
+        return null;
+    }
+}
+
+/**
  * Envia un correo de notificacion generica al usuario involucrado en una
  * accion del sistema (cancelacion de remesa, cambio de estado, etc.).
  */
@@ -264,7 +384,7 @@ public function sendNotification(string $email, string $firstName, string $title
 <p style="margin:0 0 10px;color:#0b4f9c;font-size:12px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;">Aviso importante</p>
 <h1 style="margin:0 0 16px;font-size:26px;color:#10264d;">{$safeTitle}</h1>
 <p style="margin:0 0 22px;font-size:15px;color:#42536b;line-height:1.6;">Hola {$safeFirstName}, {$safeBody}</p>
-<p style="margin:0;font-size:14px;color:#42536b;"><a href="{$safeAppUrl}" style="color:#0b4f9c;font-weight:600;">Ir a SEDERG_PAY</a></p>
+<table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="border-radius:14px;background:linear-gradient(135deg,#0b4f9c,#00aeef);box-shadow:0 10px 24px rgba(11,79,156,.28);"><a href="{$safeAppUrl}" style="display:block;padding:14px 28px;border-radius:14px;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;letter-spacing:.02em;">Ir a SEDERG_PAY</a></td></tr></table>
 </td></tr>
 <tr><td style="padding:20px 40px;background:#f4f7fc;color:#71809d;font-size:12px;border-top:1px solid #e1e7f3;">SEDERG_PAY — Remesas Rusia &nbsp; Cuba</td></tr>
 </table></td></tr></table></body></html>
@@ -380,7 +500,7 @@ public function sendKycStatusChange(string $email, string $firstName, string $st
 <h1 style="margin:0 0 16px;font-size:26px;color:#10264d;">{$esc($headline)}</h1>
 <p style="margin:0 0 22px;font-size:15px;color:#42536b;">Hola {$safeFirstName}, {$esc($intro)}</p>
 {$reasonBlock}{$noteBlock}
-<p style="margin:0;font-size:14px;color:#42536b;"><a href="{$safeAppUrl}" style="color:#0b4f9c;font-weight:600;">Ir a SEDERG_PAY</a></p>
+<table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="border-radius:14px;background:linear-gradient(135deg,#0b4f9c,#00aeef);box-shadow:0 10px 24px rgba(11,79,156,.28);"><a href="{$safeAppUrl}" style="display:block;padding:14px 28px;border-radius:14px;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;letter-spacing:.02em;">Ir a SEDERG_PAY</a></td></tr></table>
 </td></tr>
 <tr><td style="padding:20px 40px;background:#f4f7fc;color:#71809d;font-size:12px;border-top:1px solid #e1e7f3;">SEDERG_PAY — Remesas Rusia &nbsp; Cuba</td></tr>
 </table></td></tr></table></body></html>
@@ -434,7 +554,7 @@ public function sendKycReviewRequested(array $recipients, string $customerName, 
 <p style="margin:0 0 10px;color:#0b4f9c;font-size:12px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;">KYC</p>
 <h1 style="margin:0 0 16px;font-size:26px;color:#10264d;">Nuevo expediente pendiente</h1>
 <p style="margin:0 0 22px;font-size:15px;color:#42536b;">El cliente <strong>{$safeCustomer}</strong> ha enviado su expediente de verificacion con {$safeCount} documento(s).</p>
-<p style="margin:0;font-size:14px;color:#42536b;"><a href="{$safeAppUrl}" style="color:#0b4f9c;font-weight:600;">Ir a la administracion</a></p>
+<table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="border-radius:14px;background:linear-gradient(135deg,#0b4f9c,#00aeef);box-shadow:0 10px 24px rgba(11,79,156,.28);"><a href="{$safeAppUrl}" style="display:block;padding:14px 28px;border-radius:14px;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;letter-spacing:.02em;">Ir a la administración</a></td></tr></table>
 </td></tr>
 <tr><td style="padding:20px 40px;background:#f4f7fc;color:#71809d;font-size:12px;border-top:1px solid #e1e7f3;">SEDERG_PAY — Remesas Rusia &nbsp; Cuba</td></tr>
 </table></td></tr></table></body></html>
