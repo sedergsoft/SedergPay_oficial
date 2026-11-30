@@ -15,6 +15,8 @@ use yii\db\Transaction;
 final class ExchangeRateService
 {
     private const ADMIN_SOURCE = 'admin_override';
+    private const OFFICIAL_REFRESH_SECONDS = 21600;
+    private const OFFICIAL_REFRESH_RETRY_SECONDS = 900;
 
     public function __construct(
         private readonly Connection $db,
@@ -44,7 +46,12 @@ final class ExchangeRateService
         }
 
         $activeSource = $this->activeSourceForPair($baseCurrency, $quoteCurrency);
-        $direct = $activeSource === 'admin_override'
+        if ($activeSource === self::ADMIN_SOURCE) {
+            // La tasa administrativa gobierna la cotización, pero la fuente
+            // oficial debe seguir actualizándose para poder volver a ella.
+            $this->ensureOfficialFresh($baseCurrency, $quoteCurrency);
+        }
+        $direct = $activeSource === self::ADMIN_SOURCE
             ? $this->findEffective($baseCurrency, $quoteCurrency, self::ADMIN_SOURCE)
             : $this->findEffectiveOfficial($baseCurrency, $quoteCurrency);
         if ($direct === null && $activeSource === 'admin_override') {
@@ -158,13 +165,13 @@ final class ExchangeRateService
                     ':user_id' => $userId,
                 ]
             )->execute();
+            $this->savePairSource($baseCurrency, $quoteCurrency, self::ADMIN_SOURCE, $userId);
             $transaction->commit();
         } catch (\Throwable $e) {
             $transaction->rollBack();
             throw $e;
         }
 
-        $activeSource = $this->activeSourceForPair($baseCurrency, $quoteCurrency);
         return $this->format($baseCurrency, $quoteCurrency, $this->normalizeRateRow([
             'id' => $this->db->getLastInsertID(),
             'rate' => $rate,
@@ -172,7 +179,7 @@ final class ExchangeRateService
             'valid_from' => $now->format('Y-m-d H:i:s'),
             'created_at' => $now->format('Y-m-d H:i:s'),
             'manual_override' => true,
-        ]), $activeSource);
+        ]), self::ADMIN_SOURCE);
     }
 
     public function setActiveSource(string $source, int $userId, string $baseCurrency = 'RUB', string $quoteCurrency = 'CUP'): array
@@ -185,6 +192,13 @@ final class ExchangeRateService
         if ($source === 'admin_override' && $this->findEffective($baseCurrency, $quoteCurrency, self::ADMIN_SOURCE) === null) {
             throw new DomainException('No existe una tasa manual activa para el par ' . $baseCurrency . '/' . $quoteCurrency . '. Defina primero una tasa manual para este par.');
         }
+        $this->savePairSource($baseCurrency, $quoteCurrency, $source, $userId);
+
+        return $this->resolve($baseCurrency, $quoteCurrency);
+    }
+
+    private function savePairSource(string $baseCurrency, string $quoteCurrency, string $source, int $userId): void
+    {
         $this->db->createCommand()->upsert('{{%platform_settings}}', [
             'setting_key' => $this->pairSourceKey($baseCurrency, $quoteCurrency),
             'setting_value' => $source,
@@ -195,8 +209,6 @@ final class ExchangeRateService
             'value_type' => 'enum',
             'updated_by_user_id' => $userId,
         ])->execute();
-
-        return $this->resolve($baseCurrency, $quoteCurrency);
     }
 
     private function pairSourceKey(string $baseCurrency, string $quoteCurrency): string
@@ -293,6 +305,35 @@ final class ExchangeRateService
         }
 
         return $this->normalizeRateRow($row);
+    }
+
+    private function ensureOfficialFresh(string $baseCurrency, string $quoteCurrency): void
+    {
+        $current = $this->findEffectiveOfficial($baseCurrency, $quoteCurrency);
+        if ($current !== null) {
+            $validFrom = new DateTimeImmutable((string) ($current['valid_from'] ?? $current['updated_at'] ?? 'now'));
+            if ($validFrom >= (new DateTimeImmutable())->modify('-' . self::OFFICIAL_REFRESH_SECONDS . ' seconds')) {
+                return;
+            }
+        }
+
+        $cacheKey = 'pricing.official-rate-attempt:' . $baseCurrency . ':' . $quoteCurrency;
+        $cache = \Yii::$app->cache;
+        if ($cache !== null && $cache->get($cacheKey)) {
+            return;
+        }
+
+        try {
+            $this->refreshOfficial();
+        } catch (\Throwable $exception) {
+            // La tasa administrativa sigue siendo válida aunque la fuente
+            // oficial esté temporalmente caída. Evita reintentar en cada
+            // lectura pública mientras el proveedor no responda.
+            if ($cache !== null) {
+                $cache->set($cacheKey, 1, self::OFFICIAL_REFRESH_RETRY_SECONDS);
+            }
+            \Yii::warning('Official rate refresh failed: ' . $exception->getMessage(), __METHOD__);
+        }
     }
 
     /**
