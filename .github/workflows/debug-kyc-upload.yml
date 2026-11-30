@@ -35,7 +35,7 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
           set -euo pipefail
-          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+          out=$(ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "$DEPLOY_USER@$DEPLOY_HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           cd ~/sederg-pay
@@ -48,8 +48,19 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend sh -c "ls -ld /var/lib/sederg-private && touch /var/lib/sederg-private/.write_test && rm /var/lib/sederg-private/.write_test && echo writable" || true
           echo "=== php upload limits ==="
           docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -r "echo ini_get('upload_max_filesize').PHP_EOL; echo ini_get('post_max_size').PHP_EOL; echo ini_get('file_uploads').PHP_EOL; echo ini_get('upload_tmp_dir').PHP_EOL;" || true
+          echo "=== php extensions gd/fileinfo ==="
+          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -m | grep -iE 'gd|fileinfo' || echo NO_GD_OR_FILEINFO
+          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -r "var_dump(function_exists('imagecreatefromjpeg')); var_dump(function_exists('finfo_open')); " || true
           echo "=== kyc env presence (redacted) ==="
           docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php -r "foreach(['SEDERG_PRIVATE_STORAGE_PATH','SEDERG_PII_KEY','SEDERG_CLAMD_HOST','SEDERG_KYC_REQUIRED','SEDERG_AUTH_MODE','SEDERG_ALLOW_DEV_HEADER_AUTH'] as \$k){ \$v=getenv(\$k); echo \$k.'='.(\$v===false||\$v===''?'MISSING':(strlen(\$v)>0?'set(len='.strlen(\$v).')':'MISSING')).PHP_EOL; }" || true
           echo "=== recent backend logs (kyc/upload/clam/storage) ==="
-          docker compose -f docker-compose.yml -f docker-compose.production.yml logs --tail=200 backend | grep -iE 'kyc|upload|clam|malware|private document|storage|encrypt' | tail -80 || true
+          docker compose -f docker-compose.yml -f docker-compose.production.yml logs --tail=200 backend | grep -iE 'kyc|upload|clam|malware|private document|storage|encrypt|undefined function|Fatal|GD|imagecreate' | tail -120 || true
           REMOTE
+          )
+          echo "$out"
+          {
+            echo "## KYC diagnostic"
+            echo '```'
+            echo "$out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
