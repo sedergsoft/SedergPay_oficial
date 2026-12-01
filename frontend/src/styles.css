@@ -336,20 +336,40 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 
 /* ---------- Transferencias Cuba → Rusia (reporte del gestor) ---------- */
 .transfer-list { display: grid; gap: 14px; }
-.transfer-card { display: grid; align-content: start; gap: 12px; min-width: 0; padding: 18px; border: 1px solid var(--line); border-left: 4px solid var(--indigo-500); border-radius: var(--radius-m); background: var(--surface-0); box-shadow: var(--shadow-1); }
+.transfer-card { display: grid; align-content: start; gap: 14px; min-width: 0; padding: 18px; border: 1px solid var(--line); border-left: 4px solid var(--indigo-500); border-radius: var(--radius-m); background: var(--surface-0); box-shadow: var(--shadow-1); }
 .transfer-card.is-received { border-left-color: var(--indigo-700); }
-.transfer-metrics, .transfer-report { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--ink-600); font-size: .8rem; }
-.transfer-metrics strong, .transfer-report strong { color: var(--ink-900); font-variant-numeric: tabular-nums; }
+.transfer-metrics, .transfer-report { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; color: var(--ink-600); font-size: .8rem; }
+.transfer-metrics span, .transfer-report span { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.transfer-metrics strong, .transfer-report strong { color: var(--ink-900); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .transfer-report { padding: 12px 14px; border-radius: var(--radius-s); background: var(--surface-1); }
-.transfer-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 10px; align-items: end; padding-top: 12px; border-top: 1px solid var(--line); }
+.transfer-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 12px; align-items: end; padding-top: 14px; border-top: 1px solid var(--line); }
 .transfer-form label { display: grid; gap: 6px; min-width: 0; }
-.transfer-form label span { color: var(--ink-600); font-size: .74rem; }
+.transfer-form label span { color: var(--ink-600); font-size: .74rem; font-weight: 600; }
 .transfer-form input { width: 100%; min-width: 0; }
-.transfer-form button { white-space: nowrap; }
+.transfer-form button { white-space: nowrap; align-self: end; }
 .transfer-badge-received { color: var(--indigo-700) !important; background: var(--indigo-100) !important; }
 .payment-received-badge { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-s); color: var(--indigo-700); background: var(--indigo-100); font-size: .86rem; font-weight: 700; }
 .payment-received-badge .ui-icon { width: 18px; height: 18px; flex: 0 0 18px; }
-@media (max-width: 900px) { .transfer-form { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) {
+  .transfer-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .transfer-form button { grid-column: 1 / -1; width: 100%; justify-content: center; }
+}
+@media (max-width: 900px) {
+  .transfer-metrics, .transfer-report { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .transfer-form { grid-template-columns: 1fr; }
+  .transfer-form button { grid-column: auto; width: 100%; }
+}
+@media (max-width: 640px) {
+  .transfer-card { padding: 14px; gap: 12px; border-radius: 14px; }
+  .transfer-metrics, .transfer-report { grid-template-columns: 1fr; gap: 8px; }
+  .transfer-report { padding: 10px 12px; }
+  .transfer-form { gap: 10px; padding-top: 12px; }
+  .transfer-form button { width: 100%; min-height: 44px; }
+}
+@media (max-width: 420px) {
+  .transfer-card { padding: 12px; }
+  .transfer-metrics, .transfer-report { font-size: .76rem; }
+}
 
 .stat { display: grid; gap: 5px; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface-0); box-shadow: var(--shadow-1); }
 .stat span { color: var(--ink-400); font-size: .76rem; }
@@ -679,7 +699,7 @@ footer { padding-top: 18px; text-align: center; }
 .orbit-one { width: 450px; height: 195px; }
 .orbit-two { width: 470px; height: 270px; border-color: #f6c4bd; transform: rotate(28deg); }
 
-.transfer-card { position: relative; z-index: 1; width: min(100%, 340px); padding: 23px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface-0); box-shadow: var(--shadow-lg); }
+.landing-visual .transfer-card { position: relative; z-index: 1; width: min(100%, 340px); padding: 23px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface-0); box-shadow: var(--shadow-lg); }
 .transfer-head, .transfer-detail { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .transfer-head { color: var(--ink-400); font-size: .75rem; font-weight: 700; }
 .live-dot { display: inline-flex; align-items: center; gap: 4px; color: var(--jade-600); font-size: .66rem; animation: live-dot-pulse 1.4s ease-in-out infinite; }
@@ -692,7 +712,7 @@ footer { padding-top: 18px; text-align: center; }
 .transfer-divider { margin: 19px 0 16px; border-top: 1px solid var(--line); }
 .transfer-detail { margin-top: 10px; color: var(--ink-400); font-size: .72rem; }
 .transfer-detail strong { color: var(--indigo-600); font-size: .78rem; font-variant-numeric: tabular-nums; }
-.transfer-card button { width: 100%; margin-top: 22px; padding: 12px; }
+.landing-visual .transfer-card button { width: 100%; margin-top: 22px; padding: 12px; }
 
 /* Tarjeta dinámica de tipo de cambio (landing) */
 .landing-rate-card-wrap { max-width: 1140px; margin: 0 auto 100px; padding: 0 25px; }
@@ -1048,7 +1068,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 /* Transaction details modal */
 .details-modal-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:24px;background:rgba(10,24,42,.58);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 .details-modal{width:min(860px,100%);max-height:min(88vh,900px);overflow-y:auto;margin:0;border:1px solid var(--line);border-radius:var(--radius-m);background:var(--surface-0);box-shadow:var(--shadow-lg);overscroll-behavior:contain}
-.details-modal-heading{position:sticky;top:-1px;z-index:2;padding:4px 0 15px;background:color-mix(in srgb, var(--surface-0) 88%, transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.details-modal-heading{position:sticky;top:-1px;z-index:2;padding:4px 0 15px;background:color-mix(in srgb, var(--surface-0) 82%, transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
 .details-modal-heading h2{overflow-wrap:anywhere;color:var(--ink-900)}
 .details-modal:focus{outline:none}
 @media(max-width:640px){.details-modal-backdrop{align-items:end;padding:0}.details-modal{width:100%;max-height:92dvh;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));}.details-modal-heading{gap:12px}.details-modal-heading .compact-button{flex:0 0 auto}}
@@ -1221,7 +1241,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 
 :root[data-theme='dark'] .details-modal-backdrop { background: rgba(2, 6, 23, .75); }
 :root[data-theme='dark'] .details-modal { border-color: var(--line); background: var(--surface-0); box-shadow: var(--shadow-lg); }
-:root[data-theme='dark'] .details-modal-heading { background: color-mix(in srgb, var(--surface-0) 88%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom-color: var(--line); }
+:root[data-theme='dark'] .details-modal-heading { background: color-mix(in srgb, var(--surface-0) 82%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom-color: var(--line); }
 :root[data-theme='dark'] .details-modal-heading h2 { color: var(--ink-900); }
 :root[data-theme='dark'] .exchange-rate-meta strong { color: #E8EDF7; }
 :root[data-theme='dark'] .landing-rate { background: var(--surface-0); border-color: var(--line); }
@@ -1477,9 +1497,9 @@ td,th { border-bottom:1px solid #E5EDF5; }
 
 :root[data-theme='aurora'] .details-modal-heading,
 :root[data-theme='aurora-dark'] .details-modal-heading {
-  background: color-mix(in srgb, var(--surface-0) 88%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-bottom-color: var(--line);
 }
 
