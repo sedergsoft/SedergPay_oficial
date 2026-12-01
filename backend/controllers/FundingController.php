@@ -184,7 +184,7 @@ final class FundingController extends Controller
         return ['accounts' => Yii::$app->db->createCommand(
             "SELECT a.public_id,a.country_id,c.iso2 AS country_code,a.currency_code,a.bank_code,a.bank_name,
                     a.account_holder_name,a.legal_entity_name,a.account_type,a.account_mask,a.routing_mask,
-                    a.confirmation_phone,a.environment,a.status,a.valid_from,a.valid_until,a.notes,a.created_at,a.updated_at,
+                    a.confirmation_phone,a.tm_provider_number,a.environment,a.status,a.valid_from,a.valid_until,a.notes,a.created_at,a.updated_at,
                     STRING_AGG(fam.payment_method_code, ',' ORDER BY fam.payment_method_code) AS methods
              FROM {{%platform_funding_accounts}} a
              INNER JOIN {{%countries}} c ON c.id=a.country_id
@@ -218,6 +218,7 @@ final class FundingController extends Controller
         }
         $identifier = $this->normalizeAccountIdentifier($p['account_identifier'], $currency);
         $confirmationPhone = $this->normalizeConfirmationPhone($p['confirmation_phone'] ?? null);
+        $tmProviderNumber = $this->normalizeTmProviderNumber($p['tm_provider_number'] ?? null);
         $this->assertAccountEncryptionKey();
         $db = Yii::$app->db;
         $countryId = $db->createCommand('SELECT id FROM {{%countries}} WHERE iso2=:code AND is_active = TRUE', [':code' => $countryCode])->queryScalar();
@@ -246,6 +247,7 @@ final class FundingController extends Controller
                 'account_identifier_ciphertext' => $encrypted, 'account_mask' => $mask,
                 'routing_identifier_ciphertext' => $routingCiphertext, 'routing_mask' => $routingMask,
                 'confirmation_phone' => $confirmationPhone,
+                'tm_provider_number' => $tmProviderNumber,
                 'environment' => 'sandbox', 'status' => 'active', 'notes' => trim((string) ($p['notes'] ?? '')) ?: null,
                 'created_by_user_id' => $userId, 'updated_by_user_id' => $userId,
             ])->execute();
@@ -262,7 +264,7 @@ final class FundingController extends Controller
         Yii::$app->response->statusCode = 201;
         return [
             'public_id' => $publicId, 'account_mask' => $mask, 'routing_mask' => $routingMask,
-            'confirmation_phone' => $confirmationPhone, 'account_holder_name' => 'SEDERG_PAY',
+            'confirmation_phone' => $confirmationPhone, 'tm_provider_number' => $tmProviderNumber, 'account_holder_name' => 'SEDERG_PAY',
             'methods' => implode(',', $methodCodes), 'status' => 'active', 'environment' => 'sandbox',
         ];
     }
@@ -339,6 +341,10 @@ final class FundingController extends Controller
             $updates['confirmation_phone'] = $this->normalizeConfirmationPhone($p['confirmation_phone']);
             $changes['confirmation_phone'] = $updates['confirmation_phone'];
         }
+        if (array_key_exists('tm_provider_number', $p)) {
+            $updates['tm_provider_number'] = $this->normalizeTmProviderNumber($p['tm_provider_number']);
+            $changes['tm_provider_number'] = $updates['tm_provider_number'];
+        }
         $methodCodes = null;
         if (array_key_exists('methods', $p)) {
             $methodCodes = $this->validatedFundingMethods(
@@ -383,6 +389,7 @@ final class FundingController extends Controller
             'account_mask' => $updates['account_mask'] ?? $account['account_mask'],
             'routing_mask' => $updates['routing_mask'] ?? $account['routing_mask'],
             'confirmation_phone' => $updates['confirmation_phone'] ?? $account['confirmation_phone'],
+            'tm_provider_number' => $updates['tm_provider_number'] ?? $account['tm_provider_number'],
             'methods' => $currentMethods === false ? null : $currentMethods,
         ];
     }
@@ -535,7 +542,7 @@ final class FundingController extends Controller
             : 'sandbox';
         $account = $db->createCommand(
             'SELECT a.id,a.public_id,a.bank_code,a.bank_name,a.account_holder_name,a.account_mask,a.routing_mask,a.currency_code,a.environment,
-                    a.account_identifier_ciphertext,a.confirmation_phone,c.iso2 AS country_code,
+                    a.account_identifier_ciphertext,a.confirmation_phone,a.tm_provider_number,c.iso2 AS country_code,
                     m.code,m.name,m.method_type,m.supports_dynamic_qr,m.provider_code,m.configuration
              FROM {{%funding_payment_methods}} m
              INNER JOIN {{%funding_account_methods}} fam ON fam.payment_method_code=m.code
@@ -581,6 +588,7 @@ final class FundingController extends Controller
         $configuration = $this->decodeConfiguration($account['configuration'] ?? null);
         $cupAccountNumber = '';
         $confirmationPhone = '';
+        $tmProviderNumber = '';
         try {
             if ($providerCode === 'yookassa' && $account['method_type'] === 'hosted_redirect') {
                 // La URL de retorno la decide el servidor: nunca se acepta un
@@ -624,6 +632,7 @@ final class FundingController extends Controller
                 $qrPayload = $qrData['payload'];
                 $qrType = 'transfermovil_etecsa';
                 $payeePhone = $confirmationPhone;
+                $tmProviderNumber = preg_replace('/\D/', '', (string) ($account['tm_provider_number'] ?? '')) ?? '';
             } elseif (filter_var($account['supports_dynamic_qr'], FILTER_VALIDATE_BOOLEAN) && $account['method_type'] === 'instant_qr') {
                 if ($providerCode === 'yookassa') {
                     $issued = (new FundingPaymentProviderFactory())->create($providerCode, $environment)->createDynamicQr(
@@ -692,6 +701,8 @@ final class FundingController extends Controller
             'payee_phone' => $shownPhone,
             'confirmation_phone' => $isTransfermovil ? $confirmationPhone : null,
             'cup_account_number' => $isTransfermovil ? $cupAccountNumber : null,
+            'tm_provider_number' => $isTransfermovil && $tmProviderNumber !== '' ? $tmProviderNumber : null,
+            'numero_proveedor' => $isTransfermovil && $tmProviderNumber !== '' ? $tmProviderNumber : null,
             'operation' => $isTransfermovil ? TransfermovilQr::OPERATION : null,
         ];
         $response = [
@@ -705,6 +716,8 @@ final class FundingController extends Controller
             'payee_phone' => $shownPhone,
             'confirmation_phone' => $isTransfermovil ? $confirmationPhone : null,
             'cup_account_number' => $isTransfermovil ? $cupAccountNumber : null,
+            'tm_provider_number' => $isTransfermovil && $tmProviderNumber !== '' ? $tmProviderNumber : null,
+            'numero_proveedor' => $isTransfermovil && $tmProviderNumber !== '' ? $tmProviderNumber : null,
         ];
         $tx = $db->beginTransaction();
         try {
@@ -825,6 +838,18 @@ final class FundingController extends Controller
             throw new UnprocessableEntityHttpException('El teléfono de confirmación debe tener exactamente 8 dígitos');
         }
         return $phone;
+    }
+
+    private function normalizeTmProviderNumber(mixed $value): ?string
+    {
+        $number = preg_replace('/\D/', '', (string) ($value ?? '')) ?? '';
+        if ($number === '') {
+            return null;
+        }
+        if (!preg_match('/^\d{1,12}$/', $number)) {
+            throw new UnprocessableEntityHttpException('El número de proveedor Transfermóvil debe ser un entero de 1 a 12 dígitos');
+        }
+        return (string) ((int) $number);
     }
 
     /** @param mixed $methods */

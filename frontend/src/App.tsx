@@ -1311,6 +1311,7 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
   const [reportAmount, setReportAmount] = useState(amount);
   const [transferDate, setTransferDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [copiedField, setCopiedField] = useState('');
+  const [tmAppWarning, setTmAppWarning] = useState(false);
   useEffect(() => { setSrc(''); if (!remittance.payment_qr_payload) return; void QRCode.toDataURL(remittance.payment_qr_payload, { width: 280, margin: 1, color: { dark: '#0B1B33', light: '#FFFFFF' } }).then(setSrc); }, [remittance.payment_qr_payload]);
   useEffect(() => { setReportAmount(amount); }, [amount]);
   const confirmationUrl = typeof instructions.confirmation_url === 'string' ? instructions.confirmation_url : '';
@@ -1353,16 +1354,47 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
   const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
   const cupAccount = String(instructions.cup_account_number ?? instructions.account_mask ?? '').trim();
   const confirmPhone = String(instructions.confirmation_phone ?? remittance.payee_phone ?? '').trim();
-  const qrPayload = String(remittance.payment_qr_payload ?? '').trim();
-  const tmActionParams = new URLSearchParams({
-    importe: amount,
-    moneda: currency,
-    cuenta: cupAccount,
-    movil: confirmPhone,
-    descripcion: `SEDERG_PAY ${remittance.reference}`,
-  });
-  if (qrPayload) tmActionParams.set('qr', qrPayload);
-  const openTransfermovilIntent = `intent://transfermovil.app/action?${tmActionParams.toString()}#Intent;scheme=https;package=cu.etecsa.cubacel.tr.tm;S.browser_fallback_url=https%3A%2F%2Fwww.etecsa.cu%2Fes%2Faplicaciones%2Ftransfermovil;end`;
+  const tmProviderRaw = String(instructions.tm_provider_number ?? instructions.numero_proveedor ?? '').trim();
+  const tmProviderNumber = /^\d{1,12}$/.test(tmProviderRaw) ? String(Number(tmProviderRaw)) : '';
+  const tmAmount = String(amount).trim().replace(',', '.');
+  const tmDeepLink = (() => {
+    if (!/^\d{16}$/.test(cupAccount) || !tmProviderNumber || !tmAmount || Number(tmAmount) <= 0) return '';
+    const params = new URLSearchParams({
+      id_transaccion: cupAccount,
+      importe: tmAmount,
+      moneda: 'CUP',
+      numero_proveedor: tmProviderNumber,
+      descripcion: `SEDERG_PAY ${remittance.reference}`.slice(0, 120),
+    });
+    return `transfermovil://tm_compra_en_linea/action?${params.toString()}`;
+  })();
+  const tmDownloadUrl = 'https://www.etecsa.cu/es/aplicaciones/transfermovil';
+  const openTransfermovil = () => {
+    setTmAppWarning(false);
+    if (!tmDeepLink) {
+      setTmAppWarning(true);
+      return;
+    }
+    let settled = false;
+    const clear = () => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('blur', onHidden);
+      window.clearTimeout(timer);
+    };
+    const onHidden = () => {
+      if (document.hidden) clear();
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('blur', onHidden);
+    const timer = window.setTimeout(() => {
+      if (settled || document.hidden) { clear(); return; }
+      clear();
+      setTmAppWarning(true);
+    }, 1800);
+    window.location.href = tmDeepLink;
+  };
 
   if (isTransfermovil) return <section className="tm-card" aria-label={t('payment.transfermovilTitle')}>
     <header className="tm-head">
@@ -1420,14 +1452,18 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
               <p className="tm-qr-caption">{isAndroid ? t('payment.tmQrHintAndroid') : t('payment.tmQrHint')}</p>
             </div>
           </div>
-          {isAndroid && <a className="tm-cta" href={openTransfermovilIntent}>
+          {isAndroid && <button type="button" className="tm-cta" onClick={openTransfermovil}>
             <span className="tm-cta-logo"><img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.png`} alt="" aria-hidden="true" /></span>
             <span className="tm-cta-text">
               <strong>{t('payment.tmOpenApp')}</strong>
-              <small>{t('payment.tmOpenAppHint')}</small>
+              <small>{tmDeepLink ? t('payment.tmOpenAppHint') : t('payment.tmOpenAppMissingConfig')}</small>
             </span>
             <span className="tm-cta-arrow" aria-hidden="true">→</span>
-          </a>}
+          </button>}
+          {isAndroid && tmAppWarning && <p className="tm-note tm-note-warning" role="status">
+            <Icon name="clock"/>
+            <span>{!tmDeepLink ? t('payment.tmOpenAppMissingConfigDetail') : t('payment.tmOpenAppNotInstalled')} <a href={tmDownloadUrl} target="_blank" rel="noreferrer noopener">{t('payment.tmDownloadApp')}</a></span>
+          </p>}
           {canReport && !showReport && <div className="tm-actions"><button type="button" className="secondary" onClick={() => setShowReport(true)}>{t('payment.tmReportCta')}</button></div>}
         </>}
     {canReport && showReport && <form className="tm-form" onSubmit={submitReport}>
@@ -2144,25 +2180,29 @@ function TransfermovilAccountInfo({ accounts }: { accounts: FundingAccount[] }) 
   const cupAccounts = accounts.filter(account => account.country_code === 'CU' && account.currency_code === 'CUP' && account.status === 'active');
   const selected = cupAccounts.find(account => (account.methods ?? '').split(',').includes('cu_bank_transfer')) ?? cupAccounts[0];
   const phone = selected?.confirmation_phone?.trim() || '';
+  const providerNumber = selected?.tm_provider_number?.trim() || '';
   const ready = Boolean(selected && phone.length === 8);
+  const deepLinkReady = ready && /^\d{1,12}$/.test(providerNumber);
 
   return <section className="card profile-card">
     <div className="profile-header-card">
       <div className="profile-identity">
         <span className="eyebrow">Método de pago · Cuba → Rusia</span>
         <h3>TransferMóvil / ETECSA</h3>
-        <p className="muted">El QR se genera con la cuenta receptora CUP activa y su teléfono asociado. Edítalos en la sección «Cuentas receptoras registradas».</p>
+        <p className="muted">El QR se genera con la cuenta receptora CUP activa y su teléfono asociado. El deep link nativo usa el número de proveedor de compra en línea. Edítalos en «Cuentas receptoras registradas».</p>
       </div>
-      <span className={`status-pill ${ready ? 'status-success' : 'status-warning'}`}>{ready ? 'QR listo' : 'Configurar cuenta'}</span>
+      <span className={`status-pill ${deepLinkReady ? 'status-success' : 'status-warning'}`}>{deepLinkReady ? 'QR y deep link listos' : ready ? 'QR listo; falta proveedor' : 'Configurar cuenta'}</span>
     </div>
     <div className="profile-cards-grid">
       <article className="profile-card-item">
-        <div className="card-title"><Icon name="user"/><span>Datos del QR</span></div>
+        <div className="card-title"><Icon name="user"/><span>Datos del QR y deep link</span></div>
         <div className="card-body">
           <div className="profile-field"><span className="profile-field-label">Cuenta CUP activa</span><span className="profile-field-value">{selected?.account_mask ?? '—'}</span></div>
           <div className="profile-field"><span className="profile-field-label">Teléfono de confirmación</span><span className="profile-field-value">{phone || '—'}</span></div>
+          <div className="profile-field"><span className="profile-field-label">Número de proveedor (compra en línea)</span><span className="profile-field-value">{providerNumber || '—'}</span></div>
           <div className="profile-field"><span className="profile-field-label">Formato del payload</span><span className="profile-field-value">TRANSFERMOVIL_ETECSA,TRANSFERENCIA,&lt;cuenta CUP de 16 dígitos&gt;,&lt;teléfono de 8 dígitos&gt;</span></div>
           {!ready && <p className="muted">La cuenta CUP debe tener 16 dígitos y el teléfono 8 dígitos. Si falta el teléfono, la generación del QR se bloqueará hasta configurarlo.</p>}
+          {ready && !deepLinkReady && <p className="muted">Para abrir Transfermóvil con la APK oficial, configura el número de proveedor (entero) de la cuenta receptora CUP.</p>}
         </div>
       </article>
     </div>
@@ -2177,6 +2217,7 @@ function FundingAccountEditor({ userId, account, methods, run, onSaved, onCancel
   const [accountIdentifier, setAccountIdentifier] = useState('');
   const [routingIdentifier, setRoutingIdentifier] = useState('');
   const [confirmationPhone, setConfirmationPhone] = useState(account.confirmation_phone ?? '');
+  const [tmProviderNumber, setTmProviderNumber] = useState(account.tm_provider_number ?? '');
   const [notes, setNotes] = useState(account.notes ?? '');
   const [selectedMethods, setSelectedMethods] = useState<string[]>(() => (account.methods ?? '').split(',').filter(Boolean));
   const [saving, setSaving] = useState(false);
@@ -2193,9 +2234,11 @@ function FundingAccountEditor({ userId, account, methods, run, onSaved, onCancel
     }
     const phone = confirmationPhone.replace(/\D/g, '');
     if (phone && phone.length !== 8) { notifyError('El teléfono de confirmación debe tener exactamente 8 dígitos.'); return; }
+    const providerNumber = tmProviderNumber.replace(/\D/g, '');
+    if (providerNumber && !/^\d{1,12}$/.test(providerNumber)) { notifyError('El número de proveedor Transfermóvil debe ser un entero de 1 a 12 dígitos.'); return; }
     const body: Record<string, unknown> = {
       bank_code: bankCode, bank_name: bankName, account_type: accountType,
-      legal_entity_name: legalEntityName || null, confirmation_phone: phone || null,
+      legal_entity_name: legalEntityName || null, confirmation_phone: phone || null, tm_provider_number: providerNumber || null,
       methods: selectedMethods, notes,
     };
     if (identifier) body.account_identifier = identifier;
@@ -2216,6 +2259,7 @@ function FundingAccountEditor({ userId, account, methods, run, onSaved, onCancel
     <label className="funding-full">Número de cuenta / identificador bancario<input value={accountIdentifier} onChange={event => setAccountIdentifier(event.target.value)} placeholder={isCup ? '16 dígitos; deja vacío para conservar el actual' : 'Deja vacío para conservar el actual'} autoComplete="off" />{isCup && <small className="muted">El número se cifra y debe tener 16 dígitos; por seguridad no se muestra una vez guardado.</small>}</label>
     <label className="funding-full">BIC / БИК / SWIFT / código de ruta<input value={routingIdentifier} onChange={event => setRoutingIdentifier(event.target.value)} placeholder="Deja vacío para conservar el actual" autoComplete="off" /></label>
     {isCup && <label className="funding-full">Teléfono de confirmación (opcional; obligatorio para el QR)<input value={confirmationPhone} onChange={event => setConfirmationPhone(event.target.value)} placeholder="55820206" inputMode="tel" /></label>}
+    {isCup && <label className="funding-full">Número de proveedor Transfermóvil (compra en línea)<input value={tmProviderNumber} onChange={event => setTmProviderNumber(event.target.value.replace(/\D/g, ''))} placeholder="Ej. 300225" inputMode="numeric" /><small className="muted">Entero requerido por el deep link <code>tm_compra_en_linea</code> de la APK oficial.</small></label>}
     <div className="funding-full"><strong>Métodos compatibles</strong>{compatible.length === 0 ? <p className="muted">No hay métodos definidos para este país.</p> : compatible.map(method => <label className="funding-checkbox" key={method.code}><input type="checkbox" checked={selectedMethods.includes(method.code)} onChange={() => toggle(method.code)} />{method.name} <small>{method.method_type === 'instant_qr' ? 'QR sandbox' : 'Transferencia'}</small></label>)}</div>
     <label className="funding-full">Notas<input value={notes} onChange={event => setNotes(event.target.value)} /></label>
     <div className="funding-full form-actions"><button type="button" className="secondary" onClick={onCancel}>Cancelar</button><button type="submit" disabled={saving}>{saving ? 'Guardando…' : 'Guardar cambios'}</button></div>
@@ -2325,6 +2369,7 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
   const [routingIdentifier,setRoutingIdentifier]=useState(BANKS_BY_COUNTRY.RU[0].routing || '');
   const [legalEntityName,setLegalEntityName]=useState(BANKS_BY_COUNTRY.RU[0].legalName || '');
   const [confirmationPhone,setConfirmationPhone]=useState('');
+  const [tmProviderNumber,setTmProviderNumber]=useState('');
   const [notes,setNotes]=useState('');
   const [selectedMethods,setSelectedMethods]=useState<string[]>([]);
   const [editingAccountId,setEditingAccountId]=useState<string | null>(null);
@@ -2362,8 +2407,8 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
     }
     setSaving(true);
     try{
-      await api.createFundingAccount(userId,{country_code:country,currency_code:currency,bank_code:bankCode,bank_name:bankName,account_holder_name:'SEDERG_PAY',legal_entity_name:legalEntityName||null,account_identifier:accountIdentifier,routing_identifier:routingIdentifier,confirmation_phone:confirmationPhone||null,environment:'sandbox',status:'active',methods:selectedMethods,notes});
-      setAccountIdentifier('');setRoutingIdentifier('');setLegalEntityName('');setConfirmationPhone('');setNotes('');setSelectedMethods([]);
+      await api.createFundingAccount(userId,{country_code:country,currency_code:currency,bank_code:bankCode,bank_name:bankName,account_holder_name:'SEDERG_PAY',legal_entity_name:legalEntityName||null,account_identifier:accountIdentifier,routing_identifier:routingIdentifier,confirmation_phone:confirmationPhone||null,tm_provider_number:tmProviderNumber.replace(/\D/g,'')||null,environment:'sandbox',status:'active',methods:selectedMethods,notes});
+      setAccountIdentifier('');setRoutingIdentifier('');setLegalEntityName('');setConfirmationPhone('');setTmProviderNumber('');setNotes('');setSelectedMethods([]);
       notifySuccess('Cuenta receptora guardada correctamente.');
       await reload();
     }finally{setSaving(false);}
@@ -2385,6 +2430,7 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
     <label className="funding-full">Número de cuenta / identificador bancario<input value={accountIdentifier} onChange={e=>setAccountIdentifier(e.target.value)} placeholder={currency === 'CUP' ? '16 dígitos' : 'Número de cuenta'} inputMode={currency === 'CUP' ? 'numeric' : undefined} required autoComplete="off" />{currency === 'CUP' && <small className="muted">Debe tener exactamente 16 dígitos.</small>}</label>
     <label className="funding-full">BIC / БИК / SWIFT / código de ruta<input value={routingIdentifier} onChange={e=>setRoutingIdentifier(e.target.value)} autoComplete="off" placeholder="SWIFT/BIC o БИК" /></label>
     {country==='CU' && <label className="funding-full">Teléfono de confirmación (opcional; obligatorio para el QR TransferMóvil)<input value={confirmationPhone} onChange={e=>setConfirmationPhone(e.target.value)} placeholder="55820206" inputMode="tel" /></label>}
+    {country==='CU' && <label className="funding-full">Número de proveedor TransferMóvil (compra en línea)<input value={tmProviderNumber} onChange={e=>setTmProviderNumber(e.target.value.replace(/\D/g,''))} placeholder="Ej. 300225" inputMode="numeric" /><small className="muted">Entero requerido por el deep link <code>tm_compra_en_linea</code> de la APK oficial.</small></label>}
     <div className="funding-full"><strong>Métodos compatibles</strong>{compatible.length===0?<p className="muted">No hay métodos definidos para este país.</p>:compatible.map(method=><label className="funding-checkbox" key={method.code}><input type="checkbox" checked={selectedMethods.includes(method.code)} onChange={()=>toggle(method.code)}/>{method.name} <small>{method.method_type==='instant_qr'?'QR sandbox':'Transferencia'}</small></label>)}</div>
     <label className="funding-full">Notas<input value={notes} onChange={e=>setNotes(e.target.value)}/></label>
     <button type="submit" disabled={saving||!accountIdentifier||!selectedMethods.length}>{saving?'Guardando…':'Guardar cuenta sandbox'}</button>
@@ -2393,7 +2439,7 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
   {accounts.length===0?<p className="muted">Todavía no hay cuentas configuradas.</p>:accounts.map(account=>{
     const editing=editingAccountId===account.public_id;
     return <article className="funding-account-row" key={account.public_id}>
-      <div><strong>{account.bank_name} · {account.country_code}/{account.currency_code}</strong><small>Titular: {account.account_holder_name} · Cuenta {account.account_mask}{account.routing_mask ? ` · BIC/ruta ${account.routing_mask}` : ''}</small><small>Métodos: {account.methods||'—'} · {account.environment}{account.confirmation_phone ? ` · Teléfono QR ${account.confirmation_phone}` : ''}</small></div>
+      <div><strong>{account.bank_name} · {account.country_code}/{account.currency_code}</strong><small>Titular: {account.account_holder_name} · Cuenta {account.account_mask}{account.routing_mask ? ` · BIC/ruta ${account.routing_mask}` : ''}</small><small>Métodos: {account.methods||'—'} · {account.environment}{account.confirmation_phone ? ` · Teléfono QR ${account.confirmation_phone}` : ''}{account.tm_provider_number ? ` · Proveedor TM ${account.tm_provider_number}` : ''}</small></div>
       <div>
         <span className={account.status==='active'?'status-pill status-success':'status-pill status-muted'}>{account.status}</span>
         <button className="secondary compact-button" onClick={()=>setEditingAccountId(editing?null:account.public_id)}>{editing?'Cerrar':'Editar'}</button>

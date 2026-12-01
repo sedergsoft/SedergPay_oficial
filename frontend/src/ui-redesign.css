@@ -137,6 +137,9 @@
 
 .tm-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--amber-100); color: var(--ink-600); font-size: .8rem; }
 .tm-note .ui-icon { flex: 0 0 16px; width: 16px; height: 16px; margin-top: 1px; color: var(--amber-500); }
+.tm-note-warning { background: rgba(234, 88, 12, .1); color: var(--ink-700); }
+.tm-note-warning a { color: var(--tm-mid, #006DCE); font-weight: 700; text-decoration: underline; }
+.tm-card > .tm-note-warning { margin: 0 24px 20px; }
 
 .tm-qr { display: grid; gap: 10px; justify-items: center; align-content: start; }
 .tm-qr-frame {
@@ -167,11 +170,16 @@
   display: flex;
   align-items: center;
   gap: 14px;
+  width: calc(100% - 48px);
   margin: 0 24px 20px;
   padding: 14px 16px;
+  border: 0;
   border-radius: 18px;
   color: #fff;
+  font: inherit;
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
   background: linear-gradient(135deg, var(--tm-mid), #0093D0);
   box-shadow: 0 14px 30px rgba(11, 79, 156, .28);
   transition: transform .18s var(--ease), box-shadow .18s var(--ease);
@@ -241,7 +249,8 @@
   .tm-head { padding: 18px; }
   .tm-body { padding: 18px; }
   .tm-amount strong { font-size: 1.35rem; }
-  .tm-cta { margin: 0 18px 18px; }
+  .tm-cta { width: calc(100% - 36px); margin: 0 18px 18px; }
+  .tm-card > .tm-note-warning { margin: 0 18px 18px; }
   .tm-actions { padding: 0 18px 18px; }
   .tm-form { margin: 0 18px 18px; }
 }

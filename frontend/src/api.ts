@@ -382,7 +382,7 @@ export type AccountingMovementFilters = {
 };
 
 export type FundingMethod = { code: string; name: string; method_type: string; provider_code: string | null; supports_dynamic_qr: boolean | number; requires_reference: boolean | number; country_code?: string; currency_code?: string; is_active?: boolean | number; configuration?: Record<string, unknown> | null };
-export type FundingAccount = { public_id: string; country_code: string; currency_code: string; bank_code: string; bank_name: string; account_holder_name: string; legal_entity_name: string | null; account_type: string; account_mask: string; routing_mask: string | null; confirmation_phone: string | null; environment: string; status: string; notes: string | null; methods: string | null };
+export type FundingAccount = { public_id: string; country_code: string; currency_code: string; bank_code: string; bank_name: string; account_holder_name: string; legal_entity_name: string | null; account_type: string; account_mask: string; routing_mask: string | null; confirmation_phone: string | null; tm_provider_number: string | null; environment: string; status: string; notes: string | null; methods: string | null };
 
 // Legacy payment-intent orchestration kept for compatibility with PaymentPanel.tsx.
 // The active flow uses the consolidated deposit/YooKassa endpoints below.
@@ -549,8 +549,8 @@ export const api = {
   adminFundingMethods: (userId: string) => request<{ methods: FundingMethod[] }>('/api/v1/admin/funding-methods', { headers: authHeaders(userId) }),
   updateFundingMethod: (userId: string, code: string, isActive: boolean, configuration?: Record<string, unknown>) => request<{ code: string; is_active: boolean; configuration?: Record<string, unknown> | null }>(`/api/v1/admin/funding-methods/${code}`, { method: 'PUT', headers: authHeaders(userId), body: JSON.stringify({ is_active: isActive, ...(configuration ? { configuration } : {}) }) }),
   adminFundingAccounts: (userId: string) => request<{ accounts: FundingAccount[] }>('/api/v1/admin/funding-accounts', { headers: authHeaders(userId) }),
-  createFundingAccount: (userId: string, body: Record<string, unknown>) => request<{ public_id: string; account_mask: string; routing_mask?: string | null; confirmation_phone?: string | null; methods?: string | null; status: string; environment: string }>('/api/v1/admin/funding-accounts', { method: 'POST', headers: authHeaders(userId), body: JSON.stringify(body) }),
-  updateFundingAccount: (userId: string, publicId: string, body: Record<string, unknown>) => request<{ public_id: string; status: string; account_mask: string; routing_mask: string | null; confirmation_phone: string | null; methods: string | null }>(`/api/v1/admin/funding-accounts/${publicId}`, { method: 'PUT', headers: authHeaders(userId), body: JSON.stringify(body) }),
+  createFundingAccount: (userId: string, body: Record<string, unknown>) => request<{ public_id: string; account_mask: string; routing_mask?: string | null; confirmation_phone?: string | null; tm_provider_number?: string | null; methods?: string | null; status: string; environment: string }>('/api/v1/admin/funding-accounts', { method: 'POST', headers: authHeaders(userId), body: JSON.stringify(body) }),
+  updateFundingAccount: (userId: string, publicId: string, body: Record<string, unknown>) => request<{ public_id: string; status: string; account_mask: string; routing_mask: string | null; confirmation_phone: string | null; tm_provider_number: string | null; methods: string | null }>(`/api/v1/admin/funding-accounts/${publicId}`, { method: 'PUT', headers: authHeaders(userId), body: JSON.stringify(body) }),
   updateUserRole: (userId: string, publicId: string, role: UserRole) => request<{ public_id: string; role: UserRole }>(`/api/v1/admin/users/${publicId}/role`, {
     method: 'PUT', headers: authHeaders(userId), body: JSON.stringify({ role }),
   }),
