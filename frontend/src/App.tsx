@@ -1387,8 +1387,16 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
       });
       return `transfermovil://tm_compra_en_linea/action?${params.toString()}`;
     }
-    // TRANSFERMOVIL_ETECSA (TRANSFERENCIA clásica): abrir la APK; el usuario escanea/confirma la transferencia.
-    return 'transfermovil://';
+    // TRANSFERMOVIL_ETECSA (TRANSFERENCIA clásica): campos originales del método de transferencia en la APK.
+    const params = new URLSearchParams({
+      cuenta: cupAccount,
+      importe: tmAmount,
+      moneda: 'CUP',
+      movil: confirmPhone,
+      descripcion: `SEDERG_PAY ${remittance.reference}`.slice(0, 120),
+    });
+    if (remittance.payment_qr_payload) params.set('qr', String(remittance.payment_qr_payload));
+    return `transfermovil://tm_transferencia/action?${params.toString()}`;
   })();
   const tmDownloadUrl = 'https://www.etecsa.cu/es/aplicaciones/transfermovil';
   const openTransfermovil = () => {
