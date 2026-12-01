@@ -299,6 +299,7 @@ export function AccountingPanel({
         {transfers.map((item) => {
           const draft = transferDraft(item);
           const received = item.status === 'received';
+          const senderReported = item.status === 'sender_reported';
           return <article key={item.public_id} className={`transfer-card ${received ? 'is-received' : ''}`}>
             <div className="audit-card-top">
               <div className="audit-ident">
@@ -312,12 +313,19 @@ export function AccountingPanel({
               <span>{t('accounting.sender')}: <strong>{item.sender_email ?? '—'}</strong></span>
               <span>{t('accounting.date')}: <strong>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span>
             </div>
+            {item.sender_transfer_reference && <div className="transfer-report">
+              <span>Reporte del remitente — Nro: <strong>{item.sender_transfer_reference}</strong></span>
+              <span>{t('admin.amount')}: <strong>{item.sender_reported_amount ? money(item.sender_reported_amount, item.currency_code) : '—'}</strong></span>
+              <span>{t('accounting.transferDate')}: <strong>{item.sender_reported_transfer_date ?? '—'}</strong></span>
+              {item.sender_reported_at ? <span>Reportado: <strong>{new Date(item.sender_reported_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span> : null}
+            </div>}
             {received ? <div className="transfer-report">
-              <span>{t('accounting.transferNumber')}: <strong>{item.transfer_reference ?? '—'}</strong></span>
+              <span>Confirmación gestor — Nro: <strong>{item.transfer_reference ?? '—'}</strong></span>
               <span>{t('admin.amount')}: <strong>{item.reported_amount ? money(item.reported_amount, item.currency_code) : '—'}</strong></span>
               <span>{t('accounting.transferDate')}: <strong>{item.reported_transfer_date ?? '—'}</strong></span>
               {item.reported_at ? <span>{t('accounting.transferReportedAt')}: <strong>{new Date(item.reported_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span> : null}
-            </div> : <div className="transfer-form">
+            </div> : senderReported ? <div className="transfer-form">
+              <p className="muted">Ingresa los datos de la transferencia recibida. Deben coincidir con el reporte del remitente para confirmar.</p>
               <label>
                 <span>{t('accounting.transferNumber')}</span>
                 <input value={draft.transfer_number} onChange={(event) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, transfer_number: event.target.value } }))} placeholder={t('accounting.transferNumberPlaceholder')} />
@@ -330,8 +338,8 @@ export function AccountingPanel({
                 <span>{t('accounting.transferDate')}</span>
                 <input type="date" value={draft.transfer_date} onChange={(event) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, transfer_date: event.target.value } }))} />
               </label>
-              <button type="button" onClick={() => reportTransfer(item)}><Icon name="check" className="action-button-icon" /> {t('accounting.transferReport')}</button>
-            </div>}
+              <button type="button" onClick={() => reportTransfer(item)}><Icon name="check" className="action-button-icon" /> Confirmar recepción</button>
+            </div> : <p className="muted">Esperando que el remitente reporte el número, importe y fecha de la transferencia.</p>}
           </article>;
         })}
         {transfers.length === 0 ? <div className="audit-empty">{t('accounting.transferEmpty')}</div> : null}

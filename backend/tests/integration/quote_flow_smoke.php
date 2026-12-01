@@ -299,31 +299,44 @@ assertTrue($retryDepositStatus === 200 && ($retryDeposit['public_id'] ?? null) =
 assertTrue($transfersStatus === 200, 'manager can list pending Cuba → Russia transfers');
 assertTrue(in_array($deposit['public_id'], array_column($transfersList['items'] ?? [], 'public_id'), true), 'pending TransferMóvil deposit appears in the manager queue');
 
-[$badReportStatus] = apiRequest('/api/v1/accounting/transfers/' . $deposit['public_id'] . '/received', [
-    'transfer_number' => 'TM-CI-BAD-AMOUNT',
-    'amount' => bcadd((string) $deposit['expected_amount'], '1.00', 2),
-    'transfer_date' => gmdate('Y-m-d'),
-], 'ci-transfer-report-bad-amount-20261128');
-assertTrue($badReportStatus === 422, 'manager cannot report a TransferMóvil deposit with an amount different from the expected amount');
-
 $reportPayload = [
     'transfer_number' => 'TM-CI-20261128-001',
     'amount' => $deposit['expected_amount'],
     'transfer_date' => gmdate('Y-m-d'),
 ];
+[$senderReportStatus, $senderReport] = apiRequest('/api/v1/deposits/' . $deposit['public_id'] . '/report', $reportPayload, 'ci-sender-report-20261128');
+assertTrue($senderReportStatus === 200 && ($senderReport['status'] ?? null) === 'sender_reported', 'sender can report a TransferMóvil deposit and it stays pending manager confirmation');
+[$senderReportedStatus, $senderReportedDetail] = apiGet('/api/v1/remittances/' . $remittance['public_id']);
+assertTrue($senderReportedStatus === 200 && ($senderReportedDetail['deposit_status'] ?? null) === 'sender_reported', 'remittance detail exposes sender_reported deposit status');
+assertTrue(($senderReportedDetail['status'] ?? null) === 'awaiting_payment', 'sender report does not move remittance to compliance review before manager confirmation');
+
+[$badReportStatus] = apiRequest('/api/v1/accounting/transfers/' . $deposit['public_id'] . '/received', [
+    'transfer_number' => 'TM-CI-BAD-AMOUNT',
+    'amount' => bcadd((string) $deposit['expected_amount'], '1.00', 2),
+    'transfer_date' => gmdate('Y-m-d'),
+], 'ci-transfer-report-bad-amount-20261128');
+assertTrue($badReportStatus === 422, 'manager cannot confirm with an amount different from the expected amount');
+
+[$mismatchStatus] = apiRequest('/api/v1/accounting/transfers/' . $deposit['public_id'] . '/received', [
+    'transfer_number' => 'TM-CI-MISMATCH',
+    'amount' => $deposit['expected_amount'],
+    'transfer_date' => gmdate('Y-m-d'),
+], 'ci-transfer-report-mismatch-20261128');
+assertTrue($mismatchStatus === 422, 'manager cannot confirm when data does not match sender report');
+
 [$reportStatus, $report] = apiRequest('/api/v1/accounting/transfers/' . $deposit['public_id'] . '/received', $reportPayload, 'ci-transfer-report-20261128');
-assertTrue($reportStatus === 200 && ($report['status'] ?? null) === 'received', 'manager can report a TransferMóvil deposit as received');
+assertTrue($reportStatus === 200 && ($report['status'] ?? null) === 'received', 'manager can confirm a sender-reported TransferMóvil deposit when data matches');
 [$receivedStatus, $receivedDetail] = apiGet('/api/v1/remittances/' . $remittance['public_id']);
 assertTrue($receivedStatus === 200 && ($receivedDetail['deposit_status'] ?? null) === 'received', 'remittance detail exposes the received deposit status');
-assertTrue(($receivedDetail['status'] ?? null) === 'compliance_review', 'reporting receipt moves the remittance to compliance review');
-assertTrue(($receivedDetail['deposit_transfer_reference'] ?? null) === 'TM-CI-20261128-001', 'remittance detail exposes the reported transfer number');
+assertTrue(($receivedDetail['status'] ?? null) === 'compliance_review', 'manager confirmation moves the remittance to compliance review');
+assertTrue(($receivedDetail['deposit_transfer_reference'] ?? null) === 'TM-CI-20261128-001', 'remittance detail exposes the confirmed transfer number');
 [$repeatReportStatus, $repeatReport] = apiRequest('/api/v1/accounting/transfers/' . $deposit['public_id'] . '/received', [
     'transfer_number' => 'TM-OTRO',
     'amount' => '1.00',
     'transfer_date' => gmdate('Y-m-d'),
 ], 'ci-transfer-report-repeat-20261128');
-assertTrue($repeatReportStatus === 200 && ($repeatReport['already_received'] ?? null) === true, 'repeat report is idempotent');
-assertTrue(($repeatReport['transfer_number'] ?? null) === 'TM-CI-20261128-001', 'repeat report returns the stored transfer number');
+assertTrue($repeatReportStatus === 200 && ($repeatReport['already_received'] ?? null) === true, 'repeat confirmation is idempotent');
+assertTrue(($repeatReport['transfer_number'] ?? null) === 'TM-CI-20261128-001', 'repeat confirmation returns the stored transfer number');
 
 [$deactivateStatus] = apiPut('/api/v1/admin/funding-accounts/' . $account['public_id'], ['status' => 'inactive']);
 assertTrue($deactivateStatus === 200, 'admin can deactivate an old receiving account');

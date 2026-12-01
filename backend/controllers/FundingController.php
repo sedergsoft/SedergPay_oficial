@@ -1025,6 +1025,7 @@ final class FundingController extends Controller
             $row = $db->createCommand(
                 'SELECT d.id, d.status, d.payment_reference, d.expected_amount, d.currency_code,
                         d.transfer_reference, d.reported_amount, d.reported_transfer_date,
+                        d.sender_transfer_reference, d.sender_reported_amount, d.sender_reported_transfer_date,
                         d.remittance_id, r.public_id AS remittance_public_id,
                         r.status AS remittance_status, r.sender_user_id
                  FROM {{%deposit_requests}} d
@@ -1037,22 +1038,21 @@ final class FundingController extends Controller
             if ($row === false) {
                 throw new NotFoundHttpException('Depósito no encontrado');
             }
-            $result = [
-                'deposit_public_id' => $publicId,
-                'remittance_public_id' => $row['remittance_public_id'],
-                'payment_reference' => $row['payment_reference'],
-                'status' => 'received',
-                'transfer_number' => $row['transfer_reference'] ?? $transferNumber,
-                'amount' => $row['reported_amount'] ?? $amount,
-                'transfer_date' => $row['reported_transfer_date'] ?? $transferDate,
-            ];
             if ($row['status'] === 'received') {
                 $transaction->commit();
-                $result['already_received'] = true;
-                return $result;
+                return [
+                    'deposit_public_id' => $publicId,
+                    'remittance_public_id' => $row['remittance_public_id'],
+                    'payment_reference' => $row['payment_reference'],
+                    'status' => 'received',
+                    'transfer_number' => $row['transfer_reference'] ?? $transferNumber,
+                    'amount' => $row['reported_amount'] ?? $amount,
+                    'transfer_date' => $row['reported_transfer_date'] ?? $transferDate,
+                    'already_received' => true,
+                ];
             }
-            if ($row['status'] !== 'pending') {
-                throw new UnprocessableEntityHttpException('La transferencia no está pendiente de recepción');
+            if (!in_array($row['status'], ['pending', 'sender_reported'], true)) {
+                throw new UnprocessableEntityHttpException('La transferencia no puede ser reportada en su estado actual');
             }
 
             $expectedAmount = bcadd((string) $row['expected_amount'], '0.00', 2);
@@ -1067,42 +1067,29 @@ final class FundingController extends Controller
                 ));
             }
 
-            try {
-                (new RemittanceStateMachine())->assertCanTransition((string) $row['remittance_status'], 'compliance_review');
-            } catch (DomainException $exception) {
-                throw new UnprocessableEntityHttpException('La remesa no puede pasar a revisión desde su estado actual', 0, $exception);
-            }
-
             $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
             $db->createCommand()->update('{{%deposit_requests}}', [
-                'status' => 'received',
-                'transfer_reference' => $transferNumber,
-                'reported_amount' => $amount,
-                'reported_transfer_date' => $transferDate,
-                'reported_by_user_id' => $userId,
-                'reported_at' => $now,
-                'confirmed_at' => $now,
+                'status' => 'sender_reported',
+                'sender_transfer_reference' => $transferNumber,
+                'sender_reported_amount' => $amount,
+                'sender_reported_transfer_date' => $transferDate,
+                'sender_reported_by_user_id' => $userId,
+                'sender_reported_at' => $now,
             ], ['id' => $row['id']])->execute();
-            $db->createCommand()->update('{{%remittances}}', [
-                'status' => 'compliance_review',
-            ], ['id' => $row['remittance_id']])->execute();
-            $db->createCommand()->insert('{{%remittance_state_events}}', [
-                'remittance_id' => $row['remittance_id'],
-                'from_status' => $row['remittance_status'],
-                'to_status' => 'compliance_review',
-                'actor_user_id' => $userId,
-                'reason' => 'Remitente reportó transferencia TransferMóvil realizada; pendiente de revisión',
-            ])->execute();
             $db->createCommand()->insert('{{%audit_logs}}', [
                 'actor_user_id' => $userId,
-                'action' => 'deposit.reported_by_sender',
+                'action' => 'deposit.sender_reported',
                 'entity_type' => 'deposit',
                 'entity_id' => $publicId,
                 'ip_address' => Yii::$app->request->userIP,
                 'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
-                'after_data' => new JsonExpression($result),
+                'after_data' => new JsonExpression([
+                    'transfer_number' => $transferNumber,
+                    'amount' => $amount,
+                    'transfer_date' => $transferDate,
+                    'status' => 'sender_reported',
+                ]),
             ])->execute();
-            (new AccountingRepository($db))->postFundsReceived((int) $row['remittance_id'], $transaction);
             $transaction->commit();
         } catch (\Throwable $exception) {
             if ($transaction->getIsActive()) {
@@ -1111,14 +1098,23 @@ final class FundingController extends Controller
             throw $exception;
         }
 
-        $result['already_received'] = false;
+        $result = [
+            'deposit_public_id' => $publicId,
+            'remittance_public_id' => $row['remittance_public_id'],
+            'payment_reference' => $row['payment_reference'],
+            'status' => 'sender_reported',
+            'transfer_number' => $transferNumber,
+            'amount' => $amount,
+            'transfer_date' => $transferDate,
+            'already_received' => false,
+        ];
         try {
             (new \app\Infrastructure\Notification\NotificationService($db))->notifyUser(
                 (int) $row['sender_user_id'],
-                'deposit.reported',
-                'Pago reportado',
+                'deposit.sender_reported',
+                'Pago reportado, pendiente de confirmación',
                 sprintf(
-                    'Recibimos el reporte de tu transferencia TransferMóvil por %s %s. Número de operación: %s. Fecha: %s. Tu remesa está en revisión.',
+                    'Recibimos el reporte de tu transferencia TransferMóvil por %s %s. Número de operación: %s. Fecha: %s. Un gestor verificará la recepción antes de continuar la remesa.',
                     $amount,
                     $row['currency_code'],
                     $transferNumber,
@@ -1132,11 +1128,11 @@ final class FundingController extends Controller
                     'amount' => $amount,
                     'currency_code' => $row['currency_code'],
                     'transfer_date' => $transferDate,
-                    'status' => 'received',
+                    'status' => 'sender_reported',
                 ]
             );
         } catch (\Throwable $exception) {
-            Yii::warning('Deposit report notification failed: ' . $exception->getMessage(), __METHOD__);
+            Yii::warning('Deposit sender report notification failed: ' . $exception->getMessage(), __METHOD__);
         }
 
         return $result;

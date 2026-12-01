@@ -129,6 +129,10 @@ export type Remittance = {
   deposit_currency?: string | null;
   deposit_expires_at?: string | null;
   deposit_funding_method_code?: string | null;
+  deposit_sender_transfer_reference?: string | null;
+  deposit_sender_reported_amount?: string | null;
+  deposit_sender_reported_transfer_date?: string | null;
+  deposit_sender_reported_at?: string | null;
   deposit_transfer_reference?: string | null;
   deposit_reported_amount?: string | null;
   deposit_reported_transfer_date?: string | null;
@@ -371,6 +375,10 @@ export type AccountingTransfer = {
   created_at: string;
   expires_at: string | null;
   qr_type: string | null;
+  sender_transfer_reference: string | null;
+  sender_reported_amount: string | null;
+  sender_reported_transfer_date: string | null;
+  sender_reported_at: string | null;
   transfer_reference: string | null;
   reported_amount: string | null;
   reported_transfer_date: string | null;

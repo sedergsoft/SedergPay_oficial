@@ -148,6 +148,7 @@ final class AccountingController extends Controller
         $items = Yii::$app->db->createCommand(
             'SELECT d.public_id, d.payment_reference, d.expected_amount, d.currency_code,
                     d.status, d.created_at, d.expires_at, d.account_snapshot->>\'qr_type\' AS qr_type,
+                    d.sender_transfer_reference, d.sender_reported_amount, d.sender_reported_transfer_date, d.sender_reported_at,
                     d.transfer_reference, d.reported_amount, d.reported_transfer_date, d.reported_at,
                     r.public_id AS remittance_public_id, r.reference AS remittance_reference,
                     r.status AS remittance_status, u.email AS sender_email
@@ -155,7 +156,7 @@ final class AccountingController extends Controller
              INNER JOIN {{%remittances}} r ON r.id = d.remittance_id
              LEFT JOIN {{%users}} u ON u.id = r.sender_user_id
              WHERE r.direction = :direction AND d.funding_method_code = :method
-             ORDER BY CASE WHEN d.status = \'pending\' THEN 0 ELSE 1 END, d.created_at DESC
+             ORDER BY CASE WHEN d.status = \'sender_reported\' THEN 0 WHEN d.status = \'pending\' THEN 1 ELSE 2 END, d.created_at DESC
              LIMIT 100',
             [':direction' => 'cu_to_ru', ':method' => 'cu_bank_transfer']
         )->queryAll();
@@ -164,9 +165,9 @@ final class AccountingController extends Controller
     }
 
     /**
-     * El gestor reporta que la transferencia TransferMóvil fue recibida.
-     * El reporte es la fuente autoritativa en este corredor: marca la orden como
-     * recibida, mueve la remesa a revisión y notifica al remitente.
+     * El gestor/admin confirma la recepción de la transferencia TransferMóvil.
+     * Debe comparar los datos ingresados contra el reporte del remitente; solo si
+     * coinciden (monto, número y fecha) se marca como recibida y la remesa avanza.
      *
      * @return array<string,mixed>
      */
@@ -199,6 +200,7 @@ final class AccountingController extends Controller
             $row = $db->createCommand(
                 'SELECT d.id, d.status, d.payment_reference, d.expected_amount, d.currency_code,
                         d.transfer_reference, d.reported_amount, d.reported_transfer_date,
+                        d.sender_transfer_reference, d.sender_reported_amount, d.sender_reported_transfer_date,
                         d.remittance_id, r.public_id AS remittance_public_id,
                         r.status AS remittance_status, r.sender_user_id
                  FROM {{%deposit_requests}} d
@@ -223,11 +225,10 @@ final class AccountingController extends Controller
             if ($row['status'] === 'received') {
                 $transaction->commit();
                 $result['already_received'] = true;
-
                 return $result;
             }
-            if ($row['status'] !== 'pending') {
-                throw new UnprocessableEntityHttpException('La transferencia no está pendiente de recepción');
+            if ($row['status'] !== 'sender_reported') {
+                throw new UnprocessableEntityHttpException('La transferencia debe ser reportada primero por el remitente antes de la confirmación del gestor');
             }
 
             $expectedAmount = bcadd((string) $row['expected_amount'], '0.00', 2);
@@ -240,6 +241,17 @@ final class AccountingController extends Controller
                     $expectedAmount,
                     $row['currency_code']
                 ));
+            }
+
+            $senderAmount = bcadd((string) ($row['sender_reported_amount'] ?? '0'), '0.00', 2);
+            $senderTransferNumber = trim((string) ($row['sender_transfer_reference'] ?? ''));
+            $senderTransferDate = trim((string) ($row['sender_reported_transfer_date'] ?? ''));
+            $matches = $senderTransferNumber !== ''
+                && hash_equals($senderTransferNumber, $transferNumber)
+                && bccomp($senderAmount, $reportedAmount, 2) === 0
+                && $senderTransferDate === $transferDate;
+            if (!$matches) {
+                throw new UnprocessableEntityHttpException('Los datos ingresados no coinciden con el reporte del remitente. Verifica número, importe y fecha antes de confirmar.');
             }
 
             try {
@@ -266,7 +278,7 @@ final class AccountingController extends Controller
                 'from_status' => $row['remittance_status'],
                 'to_status' => 'compliance_review',
                 'actor_user_id' => $auth->userId(),
-                'reason' => 'Transferencia TransferMóvil recibida; pendiente de revisión',
+                'reason' => 'Transferencia TransferMóvil confirmada por gestor; datos coinciden con reporte del remitente',
             ])->execute();
             $db->createCommand()->insert('{{%audit_logs}}', [
                 'actor_user_id' => $auth->userId(),
@@ -293,7 +305,7 @@ final class AccountingController extends Controller
                 'deposit.transfer_received',
                 'Transferencia recibida',
                 sprintf(
-                    'Recibimos tu transferencia TransferMóvil por %s %s. Número de operación: %s. Fecha: %s.',
+                    'Recibimos y confirmamos tu transferencia TransferMóvil por %s %s. Número de operación: %s. Fecha: %s. Los datos coinciden con tu reporte.',
                     $amount,
                     $row['currency_code'],
                     $transferNumber,

@@ -1321,16 +1321,17 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
   const instructions = remittance.payment_instructions ?? {};
   const amount = String(instructions.amount ?? remittance.deposit_expected_amount ?? remittance.send_amount ?? '');
   const currency = String(instructions.currency_code ?? remittance.deposit_currency ?? remittance.send_currency ?? '');
-  const [transferNumber, setTransferNumber] = useState('');
-  const [reportAmount, setReportAmount] = useState(amount);
-  const [transferDate, setTransferDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [transferNumber, setTransferNumber] = useState(() => String(remittance.deposit_sender_transfer_reference ?? ''));
+  const [reportAmount, setReportAmount] = useState(() => String(remittance.deposit_sender_reported_amount ?? amount));
+  const [transferDate, setTransferDate] = useState(() => String(remittance.deposit_sender_reported_transfer_date ?? new Date().toISOString().slice(0, 10)));
   const [copiedField, setCopiedField] = useState('');
   const [tmAppWarning, setTmAppWarning] = useState(false);
   useEffect(() => { setSrc(''); if (!remittance.payment_qr_payload) return; void QRCode.toDataURL(remittance.payment_qr_payload, { width: 280, margin: 1, color: { dark: '#0B1B33', light: '#FFFFFF' } }).then(setSrc); }, [remittance.payment_qr_payload]);
-  useEffect(() => { setReportAmount(amount); }, [amount]);
+  useEffect(() => { if (!remittance.deposit_sender_reported_amount) setReportAmount(amount); }, [amount, remittance.deposit_sender_reported_amount]);
   const confirmationUrl = typeof instructions.confirmation_url === 'string' ? instructions.confirmation_url : '';
   const isTransfermovil = remittance.payment_qr_type === 'transfermovil_etecsa';
   const received = remittance.deposit_status === 'received';
+  const senderReported = remittance.deposit_status === 'sender_reported';
   const canReport = isTransfermovil && !received && remittance.status === 'awaiting_payment' && !!remittance.deposit_public_id && !!userId;
 
   const copyField = async (field: string, value: string) => {
@@ -1433,6 +1434,14 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
           </div>
         </div>
       : <>
+          {senderReported && <div className="tm-received" role="status">
+            <span className="tm-received-icon"><Icon name="clock"/></span>
+            <div>
+              <strong>Reporte enviado, pendiente de confirmación</strong>
+              <small>Un gestor verificará que el número, importe y fecha coincidan con tu reporte antes de confirmar la recepción.</small>
+              {remittance.deposit_sender_transfer_reference && <small>Nro: {remittance.deposit_sender_transfer_reference} · {remittance.deposit_sender_reported_amount} {currency} · {remittance.deposit_sender_reported_transfer_date}</small>}
+            </div>
+          </div>}
           <div className="tm-body">
             <div className="tm-info">
               <ol className="tm-steps">
@@ -1478,14 +1487,14 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
             <Icon name="clock"/>
             <span>{!tmDeepLink ? t('payment.tmOpenAppMissingConfigDetail') : t('payment.tmOpenAppNotInstalled')} <a href={tmDownloadUrl} target="_blank" rel="noreferrer noopener">{t('payment.tmDownloadApp')}</a></span>
           </p>}
-          {canReport && !showReport && <div className="tm-actions"><button type="button" className="secondary" onClick={() => setShowReport(true)}>{t('payment.tmReportCta')}</button></div>}
+          {canReport && !showReport && <div className="tm-actions"><button type="button" className="secondary" onClick={() => setShowReport(true)}>{senderReported ? 'Actualizar reporte' : t('payment.tmReportCta')}</button></div>}
         </>}
     {canReport && showReport && <form className="tm-form" onSubmit={submitReport}>
       <div className="tm-form-head">
         <span className="tm-form-icon"><Icon name="receipt"/></span>
         <div>
-          <h4>{t('payment.tmReportTitle')}</h4>
-          <p>{t('payment.tmReportHelp')}</p>
+          <h4>{senderReported ? 'Actualizar reporte de transferencia' : t('payment.tmReportTitle')}</h4>
+          <p>{senderReported ? 'Puedes corregir los datos reportados mientras el gestor no haya confirmado la recepción.' : t('payment.tmReportHelp')}</p>
         </div>
       </div>
       <div className="tm-form-grid">
@@ -1495,7 +1504,7 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
       </div>
       {reportError && <p className="field-error-message" role="alert">{reportError}</p>}
       <div className="tm-form-actions">
-        <button type="submit" disabled={submitting}>{submitting ? t('payment.tmSending') : t('payment.tmSubmitReport')}</button>
+        <button type="submit" disabled={submitting}>{submitting ? t('payment.tmSending') : (senderReported ? 'Actualizar reporte' : t('payment.tmSubmitReport'))}</button>
         <button type="button" className="secondary" disabled={submitting} onClick={() => { setShowReport(false); setReportError(''); }}>{t('common.cancel')}</button>
       </div>
     </form>}
