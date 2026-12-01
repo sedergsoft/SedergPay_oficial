@@ -329,6 +329,111 @@ final class AccountingController extends Controller
         return $result;
     }
 
+    /**
+     * Cola de remesas pendientes de revisión de cumplimiento.
+     *
+     * @return array<string,mixed>
+     */
+    public function actionComplianceQueue(): array
+    {
+        $this->requireAccountingAccess();
+
+        return ['items' => (new \app\Infrastructure\Compliance\ComplianceRepository(Yii::$app->db))->listComplianceQueue()];
+    }
+
+    /**
+     * Revisión de cumplimiento por admin/gestor de remesas.
+     *
+     * @return array<string,mixed>
+     */
+    public function actionComplianceReview(string $publicId): array
+    {
+        $auth = $this->requireAccountingAccess();
+        $request = Yii::$app->request;
+        $key = trim((string) $request->headers->get('Idempotency-Key', ''));
+        if (!preg_match('/^[A-Za-z0-9._:-]{16,100}$/', $key)) {
+            throw new BadRequestHttpException('A valid Idempotency-Key is required');
+        }
+        $payload = $request->bodyParams;
+        if (!is_array($payload)
+            || !isset($payload['decision'], $payload['reason'])
+            || !is_string($payload['decision'])
+            || !is_string($payload['reason'])) {
+            throw new UnprocessableEntityHttpException('Decision and reason are required');
+        }
+        if (!in_array($payload['decision'], ['approved', 'rejected'], true)) {
+            throw new UnprocessableEntityHttpException('Decision must be approved or rejected');
+        }
+        $reason = trim($payload['reason']);
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            throw new UnprocessableEntityHttpException('A reason between 1 and 500 characters is required');
+        }
+
+        $repository = new \app\Infrastructure\Compliance\ComplianceRepository(Yii::$app->db);
+        $remittance = $repository->findRemittanceByPublicId($publicId);
+        if ($remittance === null) {
+            throw new NotFoundHttpException('Remittance not found');
+        }
+
+        $scope = "compliance:review:accounting:user:{$auth->userId()}";
+        $requestHash = hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
+        $existing = $repository->findIdempotency($scope, $key);
+        if ($existing !== null) {
+            if (!hash_equals($existing['request_hash'], $requestHash)) {
+                throw new \yii\web\ConflictHttpException('Idempotency-Key was already used with another request');
+            }
+            $response = json_decode($existing['response_body'], true, 512, JSON_THROW_ON_ERROR);
+            return is_string($response)
+                ? json_decode($response, true, 512, JSON_THROW_ON_ERROR)
+                : $response;
+        }
+        if ($remittance['status'] !== 'compliance_review') {
+            throw new UnprocessableEntityHttpException('Remittance is not awaiting compliance review');
+        }
+
+        $response = [
+            'remittance_public_id' => $publicId,
+            'decision' => $payload['decision'],
+            'status' => $payload['decision'] === 'approved' ? 'approved' : 'rejected',
+            'compliance_status' => $payload['decision'],
+        ];
+        $transaction = Yii::$app->db->beginTransaction();
+        try {
+            $repository->saveDecision($remittance, $auth->userId(), $payload['decision'], $reason, $transaction);
+            $repository->saveIdempotency($scope, $key, $requestHash, $response, $transaction);
+            $transaction->commit();
+        } catch (\DomainException $exception) {
+            if ($transaction->getIsActive()) {
+                $transaction->rollBack();
+            }
+            throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
+        } catch (\Throwable $exception) {
+            if ($transaction->getIsActive()) {
+                $transaction->rollBack();
+            }
+            throw $exception;
+        }
+
+        try {
+            $senderUserId = (int) ($remittance['sender_user_id'] ?? 0);
+            if ($senderUserId > 0) {
+                (new NotificationService(Yii::$app->db))->notifyUser(
+                    $senderUserId,
+                    'remittance.compliance.' . $payload['decision'],
+                    $payload['decision'] === 'approved' ? 'Remesa aprobada en cumplimiento' : 'Remesa rechazada en cumplimiento',
+                    $payload['decision'] === 'approved'
+                        ? 'Tu remesa fue aprobada en revisión de cumplimiento y continúa su proceso.'
+                        : 'Tu remesa fue rechazada en revisión de cumplimiento. Motivo: ' . $reason,
+                    ['remittance_public_id' => $publicId, 'decision' => $payload['decision'], 'status' => $response['status']]
+                );
+            }
+        } catch (\Throwable $exception) {
+            Yii::warning('Compliance review notification failed: ' . $exception->getMessage(), __METHOD__);
+        }
+
+        return $response;
+    }
+
     /** @return array<string,mixed> */
     private function body(): array
     {

@@ -39,6 +39,48 @@ final class ComplianceRepository
         return $row === false ? null : $row;
     }
 
+    public function findRemittanceByPublicId(string $publicId): ?array
+    {
+        $row = $this->db->createCommand(
+            'SELECT r.id, r.public_id, r.status, r.compliance_status, r.reference, r.direction,
+                    r.send_amount, r.send_currency, r.receive_amount, r.receive_currency,
+                    r.total_debit_amount, r.fee_amount, r.fee_currency, r.created_at,
+                    r.sender_user_id,
+                    u.email AS sender_email,
+                    b.first_name AS beneficiary_first_name, b.last_name AS beneficiary_last_name
+             FROM {{%remittances}} r
+             INNER JOIN {{%users}} u ON u.id = r.sender_user_id
+             INNER JOIN {{%beneficiaries}} b ON b.id = r.beneficiary_id
+             WHERE r.public_id = :public_id
+             LIMIT 1',
+            [':public_id' => $publicId]
+        )->queryOne();
+
+        return $row === false ? null : $row;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function listComplianceQueue(int $limit = 100): array
+    {
+        return $this->db->createCommand(
+            'SELECT r.public_id, r.reference, r.direction, r.send_amount, r.send_currency,
+                    r.receive_amount, r.receive_currency, r.total_debit_amount,
+                    r.fee_amount, r.fee_currency, r.status, r.compliance_status, r.created_at,
+                    u.email AS sender_email,
+                    b.first_name AS beneficiary_first_name, b.last_name AS beneficiary_last_name,
+                    b.payout_method_code
+             FROM {{%remittances}} r
+             INNER JOIN {{%users}} u ON u.id = r.sender_user_id
+             INNER JOIN {{%beneficiaries}} b ON b.id = r.beneficiary_id
+             WHERE r.status = :status
+             ORDER BY r.created_at ASC
+             LIMIT :limit',
+            [':status' => 'compliance_review', ':limit' => $limit]
+        )->queryAll();
+    }
+
     public function findIdempotency(string $scope, string $key): ?array
     {
         $row = $this->db->createCommand(

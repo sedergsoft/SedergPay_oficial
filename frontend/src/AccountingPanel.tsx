@@ -4,6 +4,7 @@ import {
   AccountingMovement,
   AccountingOverview,
   AccountingTransfer,
+  ComplianceQueueItem,
   UserRole,
   api,
 } from './api';
@@ -51,9 +52,11 @@ export function AccountingPanel({
   const [auditSearch, setAuditSearch] = useState('');
   const [transfers, setTransfers] = useState<AccountingTransfer[]>([]);
   const [transferDrafts, setTransferDrafts] = useState<Record<string, { transfer_number: string; amount: string; transfer_date: string }>>({});
+  const [complianceQueue, setComplianceQueue] = useState<ComplianceQueueItem[]>([]);
+  const [complianceDrafts, setComplianceDrafts] = useState<Record<string, { decision: 'approved' | 'rejected'; reason: string }>>({});
 
   const load = async (): Promise<void> => {
-    const [nextOverview, nextMovements, nextAudit, nextTransfers] = await Promise.all([
+    const [nextOverview, nextMovements, nextAudit, nextTransfers, nextCompliance] = await Promise.all([
       api.accountingOverview(userId),
       api.accountingMovements(userId, {
         ...(eventType ? { event_type: eventType } : {}),
@@ -62,11 +65,13 @@ export function AccountingPanel({
       }),
       api.accountingAudit(userId),
       api.accountingTransfers(userId),
+      api.accountingComplianceQueue(userId),
     ]);
     setOverview(nextOverview);
     setMovements(nextMovements.items);
     setAudit(nextAudit.items);
     setTransfers(nextTransfers.items);
+    setComplianceQueue(nextCompliance.items);
   };
 
   useEffect(() => {
@@ -155,6 +160,31 @@ export function AccountingPanel({
           transfer_date: draft.transfer_date,
         });
         notifySuccess(t('accounting.transferReported'));
+        await refresh();
+      } catch (issue) {
+        notifyError((issue as Error).message);
+      }
+    });
+  };
+
+  const complianceDraft = (item: ComplianceQueueItem) => complianceDrafts[item.public_id] ?? { decision: 'approved' as const, reason: '' };
+
+  const submitComplianceReview = (item: ComplianceQueueItem): void => {
+    const draft = complianceDraft(item);
+    const reason = draft.reason.trim();
+    if (!reason) {
+      notifyError('Indica un motivo para la revisión de cumplimiento.');
+      return;
+    }
+    void run(async () => {
+      try {
+        await api.accountingComplianceReview(userId, item.public_id, { decision: draft.decision, reason });
+        notifySuccess(draft.decision === 'approved' ? 'Remesa aprobada en cumplimiento.' : 'Remesa rechazada en cumplimiento.');
+        setComplianceDrafts((current) => {
+          const next = { ...current };
+          delete next[item.public_id];
+          return next;
+        });
         await refresh();
       } catch (issue) {
         notifyError((issue as Error).message);
@@ -280,6 +310,56 @@ export function AccountingPanel({
             {movements.length === 0 ? <tr><td colSpan={6}><em>{t('accounting.noMovements')}</em></td></tr> : null}
           </tbody>
         </table>
+      </div>
+    </section>
+
+    <section className="card">
+      <div className="section-heading audit-heading">
+        <div>
+          <div className="eyebrow">Cumplimiento</div>
+          <h2>Revisión de cumplimiento</h2>
+          <p className="muted">Remesas en espera de decisión de cumplimiento. Aprueba para continuar el flujo o rechaza con motivo.</p>
+        </div>
+        <div className="audit-counters">
+          <span className="badge">{complianceQueue.length} pendientes</span>
+        </div>
+      </div>
+      <div className="transfer-list">
+        {complianceQueue.map((item) => {
+          const draft = complianceDraft(item);
+          return <article key={item.public_id} className="transfer-card">
+            <div className="audit-card-top">
+              <div className="audit-ident">
+                <strong>{item.reference}</strong>
+                <small>{item.public_id}</small>
+              </div>
+              <span className="badge">{statusLabel(t('status.' + item.status), item.status)}</span>
+            </div>
+            <div className="transfer-metrics">
+              <span>Remitente: <strong>{item.sender_email ?? '—'}</strong></span>
+              <span>Beneficiario: <strong>{item.beneficiary_first_name} {item.beneficiary_last_name}</strong></span>
+              <span>Envío: <strong>{money(item.send_amount, item.send_currency)}</strong></span>
+              <span>Recibe: <strong>{money(item.receive_amount, item.receive_currency)}</strong></span>
+              <span>Método: <strong>{statusLabel(t('payout.' + item.payout_method_code), item.payout_method_code)}</strong></span>
+              <span>{t('accounting.date')}: <strong>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span>
+            </div>
+            <div className="transfer-form">
+              <label>
+                <span>Decisión</span>
+                <select value={draft.decision} onChange={(event) => setComplianceDrafts((current) => ({ ...current, [item.public_id]: { ...draft, decision: event.target.value as 'approved' | 'rejected' } }))}>
+                  <option value="approved">Aprobar</option>
+                  <option value="rejected">Rechazar</option>
+                </select>
+              </label>
+              <label>
+                <span>Motivo</span>
+                <input value={draft.reason} onChange={(event) => setComplianceDrafts((current) => ({ ...current, [item.public_id]: { ...draft, reason: event.target.value } }))} placeholder="Describe el motivo de la decisión" maxLength={500} />
+              </label>
+              <button type="button" onClick={() => submitComplianceReview(item)}><Icon name="check" className="action-button-icon" /> Confirmar revisión</button>
+            </div>
+          </article>;
+        })}
+        {complianceQueue.length === 0 ? <div className="audit-empty">No hay remesas pendientes de revisión de cumplimiento.</div> : null}
       </div>
     </section>
 
