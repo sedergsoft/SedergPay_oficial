@@ -842,26 +842,38 @@ function Summary({ userId, isAdmin, setView, run }: { userId: string; isAdmin: b
   const formatAmounts = (items: Array<{ currency: string; amount: string }>): string =>
     items.length === 0 ? '—' : items.map((item) => `${Number(item.amount).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${item.currency}`).join(' · ');
   const totals = platformSummary?.totals;
-  const adminMetrics: Array<{ label: string; value: string | number; hint: string; icon: string }> = totals ? [
+  const adminKpis: Array<{ label: string; value: string | number; hint: string; icon: string }> = totals ? [
     { label: t('admin.users'), value: totals.total_users, hint: `${t('dashboard.activeUsers')}: ${totals.active_users}`, icon: 'users' },
-    { label: t('dashboard.customers'), value: totals.customer_users, hint: `${t('dashboard.managers')}: ${totals.manager_users}`, icon: 'user' },
     { label: t('nav.remittances'), value: totals.total_remittances, hint: `${t('dashboard.quotes')}: ${totals.total_quotes}`, icon: 'history' },
     { label: t('common.completed'), value: totals.completed_remittances, hint: `${t('common.inProgress')}: ${totals.pending_remittances}`, icon: 'check' },
-    { label: t('nav.beneficiaries'), value: totals.total_beneficiaries, hint: t('dashboard.platformUsers'), icon: 'users' },
     { label: t('dashboard.sentAmount'), value: formatAmounts(platformSummary?.amounts.sent ?? []), hint: t('dashboard.platformPayments'), icon: 'send' },
-    { label: t('dashboard.receivedAmount'), value: formatAmounts(platformSummary?.amounts.received ?? []), hint: t('dashboard.platformPayments'), icon: 'transfer' },
-    { label: t('dashboard.fees'), value: formatAmounts(platformSummary?.amounts.fees ?? []), hint: t('dashboard.platformPayments'), icon: 'receipt' },
-    { label: t('dashboard.deposits'), value: totals.total_deposits, hint: `${t('dashboard.confirmedDeposits')}: ${totals.confirmed_deposits}`, icon: 'receipt' },
-    { label: t('dashboard.payouts'), value: totals.total_payouts, hint: `${t('dashboard.paidPayouts')}: ${totals.paid_payouts}`, icon: 'transfer' },
-    { label: t('admin.kycReview'), value: totals.total_kyc_cases, hint: `${t('dashboard.pendingKycCases')}: ${totals.pending_kyc_cases}`, icon: 'shield' },
-    { label: t('dashboard.kycDocuments'), value: totals.total_kyc_documents, hint: `${t('status.approved')}: ${totals.approved_kyc_cases}`, icon: 'receipt' },
-    { label: t('dashboard.complianceChecks'), value: totals.total_compliance_checks, hint: t('admin.compliance'), icon: 'shield' },
-    { label: t('nav.notifications'), value: totals.total_notifications, hint: `${t('dashboard.unreadNotifications')}: ${totals.unread_notifications}`, icon: 'bell' },
-    { label: t('nav.accounting'), value: totals.total_accounting_postings, hint: `${t('dashboard.reviewFlags')}: ${totals.total_review_flags}`, icon: 'receipt' },
-    { label: t('dashboard.reconciliationCases'), value: totals.total_reconciliation_cases, hint: `${t('dashboard.openReconciliationCases')}: ${totals.open_reconciliation_cases}`, icon: 'clock' },
-    { label: t('admin.tabAudit'), value: totals.total_audit_logs, hint: t('admin.operationsPerformed'), icon: 'history' },
-    { label: t('dashboard.fundingMethods'), value: totals.active_funding_methods, hint: `${t('dashboard.fundingAccounts')}: ${totals.active_funding_accounts}`, icon: 'settings' },
-    { label: t('dashboard.bankConnections'), value: totals.active_bank_connections, hint: t('dashboard.platformSystem'), icon: 'globe' },
+  ] : [];
+  const adminGroups: Array<{ id: string; title: string; icon: string; metrics: Array<{ label: string; value: string | number; hint: string }> }> = totals ? [
+    { id: 'users', title: t('dashboard.groupUsers'), icon: 'users', metrics: [
+      { label: t('dashboard.customers'), value: totals.customer_users, hint: `${t('dashboard.managers')}: ${totals.manager_users}` },
+      { label: t('nav.beneficiaries'), value: totals.total_beneficiaries, hint: t('dashboard.platformUsers') },
+    ] },
+    { id: 'operations', title: t('dashboard.groupOperations'), icon: 'transfer', metrics: [
+      { label: t('dashboard.deposits'), value: totals.total_deposits, hint: `${t('dashboard.confirmedDeposits')}: ${totals.confirmed_deposits}` },
+      { label: t('dashboard.payouts'), value: totals.total_payouts, hint: `${t('dashboard.paidPayouts')}: ${totals.paid_payouts}` },
+    ] },
+    { id: 'finance', title: t('dashboard.groupFinance'), icon: 'wallet', metrics: [
+      { label: t('dashboard.receivedAmount'), value: formatAmounts(platformSummary?.amounts.received ?? []), hint: t('dashboard.platformPayments') },
+      { label: t('dashboard.fees'), value: formatAmounts(platformSummary?.amounts.fees ?? []), hint: t('dashboard.platformPayments') },
+    ] },
+    { id: 'compliance', title: t('dashboard.groupCompliance'), icon: 'shield', metrics: [
+      { label: t('admin.kycReview'), value: totals.total_kyc_cases, hint: `${t('dashboard.pendingKycCases')}: ${totals.pending_kyc_cases}` },
+      { label: t('dashboard.kycDocuments'), value: totals.total_kyc_documents, hint: `${t('status.approved')}: ${totals.approved_kyc_cases}` },
+      { label: t('dashboard.complianceChecks'), value: totals.total_compliance_checks, hint: t('admin.compliance') },
+      { label: t('dashboard.reconciliationCases'), value: totals.total_reconciliation_cases, hint: `${t('dashboard.openReconciliationCases')}: ${totals.open_reconciliation_cases}` },
+    ] },
+    { id: 'system', title: t('dashboard.groupSystem'), icon: 'settings', metrics: [
+      { label: t('nav.notifications'), value: totals.total_notifications, hint: `${t('dashboard.unreadNotifications')}: ${totals.unread_notifications}` },
+      { label: t('nav.accounting'), value: totals.total_accounting_postings, hint: `${t('dashboard.reviewFlags')}: ${totals.total_review_flags}` },
+      { label: t('admin.tabAudit'), value: totals.total_audit_logs, hint: t('admin.operationsPerformed') },
+      { label: t('dashboard.fundingMethods'), value: totals.active_funding_methods, hint: `${t('dashboard.fundingAccounts')}: ${totals.active_funding_accounts}` },
+      { label: t('dashboard.bankConnections'), value: totals.active_bank_connections, hint: t('dashboard.platformSystem') },
+    ] },
   ] : [];
   return <div className="dashboard-view">
     <div className="view-heading"><div>
@@ -872,9 +884,24 @@ function Summary({ userId, isAdmin, setView, run }: { userId: string; isAdmin: b
       ? <span className="status-pill status-info"><Icon name="shield" /> {t('dashboard.platformScope')}</span>
       : <span className="status-pill status-success"><Icon name="shield" /> {t('dashboard.accountActive')}</span>}</div>
     {isAdmin ? (!platformSummary ? <p className="muted">{t('common.loading')}</p> : <>
-      <div className="admin-summary-metrics">{adminMetrics.map((metric) => <article className="metric-card" key={metric.label}>
-        <span>{metric.label}</span><strong>{metric.value}</strong><small><Icon name={metric.icon} /> {metric.hint}</small>
-      </article>)}</div>
+      <section className="adm-hero" aria-label={t('dashboard.executiveSummary')}>
+        <div className="adm-hero-head">
+          <div className="adm-hero-title"><span>{t('dashboard.platformActivity')}</span><strong>{t('dashboard.executiveSummary')}</strong></div>
+          <span className="adm-hero-badge"><Icon name="shield" /> {t('dashboard.platformScope')}</span>
+        </div>
+        <div className="adm-kpis">{adminKpis.map((kpi) => <article className="adm-kpi" key={kpi.label}>
+          <span>{kpi.label}</span><strong>{kpi.value}</strong><small><Icon name={kpi.icon} /> {kpi.hint}</small>
+        </article>)}</div>
+      </section>
+      <div className="adm-groups">{adminGroups.map((group) => <section className="adm-group" key={group.id}>
+        <header className="adm-group-head">
+          <span className="adm-group-icon"><Icon name={group.icon} /></span>
+          <div><strong>{group.title}</strong><small>{group.metrics.length} {t('dashboard.groupMetrics')}</small></div>
+        </header>
+        <div className="adm-group-grid">{group.metrics.map((metric) => <article className="adm-metric" key={metric.label}>
+          <span>{metric.label}</span><strong>{metric.value}</strong><small>{metric.hint}</small>
+        </article>)}</div>
+      </section>)}</div>
       <section className="card dashboard-actions"><div className="section-heading"><div><span className="eyebrow">{t('dashboard.quickAccess')}</span><h2>{t('dashboard.whatNext')}</h2></div></div><div className="action-grid">
         <button className="action-tile" onClick={() => setView('admin')}><span className="action-icon"><Icon name="settings"/></span><strong>{t('dashboard.openAdmin')}</strong><small>{t('dashboard.openAdminDescription')}</small><span className="action-arrow">→</span></button>
         <button className="action-tile" onClick={() => setView('accounting')}><span className="action-icon action-green"><Icon name="receipt"/></span><strong>{t('dashboard.openAccounting')}</strong><small>{t('dashboard.openAccountingDescription')}</small><span className="action-arrow">→</span></button>
@@ -1262,6 +1289,10 @@ function PaymentFlowModal({
   </div>;
 }
 
+function CopyIcon() {
+  return <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="12" height="12" rx="2.5" /><path d="M5 15V5.5A2.5 2.5 0 0 1 7.5 3H17" /></svg>;
+}
+
 function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance; userId?: string; onReported?: () => Promise<void> }) {
   const t = useT();
   const [src, setSrc] = useState('');
@@ -1274,12 +1305,23 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
   const [transferNumber, setTransferNumber] = useState('');
   const [reportAmount, setReportAmount] = useState(amount);
   const [transferDate, setTransferDate] = useState(() => new Date().toISOString().slice(0, 10));
-  useEffect(() => { setSrc(''); if (!remittance.payment_qr_payload) return; void QRCode.toDataURL(remittance.payment_qr_payload, { width: 220, margin: 2 }).then(setSrc); }, [remittance.payment_qr_payload]);
+  const [copiedField, setCopiedField] = useState('');
+  useEffect(() => { setSrc(''); if (!remittance.payment_qr_payload) return; void QRCode.toDataURL(remittance.payment_qr_payload, { width: 280, margin: 1, color: { dark: '#0B1B33', light: '#FFFFFF' } }).then(setSrc); }, [remittance.payment_qr_payload]);
   useEffect(() => { setReportAmount(amount); }, [amount]);
   const confirmationUrl = typeof instructions.confirmation_url === 'string' ? instructions.confirmation_url : '';
   const isTransfermovil = remittance.payment_qr_type === 'transfermovil_etecsa';
   const received = remittance.deposit_status === 'received';
   const canReport = isTransfermovil && !received && remittance.status === 'awaiting_payment' && !!remittance.deposit_public_id && !!userId;
+
+  const copyField = async (field: string, value: string) => {
+    const text = value.trim();
+    if (!text || text === '—') return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(field);
+      window.setTimeout(() => setCopiedField((current) => (current === field ? '' : current)), 1800);
+    } catch { /* el portapapeles puede estar bloqueado por el navegador */ }
+  };
 
   const submitReport = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -1317,44 +1359,92 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
   if (qrPayload) tmActionParams.set('qr', qrPayload);
   const openTransfermovilIntent = `intent://transfermovil.app/action?${tmActionParams.toString()}#Intent;scheme=https;package=cu.etecsa.cubacel.tr.tm;S.browser_fallback_url=https%3A%2F%2Fwww.etecsa.cu%2Fes%2Faplicaciones%2Ftransfermovil;end`;
 
-  if (isTransfermovil) return <div className="payment-panel payment-panel-modern transfermovil-panel">
-    <div>
-      <span className="eyebrow">{t('payment.platformPayment')}</span>
-      <h3>{t('payment.transfermovilTitle')}</h3>
-      <p>{t('payment.transfermovilHelp')} <strong>{amount} {currency}</strong>.</p>
-      <div className="payment-bank-details">
-        <p><span>{t('payment.cupAccount')}</span><strong>{String(instructions.cup_account_number ?? instructions.account_mask ?? '—')}</strong></p>
-        <p><span>{t('payment.confirmationPhone')}</span><strong>{String(instructions.confirmation_phone ?? remittance.payee_phone ?? '—')}</strong></p>
-        <p><span>{t('accounting.reference')}</span><strong>{instructions.reference ?? remittance.payment_reference ?? '—'}</strong></p>
-      </div>
-      {received
-        ? <div className="payment-received-badge"><Icon name="check"/> {t('payment.transferReceived')}{remittance.deposit_transfer_reference ? ` · ${remittance.deposit_transfer_reference}` : ''}</div>
-        : <>
-            <p className="sandbox-note">{t('payment.waitingTransfer')}</p>
-            {isAndroid && <div className="transfermovil-open" style={{ marginTop: 16 }}>
-              <a className="button secondary" href={openTransfermovilIntent} style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                <img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.png`} alt="Transfermóvil" style={{ height: 28, width: 'auto', display: 'block' }} />
-                <span>Abrir con Transfermóvil</span>
-              </a>
-              <p className="muted" style={{ margin: '8px 0 0', fontSize: 12 }}>Abre la app con los datos de la transferencia. Si no se abre, escanea el QR.</p>
-            </div>}
-            {canReport && !showReport && <div className="form-actions"><button type="button" onClick={() => setShowReport(true)}>Pago realizado</button></div>}
-          </>}
-      {canReport && showReport && <form className="modern-form transfermovil-report-form" onSubmit={submitReport}>
-        <h4 style={{ margin: '16px 0 8px' }}>Reportar pago realizado</h4>
-        <p className="muted" style={{ marginBottom: 12 }}>Introduce los datos de la transferencia TransferMóvil que realizaste.</p>
-        <label>Número de transferencia<input value={transferNumber} onChange={e => setTransferNumber(e.target.value)} required maxLength={120} placeholder="Ej: 12345678" /></label>
-        <label>Monto transferido ({currency})<input value={reportAmount} onChange={e => setReportAmount(e.target.value)} required inputMode="decimal" placeholder={amount} /></label>
-        <label>Fecha de transferencia<input type="date" value={transferDate} onChange={e => setTransferDate(e.target.value)} required max={new Date().toISOString().slice(0, 10)} /></label>
-        {reportError && <p className="field-error-message" role="alert">{reportError}</p>}
-        <div className="form-actions">
-          <button type="submit" disabled={submitting}>{submitting ? 'Enviando...' : 'Enviar reporte'}</button>
-          <button type="button" className="secondary" disabled={submitting} onClick={() => { setShowReport(false); setReportError(''); }}>Cancelar</button>
+  if (isTransfermovil) return <section className="tm-card" aria-label={t('payment.transfermovilTitle')}>
+    <header className="tm-head">
+      <div className="tm-brand">
+        <span className="tm-logo"><img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.png`} alt="Transfermóvil" /></span>
+        <div className="tm-brand-text">
+          <span className="tm-kicker">{t('payment.tmEyebrow')}</span>
+          <h3>{t('payment.transfermovilTitle')}</h3>
         </div>
-      </form>}
-    </div>
-    {src && <img className="payment-qr" src={src} alt={t('payment.transfermovilTitle')} />}
-  </div>;
+      </div>
+      <div className="tm-amount">
+        <small>{t('payment.tmAmountLabel')}</small>
+        <strong>{amount} <em>{currency}</em></strong>
+      </div>
+    </header>
+    {received
+      ? <div className="tm-received">
+          <span className="tm-received-icon"><Icon name="check"/></span>
+          <div>
+            <strong>{t('payment.transferReceived')}</strong>
+            {remittance.deposit_transfer_reference && <small>{remittance.deposit_transfer_reference}</small>}
+          </div>
+        </div>
+      : <>
+          <div className="tm-body">
+            <div className="tm-info">
+              <ol className="tm-steps">
+                <li><span>1</span>{t('payment.tmStepScan')}</li>
+                <li><span>2</span>{t('payment.tmStepPay')}</li>
+                <li><span>3</span>{t('payment.tmStepReport')}</li>
+              </ol>
+              <div className="tm-fields">
+                <button type="button" className={`tm-field${copiedField === 'account' ? ' is-copied' : ''}`} onClick={() => void copyField('account', cupAccount)}>
+                  <span className="tm-field-label">{t('payment.cupAccount')}</span>
+                  <strong className="tm-field-value">{cupAccount || '—'}</strong>
+                  <span className="tm-copy">{copiedField === 'account' ? <><Icon name="check"/>{t('payment.tmCopied')}</> : <><CopyIcon/>{t('payment.tmCopy')}</>}</span>
+                </button>
+                <button type="button" className={`tm-field${copiedField === 'phone' ? ' is-copied' : ''}`} onClick={() => void copyField('phone', confirmPhone)}>
+                  <span className="tm-field-label">{t('payment.confirmationPhone')}</span>
+                  <strong className="tm-field-value">{confirmPhone || '—'}</strong>
+                  <span className="tm-copy">{copiedField === 'phone' ? <><Icon name="check"/>{t('payment.tmCopied')}</> : <><CopyIcon/>{t('payment.tmCopy')}</>}</span>
+                </button>
+                <button type="button" className={`tm-field${copiedField === 'reference' ? ' is-copied' : ''}`} onClick={() => void copyField('reference', String(instructions.reference ?? remittance.payment_reference ?? ''))}>
+                  <span className="tm-field-label">{t('accounting.reference')}</span>
+                  <strong className="tm-field-value">{String(instructions.reference ?? remittance.payment_reference ?? '—')}</strong>
+                  <span className="tm-copy">{copiedField === 'reference' ? <><Icon name="check"/>{t('payment.tmCopied')}</> : <><CopyIcon/>{t('payment.tmCopy')}</>}</span>
+                </button>
+              </div>
+              <p className="tm-note"><Icon name="clock"/> {t('payment.waitingTransfer')}</p>
+            </div>
+            <div className="tm-qr">
+              <div className="tm-qr-frame">
+                {src ? <img src={src} alt={`QR Transfermóvil ${remittance.reference}`} /> : <span className="tm-qr-loading" aria-hidden="true" />}
+              </div>
+              <p className="tm-qr-caption">{isAndroid ? t('payment.tmQrHintAndroid') : t('payment.tmQrHint')}</p>
+            </div>
+          </div>
+          {isAndroid && <a className="tm-cta" href={openTransfermovilIntent}>
+            <span className="tm-cta-logo"><img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.png`} alt="" aria-hidden="true" /></span>
+            <span className="tm-cta-text">
+              <strong>{t('payment.tmOpenApp')}</strong>
+              <small>{t('payment.tmOpenAppHint')}</small>
+            </span>
+            <span className="tm-cta-arrow" aria-hidden="true">→</span>
+          </a>}
+          {canReport && !showReport && <div className="tm-actions"><button type="button" className="secondary" onClick={() => setShowReport(true)}>{t('payment.tmReportCta')}</button></div>}
+        </>}
+    {canReport && showReport && <form className="tm-form" onSubmit={submitReport}>
+      <div className="tm-form-head">
+        <span className="tm-form-icon"><Icon name="receipt"/></span>
+        <div>
+          <h4>{t('payment.tmReportTitle')}</h4>
+          <p>{t('payment.tmReportHelp')}</p>
+        </div>
+      </div>
+      <div className="tm-form-grid">
+        <label>{t('payment.tmTransferNumber')}<input value={transferNumber} onChange={e => setTransferNumber(e.target.value)} required maxLength={120} placeholder={t('payment.tmTransferNumberPlaceholder')} /></label>
+        <label>{t('payment.tmTransferAmount')} ({currency})<input value={reportAmount} onChange={e => setReportAmount(e.target.value)} required inputMode="decimal" placeholder={amount} /></label>
+        <label>{t('payment.tmTransferDate')}<input type="date" value={transferDate} onChange={e => setTransferDate(e.target.value)} required max={new Date().toISOString().slice(0, 10)} /></label>
+      </div>
+      {reportError && <p className="field-error-message" role="alert">{reportError}</p>}
+      <div className="tm-form-actions">
+        <button type="submit" disabled={submitting}>{submitting ? t('payment.tmSending') : t('payment.tmSubmitReport')}</button>
+        <button type="button" className="secondary" disabled={submitting} onClick={() => { setShowReport(false); setReportError(''); }}>{t('common.cancel')}</button>
+      </div>
+    </form>}
+  </section>;
 
   return <div className="payment-panel payment-panel-modern"><div><span className="eyebrow">{t('payment.platformPayment')}</span><h3>{t('payment.transferCreated')}: {remittance.reference}</h3><p>Transfiere <strong>{amount} {currency}</strong></p><div className="payment-bank-details"><p><span>Banco</span><strong>{instructions.bank_name ?? '—'}</strong></p><p><span>Titular</span><strong>{instructions.account_holder_name ?? 'SEDERG_PAY'}</strong></p><p><span>Cuenta</span><strong>{instructions.account_mask ?? '—'}</strong></p><p><span>BIC / código de ruta</span><strong>{instructions.routing_mask ?? '—'}</strong></p><p><span>Referencia obligatoria</span><strong>{instructions.reference ?? remittance.payment_reference ?? '—'}</strong></p></div>{remittance.payment_qr_payload && <p className="sandbox-note">{remittance.payment_qr_type === 'yookassa_sbp' ? 'QR СБП de YooKassa: escanéalo desde tu app bancaria; el ingreso se confirma automáticamente.' : remittance.payment_qr_type === 'sbp_c2b_sandbox' ? 'QR SBP C2B de sandbox. No es pagable ni confirma el ingreso.' : remittance.payment_qr_type === 'sbp_c2p_sandbox' ? 'QR SBP C2P persona a persona (sandbox). No es pagable ni confirma el ingreso.' : 'QR de prueba SEDERG_PAY. No es pagable ni confirma el ingreso.'}</p>}{!remittance.payment_qr_payload && <p className="muted">Este método utiliza transferencia bancaria con referencia; no dispone de QR.</p>}</div>{src && <img className="payment-qr" src={src} alt={`QR de pago sandbox ${remittance.reference}`} />}</div>;
 }
