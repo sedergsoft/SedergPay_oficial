@@ -2190,7 +2190,7 @@ function FundingMethodConfiguration({ userId, method, run, onSaved }: { userId: 
       tm_plain: 'Texto plano 5 campos (cuenta, importe, moneda, numero_proveedor, version)',
     };
     const formatDescriptions: Record<string, string> = {
-      transfermovil_etecsa: 'Genera TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta[,monto,moneda],móvil. Es el formato QR de transferencia clásico de la APK.',
+      transfermovil_etecsa: 'Genera TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta,móvil. Es el formato QR de transferencia clásico de la APK.',
       tm_json: 'Genera JSON con id_transaccion, importe, moneda, numero_proveedor y version. Reconocido por JSONCompleteFields en la APK oficial.',
       tm_plain: 'Genera cuenta,importe,moneda,numero_proveedor,version. Reconocido por TEXTPLAINCompleteFields en la APK oficial.',
     };
@@ -2228,7 +2228,7 @@ function FundingMethodConfiguration({ userId, method, run, onSaved }: { userId: 
             <div className="funding-full muted" style={{ fontSize: '.85rem', lineHeight: 1.5 }}>
               <strong>Detalles (APK oficial):</strong>
               <ul style={{ margin: '8px 0 0 18px' }}>
-                <li><strong>TRANSFERMOVIL_ETECSA</strong>: `TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta[,monto,moneda],móvil`.</li>
+                <li><strong>TRANSFERMOVIL_ETECSA</strong>: `TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta,móvil`.</li>
                 <li><strong>JSON</strong>: `{`id_transaccion, importe, moneda, numero_proveedor, version`}` (JSONCompleteFields).</li>
                 <li><strong>Texto plano</strong>: `cuenta,importe,moneda,numero_proveedor,version` (TEXTPLAINCompleteFields).</li>
               </ul>
@@ -2297,7 +2297,7 @@ function TransfermovilAccountInfo({ accounts, methods }: { accounts: FundingAcco
   const tmMethod = (methods ?? []).find(m => m.code === 'cu_bank_transfer');
   const qrFormat = String((tmMethod?.configuration as Record<string, any> | undefined)?.qr_format ?? 'transfermovil_etecsa');
   const qrFormatLabels: Record<string, string> = {
-    transfermovil_etecsa: 'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta[,monto,moneda],móvil',
+    transfermovil_etecsa: 'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta,móvil',
     tm_json: 'JSON: id_transaccion, importe, moneda, numero_proveedor, version',
     tm_plain: 'Texto plano: cuenta,importe,moneda,numero_proveedor,version',
   };

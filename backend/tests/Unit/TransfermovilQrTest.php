@@ -20,8 +20,9 @@ final class TransfermovilQrTest extends TestCase
 
     public function testBuildsTransfermovilPayloadWithAmountAndCurrency(): void
     {
+        // Formato principal: siempre TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta,móvil
         self::assertSame(
-            'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,9205959877771234,150.50,CUP,55820206',
+            'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,9205959877771234,55820206',
             TransfermovilQr::build('9205959877771234', '55820206', '150.50', 'CUP')
         );
     }
@@ -29,7 +30,7 @@ final class TransfermovilQrTest extends TestCase
     public function testNormalizesCurrency(): void
     {
         self::assertSame(
-            'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,9205959877771234,150,CUP,55820206',
+            'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,9205959877771234,55820206',
             TransfermovilQr::build('9205959877771234', '55820206', '150', 'cup')
         );
     }

@@ -10,7 +10,7 @@ use DomainException;
  * Generación de payloads QR compatibles con la APK oficial de Transfermóvil.
  *
  * Formatos soportados (evidencia APK):
- * - transfermovil_etecsa: TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta[,monto,moneda],movil
+ * - transfermovil_etecsa (principal): TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta,movil
  * - tm_json: JSON con id_transaccion, importe, moneda, numero_proveedor, version
  * - tm_plain: texto plano 5 campos: cuenta,importe,moneda,numero_proveedor,version
  */
@@ -98,14 +98,7 @@ final class TransfermovilQr
         bool $hasAmount,
         bool $hasCurrency
     ): string {
-        if ($hasAmount || $hasCurrency) {
-            return self::PREFIX . ',' . self::OPERATION . ','
-                . $cupAccountNumber . ','
-                . ($hasAmount ? $amount : '') . ','
-                . ($hasCurrency ? $currency : '') . ','
-                . $confirmationPhone;
-        }
-
+        // Formato principal solicitado: TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta,móvil
         return self::PREFIX . ',' . self::OPERATION . ',' . $cupAccountNumber . ',' . $confirmationPhone;
     }
 
