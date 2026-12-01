@@ -839,14 +839,19 @@ function Summary({ userId, isAdmin, setView, run }: { userId: string; isAdmin: b
   const recent = [...remittances].slice(0, 5);
   // Los administradores ven agregados de toda la plataforma; el resto de
   // usuarios conserva el resumen de sus propias operaciones.
-  const formatAmounts = (items: Array<{ currency: string; amount: string }>): string =>
-    items.length === 0 ? '—' : items.map((item) => `${Number(item.amount).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${item.currency}`).join(' · ');
+  const formatAmount = (amount: string): string =>
+    Number(amount).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Una tarjeta por importe y divisa: RUB y CUP nunca comparten tarjeta.
+  const amountCards = (items: Array<{ currency: string; amount: string }>, label: string, hint: string): Array<{ label: string; value: string; hint: string }> =>
+    items.length === 0
+      ? [{ label, value: '—', hint }]
+      : items.map((item) => ({ label: `${label} · ${item.currency}`, value: formatAmount(item.amount), hint }));
   const totals = platformSummary?.totals;
-  const adminKpis: Array<{ label: string; value: string | number; hint: string; icon: string }> = totals ? [
+  const adminKpis: Array<{ label: string; value: string | number; hint: string; icon: string; amount?: boolean }> = totals ? [
     { label: t('admin.users'), value: totals.total_users, hint: `${t('dashboard.activeUsers')}: ${totals.active_users}`, icon: 'users' },
     { label: t('nav.remittances'), value: totals.total_remittances, hint: `${t('dashboard.quotes')}: ${totals.total_quotes}`, icon: 'history' },
     { label: t('common.completed'), value: totals.completed_remittances, hint: `${t('common.inProgress')}: ${totals.pending_remittances}`, icon: 'check' },
-    { label: t('dashboard.sentAmount'), value: formatAmounts(platformSummary?.amounts.sent ?? []), hint: t('dashboard.platformPayments'), icon: 'send' },
+    ...amountCards(platformSummary?.amounts.sent ?? [], t('dashboard.sentAmount'), t('dashboard.platformPayments')).map((card) => ({ ...card, icon: 'send', amount: true })),
   ] : [];
   const adminGroups: Array<{ id: string; title: string; icon: string; metrics: Array<{ label: string; value: string | number; hint: string }> }> = totals ? [
     { id: 'users', title: t('dashboard.groupUsers'), icon: 'users', metrics: [
@@ -858,8 +863,8 @@ function Summary({ userId, isAdmin, setView, run }: { userId: string; isAdmin: b
       { label: t('dashboard.payouts'), value: totals.total_payouts, hint: `${t('dashboard.paidPayouts')}: ${totals.paid_payouts}` },
     ] },
     { id: 'finance', title: t('dashboard.groupFinance'), icon: 'wallet', metrics: [
-      { label: t('dashboard.receivedAmount'), value: formatAmounts(platformSummary?.amounts.received ?? []), hint: t('dashboard.platformPayments') },
-      { label: t('dashboard.fees'), value: formatAmounts(platformSummary?.amounts.fees ?? []), hint: t('dashboard.platformPayments') },
+      ...amountCards(platformSummary?.amounts.received ?? [], t('dashboard.receivedAmount'), t('dashboard.platformPayments')),
+      ...amountCards(platformSummary?.amounts.fees ?? [], t('dashboard.fees'), t('dashboard.platformPayments')),
     ] },
     { id: 'compliance', title: t('dashboard.groupCompliance'), icon: 'shield', metrics: [
       { label: t('admin.kycReview'), value: totals.total_kyc_cases, hint: `${t('dashboard.pendingKycCases')}: ${totals.pending_kyc_cases}` },
@@ -886,10 +891,10 @@ function Summary({ userId, isAdmin, setView, run }: { userId: string; isAdmin: b
     {isAdmin ? (!platformSummary ? <p className="muted">{t('common.loading')}</p> : <>
       <section className="adm-hero" aria-label={t('dashboard.executiveSummary')}>
         <div className="adm-hero-head">
-          <div className="adm-hero-title"><span>{t('dashboard.platformActivity')}</span><strong>{t('dashboard.executiveSummary')}</strong></div>
+          <div className="adm-hero-title"><strong>{t('dashboard.executiveSummary')}</strong></div>
           <span className="adm-hero-badge"><Icon name="shield" /> {t('dashboard.platformScope')}</span>
         </div>
-        <div className="adm-kpis">{adminKpis.map((kpi) => <article className="adm-kpi" key={kpi.label}>
+        <div className="adm-kpis">{adminKpis.map((kpi) => <article className={kpi.amount ? 'adm-kpi adm-kpi-amount' : 'adm-kpi'} key={kpi.label}>
           <span>{kpi.label}</span><strong>{kpi.value}</strong><small><Icon name={kpi.icon} /> {kpi.hint}</small>
         </article>)}</div>
       </section>

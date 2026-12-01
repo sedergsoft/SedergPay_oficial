@@ -222,6 +222,13 @@
 .tm-form input:focus-visible { border-color: var(--tm-bright); outline: 3px solid color-mix(in srgb, var(--tm-bright) 45%, transparent); outline-offset: 1px; }
 .tm-form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 
+/* En escritorio los datos ocupan dos columnas (cuenta a todo el ancho)
+   para que la tarjeta no quede tan alta frente al QR. */
+@media (min-width: 781px) {
+  .tm-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tm-field:first-child { grid-column: 1 / -1; }
+}
+
 @media (max-width: 780px) {
   .tm-body { grid-template-columns: 1fr; }
   .tm-qr { order: -1; }
@@ -270,15 +277,17 @@
 .adm-hero-badge { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 1px solid rgba(255, 255, 255, .22); border-radius: var(--radius-pill); background: rgba(255, 255, 255, .14); font-size: .74rem; font-weight: 700; white-space: nowrap; }
 .adm-hero-badge .ui-icon { width: 15px; height: 15px; }
 
-.adm-kpis { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.adm-kpis { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 .adm-kpi { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid rgba(255, 255, 255, .18); border-radius: 16px; background: rgba(255, 255, 255, .1); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .adm-kpi > span { font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .72); }
 .adm-kpi > strong { font-size: 1.5rem; line-height: 1.1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .adm-kpi > small { display: flex; align-items: center; gap: 5px; font-size: .72rem; color: rgba(255, 255, 255, .72); }
 .adm-kpi .ui-icon { flex: 0 0 13px; width: 13px; height: 13px; }
+/* Una tarjeta por importe/divisa: la cifra no se parte y conserva aire. */
+.adm-kpi-amount > strong { font-size: clamp(1.05rem, 1.2vw, 1.3rem); line-height: 1.22; white-space: nowrap; }
 
-.adm-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.adm-group { display: grid; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface-0); box-shadow: var(--shadow-1); }
+.adm-groups { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.adm-group { display: grid; gap: 14px; align-content: start; padding: 18px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface-0); box-shadow: var(--shadow-1); }
 .adm-group-head { display: flex; align-items: center; justify-content: flex-start; gap: 12px; margin: 0; }
 .adm-group-icon { display: grid; place-items: center; flex: 0 0 38px; width: 38px; height: 38px; border-radius: 12px; background: var(--indigo-100); color: var(--indigo-600); }
 .adm-group-icon .ui-icon { width: 19px; height: 19px; }
@@ -293,14 +302,22 @@
 .adm-metric > strong { font-size: 1.08rem; line-height: 1.2; letter-spacing: -.01em; color: var(--ink-900); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .adm-metric > small { font-size: .72rem; color: var(--ink-400); }
 
-@media (max-width: 1000px) {
-  .adm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .adm-groups { grid-template-columns: 1fr; }
+/* Escritorio: cada grupo ocupa una fila completa. El título queda a la
+   izquierda y sus indicadores se reparten horizontalmente a la derecha. */
+@media (min-width: 1101px) {
+  .adm-group { grid-template-columns: 220px minmax(0, 1fr); align-items: center; column-gap: 24px; row-gap: 12px; }
+  .adm-group-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+}
+
+/* Tablet: grupo a todo el ancho y métricas en una cuadrícula fluida. */
+@media (min-width: 561px) and (max-width: 1100px) {
+  .adm-group-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 }
 
 @media (max-width: 560px) {
   .adm-hero { padding: 18px; }
   .adm-hero-head { flex-direction: column; align-items: flex-start; }
+  .adm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .adm-group-grid { grid-template-columns: 1fr; }
 }
 
