@@ -34,6 +34,18 @@ final class ReconciliationRepository
         return $row === false ? null : $row;
     }
 
+    public function findRemittanceByPublicId(string $publicId): ?array
+    {
+        $row = $this->db->createCommand(
+            'SELECT r.id,r.public_id,r.status,r.sender_user_id,d.matched_transaction_id
+             FROM {{%remittances}} r
+             LEFT JOIN {{%deposit_requests}} d ON d.remittance_id=r.id AND d.status=:confirmed
+             WHERE r.public_id=:public_id LIMIT 1',
+            [':public_id' => $publicId, ':confirmed' => 'confirmed']
+        )->queryOne();
+        return $row === false ? null : $row;
+    }
+
     public function findIdempotency(string $scope, string $key): ?array
     {
         $row = $this->db->createCommand(

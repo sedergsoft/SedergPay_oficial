@@ -43,7 +43,7 @@ final class ReconciliationController extends Controller
             throw new UnprocessableEntityHttpException('Notes must contain 1 to 500 characters');
         }
         $repository = new ReconciliationRepository(Yii::$app->db);
-        $remittance = $repository->findRemittance($publicId, $userId);
+        $remittance = $repository->findRemittanceByPublicId($publicId);
         if ($remittance === null) throw new NotFoundHttpException('Remittance not found');
         $scope = "reconciliation:complete:user:{$userId}";
         $hash = hash('sha256', json_encode(['public_id' => $publicId, 'notes' => $notes], JSON_THROW_ON_ERROR));
@@ -68,13 +68,16 @@ final class ReconciliationController extends Controller
             throw new UnprocessableEntityHttpException($exception->getMessage(), $exception);
         }
         try {
-            (new \app\Infrastructure\Notification\NotificationService(Yii::$app->db))->notifyUser(
-                $userId,
-                'remittance.completed',
-                'Remesa completada',
-                'Tu remesa fue conciliada y completada exitosamente.',
-                ['remittance_public_id' => $publicId, 'status' => 'completed']
-            );
+            $senderUserId = (int) ($remittance['sender_user_id'] ?? 0);
+            if ($senderUserId > 0) {
+                (new \app\Infrastructure\Notification\NotificationService(Yii::$app->db))->notifyUser(
+                    $senderUserId,
+                    'remittance.completed',
+                    'Remesa completada',
+                    'Tu remesa fue conciliada y completada exitosamente.',
+                    ['remittance_public_id' => $publicId, 'status' => 'completed']
+                );
+            }
         } catch (\Throwable $exception) {
             Yii::warning('Reconciliation notification failed: ' . $exception->getMessage(), __METHOD__);
         }
@@ -89,7 +92,11 @@ final class ReconciliationController extends Controller
     private function requireBackOfficeAccess(): void
     {
         if (getenv('SEDERG_AUTH_MODE') !== 'development') {
-            (new UserAuthenticator(Yii::$app->db))->requireRole('admin');
+            $auth = new UserAuthenticator(Yii::$app->db);
+            $role = $auth->role();
+            if (!in_array($role, ['admin', 'remittance_manager'], true)) {
+                throw new ForbiddenHttpException('Este módulo solo está disponible para administradores y gestores de remesas');
+            }
         }
     }
 }
