@@ -2110,28 +2110,90 @@ function FundingMethodConfiguration({ userId, method, run, onSaved }: { userId: 
   const [payeePhone, setPayeePhone] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [purpose, setPurpose] = useState('Fondeo SEDERG_PAY');
+  const [qrFormat, setQrFormat] = useState('transfermovil_etecsa');
+
+  const isTm = method.code === 'cu_bank_transfer';
+  const cfg = (method.configuration ?? {}) as Record<string, any>;
 
   useEffect(() => {
-    const cfg = (method.configuration ?? {}) as Record<string, any>;
     setPayeePhone(String(cfg.payee_phone ?? ''));
     setAccountNumber(String(cfg.account_number ?? ''));
     setPurpose(String(cfg.purpose ?? 'Fondeo SEDERG_PAY'));
+    setQrFormat(String(cfg.qr_format ?? 'transfermovil_etecsa'));
   }, [method.code, method.configuration]);
 
   const save = () => void run(async () => {
     const base = (method.configuration ?? {}) as Record<string, any>;
-    await api.updateFundingMethod(userId, method.code, Boolean(method.is_active), {
-      ...base,
-      payee_phone: payeePhone.trim(),
-      account_number: accountNumber.trim(),
-      purpose: purpose.trim(),
-    });
+    const next = isTm
+      ? { ...base, qr_format: qrFormat }
+      : { ...base, payee_phone: payeePhone.trim(), account_number: accountNumber.trim(), purpose: purpose.trim() };
+    await api.updateFundingMethod(userId, method.code, Boolean(method.is_active), next);
     notifySuccess('Configuración guardada correctamente.');
     setEditing(false);
     onSaved();
   });
 
-  const cfg = (method.configuration ?? {}) as Record<string, any>;
+  if (isTm) {
+    const shownFormat = String(cfg.qr_format ?? 'transfermovil_etecsa');
+    const formatLabels: Record<string, string> = {
+      transfermovil_etecsa: 'TRANSFERMOVIL_ETECSA / TRANSFERENCIA (QR clásico, compatible con escaneo)',
+      tm_json: 'JSON compra en línea (id_transaccion, importe, moneda, numero_proveedor, version)',
+      tm_plain: 'Texto plano 5 campos (cuenta, importe, moneda, numero_proveedor, version)',
+    };
+    const formatDescriptions: Record<string, string> = {
+      transfermovil_etecsa: 'Genera TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta[,monto,moneda],móvil. Es el formato QR de transferencia clásico de la APK.',
+      tm_json: 'Genera JSON con id_transaccion, importe, moneda, numero_proveedor y version. Reconocido por JSONCompleteFields en la APK oficial.',
+      tm_plain: 'Genera cuenta,importe,moneda,numero_proveedor,version. Reconocido por TEXTPLAINCompleteFields en la APK oficial.',
+    };
+    return <section className="card profile-card">
+      <div className="profile-header-card">
+        <div className="profile-identity">
+          <span className="eyebrow">Método de pago</span>
+          <h3>{method.name}</h3>
+          <p className="muted">Selecciona el formato de QR que la plataforma generará para Transfermóvil. El deep link compra en línea se configura aparte en la cuenta receptora.</p>
+        </div>
+        {!editing
+          ? <button className="edit-button" type="button" onClick={() => setEditing(true)}><Icon name="edit"/> Editar</button>
+          : <button className="edit-button secondary" type="button" onClick={() => setEditing(false)}><Icon name="arrow-left"/> Cancelar</button>}
+      </div>
+      {!editing ? (
+        <div className="profile-cards-grid">
+          <article className="profile-card-item">
+            <div className="card-title"><Icon name="qr"/><span>Formato de QR activo</span></div>
+            <div className="card-body">
+              <div className="profile-field"><span className="profile-field-label">Formato</span><span className="profile-field-value">{formatLabels[shownFormat] ?? shownFormat}</span></div>
+              <div className="profile-field"><span className="profile-field-label">Detalle</span><span className="profile-field-value">{formatDescriptions[shownFormat] ?? 'Formato configurado.'}</span></div>
+            </div>
+          </article>
+        </div>
+      ) : (
+        <form className="modern-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <div className="form-grid">
+            <label className="funding-full">Formato de generación de QR
+              <select value={qrFormat} onChange={(event) => setQrFormat(event.target.value)}>
+                <option value="transfermovil_etecsa">TRANSFERMOVIL_ETECSA / TRANSFERENCIA (clásico)</option>
+                <option value="tm_json">JSON compra en línea (id_transaccion, importe, moneda, numero_proveedor, version)</option>
+                <option value="tm_plain">Texto plano 5 campos (cuenta, importe, moneda, numero_proveedor, version)</option>
+              </select>
+            </label>
+            <div className="funding-full muted" style={{ fontSize: '.85rem', lineHeight: 1.5 }}>
+              <strong>Detalles (APK oficial):</strong>
+              <ul style={{ margin: '8px 0 0 18px' }}>
+                <li><strong>TRANSFERMOVIL_ETECSA</strong>: `TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta[,monto,moneda],móvil`.</li>
+                <li><strong>JSON</strong>: `{`id_transaccion, importe, moneda, numero_proveedor, version`}` (JSONCompleteFields).</li>
+                <li><strong>Texto plano</strong>: `cuenta,importe,moneda,numero_proveedor,version` (TEXTPLAINCompleteFields).</li>
+              </ul>
+            </div>
+          </div>
+          <div className="form-actions">
+            <button type="button" className="secondary" onClick={() => setEditing(false)}>Cancelar</button>
+            <button type="submit"><Icon name="check"/> Guardar configuración</button>
+          </div>
+        </form>
+      )}
+    </section>;
+  }
+
   const shownPhone = String(cfg.payee_phone ?? '').trim() || '—';
   const shownAccount = String(cfg.account_number ?? '').trim() || '—';
   const shownPurpose = String(cfg.purpose ?? 'Fondeo SEDERG_PAY').trim() || 'Fondeo SEDERG_PAY';
@@ -2176,13 +2238,20 @@ function FundingMethodConfiguration({ userId, method, run, onSaved }: { userId: 
   </section>;
 }
 
-function TransfermovilAccountInfo({ accounts }: { accounts: FundingAccount[] }) {
+function TransfermovilAccountInfo({ accounts, methods }: { accounts: FundingAccount[]; methods?: FundingMethod[] }) {
   const cupAccounts = accounts.filter(account => account.country_code === 'CU' && account.currency_code === 'CUP' && account.status === 'active');
   const selected = cupAccounts.find(account => (account.methods ?? '').split(',').includes('cu_bank_transfer')) ?? cupAccounts[0];
   const phone = selected?.confirmation_phone?.trim() || '';
   const providerNumber = selected?.tm_provider_number?.trim() || '';
   const ready = Boolean(selected && phone.length === 8);
   const deepLinkReady = ready && /^\d{1,12}$/.test(providerNumber);
+  const tmMethod = (methods ?? []).find(m => m.code === 'cu_bank_transfer');
+  const qrFormat = String((tmMethod?.configuration as Record<string, any> | undefined)?.qr_format ?? 'transfermovil_etecsa');
+  const qrFormatLabels: Record<string, string> = {
+    transfermovil_etecsa: 'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,cuenta[,monto,moneda],móvil',
+    tm_json: 'JSON: id_transaccion, importe, moneda, numero_proveedor, version',
+    tm_plain: 'Texto plano: cuenta,importe,moneda,numero_proveedor,version',
+  };
 
   return <section className="card profile-card">
     <div className="profile-header-card">
@@ -2200,7 +2269,7 @@ function TransfermovilAccountInfo({ accounts }: { accounts: FundingAccount[] }) 
           <div className="profile-field"><span className="profile-field-label">Cuenta CUP activa</span><span className="profile-field-value">{selected?.account_mask ?? '—'}</span></div>
           <div className="profile-field"><span className="profile-field-label">Teléfono de confirmación</span><span className="profile-field-value">{phone || '—'}</span></div>
           <div className="profile-field"><span className="profile-field-label">Número de proveedor (compra en línea)</span><span className="profile-field-value">{providerNumber || '—'}</span></div>
-          <div className="profile-field"><span className="profile-field-label">Formato del payload</span><span className="profile-field-value">TRANSFERMOVIL_ETECSA,TRANSFERENCIA,&lt;cuenta CUP de 16 dígitos&gt;,&lt;teléfono de 8 dígitos&gt;</span></div>
+          <div className="profile-field"><span className="profile-field-label">Formato del QR</span><span className="profile-field-value">{qrFormatLabels[qrFormat] ?? qrFormat}</span></div>
           {!ready && <p className="muted">La cuenta CUP debe tener 16 dígitos y el teléfono 8 dígitos. Si falta el teléfono, la generación del QR se bloqueará hasta configurarlo.</p>}
           {ready && !deepLinkReady && <p className="muted">Para abrir Transfermóvil con la APK oficial, configura el número de proveedor (entero) de la cuenta receptora CUP.</p>}
         </div>
@@ -2416,8 +2485,8 @@ function AdminFundingPanel({ userId, run }: { userId: string; run: (action: () =
   return <div className="feature-view"><div className="view-heading"><div><span className="eyebrow">Administración financiera</span><h2>Métodos de pago y cuentas receptoras</h2><p className="muted">Las cuentas registradas pertenecen a SEDERG_PAY. La lista de bancos se actualiza según entidades reconocidas oficialmente en cada país (Rusia/Cuba) para configuración operativa en sandbox; la disponibilidad e integración real dependen de contratos y habilitación.</p></div><span className="status-pill status-info">SANDBOX</span></div>
   <section className="card"><div className="section-heading"><div><h3>Catálogo de métodos de fondeo</h3><p className="muted">Independiente de los métodos de desembolso al beneficiario.</p></div></div>
   {methods.map(method=><div className="funding-method-row" key={method.code}><div><strong>{method.name}</strong><small>{method.country_code} · {method.currency_code} · {method.method_type} · {method.code}</small></div><label className="switch-label"><input type="checkbox" className="switch-input" checked={Boolean(method.is_active)} disabled={togglingMethod===method.code} onChange={e=>toggleMethod(method,e.target.checked)}/><span className="switch" aria-hidden="true"><span className="switch-thumb"/></span><span className="switch-text">{togglingMethod===method.code?'Guardando…':Boolean(method.is_active)?'Activo':'Inactivo'}</span></label></div>)}</section>
-  {methods.filter(method=>method.code==='ru_sbp_c2p').map(method=><FundingMethodConfiguration key={method.code} userId={userId} method={method} run={run} onSaved={()=>{void run(reload);}} />)}
-  {methods.some(method=>method.code==='cu_bank_transfer') && <TransfermovilAccountInfo accounts={accounts} />}
+  {methods.filter(method=>['ru_sbp_c2p','cu_bank_transfer'].includes(method.code)).map(method=><FundingMethodConfiguration key={method.code} userId={userId} method={method} run={run} onSaved={()=>{void run(reload);}} />)}
+  {methods.some(method=>method.code==='cu_bank_transfer') && <TransfermovilAccountInfo accounts={accounts} methods={methods} />}
   <section className="card"><div className="section-heading"><div><h3>Registrar cuenta receptora</h3><p className="muted">El número se cifra antes de almacenarse; solo se muestra enmascarado después del alta.</p></div></div>
   <form className="funding-account-form" onSubmit={e=>{e.preventDefault();create();}}>
     <label>País<CountrySelect name="country" value={country} onChange={(c: 'CU' | 'RU')=>{setCountry(c);setSelectedMethods([]);const first=BANKS_BY_COUNTRY[c][0];if(first){setBankCode(first.code);setBankName(first.name);setRoutingIdentifier(first.routing||'');setLegalEntityName(first.legalName||'');}else{setBankCode('');setBankName('');setRoutingIdentifier('');setLegalEntityName('');}}} /></label>

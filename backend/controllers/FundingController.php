@@ -140,6 +140,14 @@ final class FundingController extends Controller
         );
         unset($configuration['cup_account_number'], $configuration['confirmation_phone']);
 
+        if ($code === 'cu_bank_transfer' && array_key_exists('qr_format', $configuration)) {
+            $qrFormat = strtolower(trim((string) $configuration['qr_format']));
+            if (!in_array($qrFormat, TransfermovilQr::FORMATS, true)) {
+                throw new UnprocessableEntityHttpException('qr_format no es válido para Transfermóvil');
+            }
+            $configuration['qr_format'] = $qrFormat;
+        }
+
         if ($payload['is_active']) {
             try {
                 YooKassaProductionGate::assertMethodAllowed($environment, $configuration);
@@ -589,6 +597,7 @@ final class FundingController extends Controller
         $cupAccountNumber = '';
         $confirmationPhone = '';
         $tmProviderNumber = '';
+        $qrFormat = '';
         try {
             if ($providerCode === 'yookassa' && $account['method_type'] === 'hosted_redirect') {
                 // La URL de retorno la decide el servidor: nunca se acepta un
@@ -614,25 +623,30 @@ final class FundingController extends Controller
                 $providerPaymentId = $issued['provider_payment_id'];
                 $qrType = 'hosted_redirect';
             } elseif ($methodCode === 'cu_bank_transfer' && $remittance['direction'] === 'cu_to_ru'
-                && $remittance['send_currency'] === 'CUP' && ($account['country_code'] ?? '') === 'CU'
-                && ($configuration['qr_format'] ?? '') === 'transfermovil_etecsa') {
-                // TransferMóvil/ETECSA: cuenta y teléfono se toman de la cuenta
-                // receptora CUP activa configurada en la plataforma; monto/moneda de la remesa.
+                && $remittance['send_currency'] === 'CUP' && ($account['country_code'] ?? '') === 'CU') {
+                $qrFormat = strtolower(trim((string) ($configuration['qr_format'] ?? TransfermovilQr::FORMAT_TRANSFERMOVIL_ETECSA)));
+                if (!in_array($qrFormat, TransfermovilQr::FORMATS, true)) {
+                    $qrFormat = TransfermovilQr::FORMAT_TRANSFERMOVIL_ETECSA;
+                }
+                // TransferMóvil: cuenta y teléfono de la cuenta receptora CUP activa; monto/moneda de la remesa.
+                // El formato QR es configurable por el administrador (qr_format).
                 $amount = (string) ($remittance['total_debit_amount'] ?? '');
                 if ($amount !== '' && is_numeric($amount)) {
                     $amount = rtrim(rtrim(number_format((float) $amount, 2, '.', ''), '0'), '.');
                 }
+                $tmProviderNumber = preg_replace('/\D/', '', (string) ($account['tm_provider_number'] ?? '')) ?? '';
                 $qrData = $this->resolveTransfermovilQrData(
                     $account,
                     $amount,
-                    (string) ($remittance['send_currency'] ?? 'CUP')
+                    (string) ($remittance['send_currency'] ?? 'CUP'),
+                    $qrFormat,
+                    $tmProviderNumber
                 );
                 $cupAccountNumber = $qrData['account'];
                 $confirmationPhone = $qrData['phone'];
                 $qrPayload = $qrData['payload'];
                 $qrType = 'transfermovil_etecsa';
                 $payeePhone = $confirmationPhone;
-                $tmProviderNumber = preg_replace('/\D/', '', (string) ($account['tm_provider_number'] ?? '')) ?? '';
             } elseif (filter_var($account['supports_dynamic_qr'], FILTER_VALIDATE_BOOLEAN) && $account['method_type'] === 'instant_qr') {
                 if ($providerCode === 'yookassa') {
                     $issued = (new FundingPaymentProviderFactory())->create($providerCode, $environment)->createDynamicQr(
@@ -703,6 +717,7 @@ final class FundingController extends Controller
             'cup_account_number' => $isTransfermovil ? $cupAccountNumber : null,
             'tm_provider_number' => $isTransfermovil && $tmProviderNumber !== '' ? $tmProviderNumber : null,
             'numero_proveedor' => $isTransfermovil && $tmProviderNumber !== '' ? $tmProviderNumber : null,
+            'qr_format' => $isTransfermovil && $qrFormat !== '' ? $qrFormat : null,
             'operation' => $isTransfermovil ? TransfermovilQr::OPERATION : null,
         ];
         $response = [
@@ -718,6 +733,7 @@ final class FundingController extends Controller
             'cup_account_number' => $isTransfermovil ? $cupAccountNumber : null,
             'tm_provider_number' => $isTransfermovil && $tmProviderNumber !== '' ? $tmProviderNumber : null,
             'numero_proveedor' => $isTransfermovil && $tmProviderNumber !== '' ? $tmProviderNumber : null,
+            'qr_format' => $isTransfermovil && $qrFormat !== '' ? $qrFormat : null,
         ];
         $tx = $db->beginTransaction();
         try {
@@ -924,7 +940,9 @@ final class FundingController extends Controller
     private function resolveTransfermovilQrData(
         array $account,
         ?string $amount = null,
-        ?string $currency = null
+        ?string $currency = null,
+        ?string $format = null,
+        ?string $providerNumber = null
     ): array
     {
         $cupAccountNumber = preg_replace('/\D/', '', (string) ($this->decryptAccountValue($account['account_identifier_ciphertext'] ?? null) ?? '')) ?? '';
@@ -934,8 +952,17 @@ final class FundingController extends Controller
                 'Configura la cuenta CUP (16 dígitos) y el teléfono de confirmación (8 dígitos) en la cuenta receptora CUP activa antes de generar el QR'
             );
         }
+        $format = $format ?: (string) (($account['configuration_decoded']['qr_format'] ?? $account['qr_format'] ?? '') ?: TransfermovilQr::FORMAT_TRANSFERMOVIL_ETECSA);
+        $providerNumber = $providerNumber ?: (string) ($account['tm_provider_number'] ?? '');
         try {
-            $payload = TransfermovilQr::build($cupAccountNumber, $confirmationPhone, $amount, $currency);
+            $payload = TransfermovilQr::build(
+                $cupAccountNumber,
+                $confirmationPhone,
+                $amount,
+                $currency,
+                $format,
+                $providerNumber
+            );
         } catch (\DomainException $exception) {
             throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
         }
