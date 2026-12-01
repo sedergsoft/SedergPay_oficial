@@ -172,13 +172,13 @@ export function AccountingPanel({
   const submitComplianceReview = (item: ComplianceQueueItem): void => {
     const draft = complianceDraft(item);
     const reason = draft.reason.trim();
-    if (!reason) {
-      notifyError('Indica un motivo para la revisión de cumplimiento.');
+    if (draft.decision === 'rejected' && !reason) {
+      notifyError('Indica un motivo para rechazar la remesa.');
       return;
     }
     void run(async () => {
       try {
-        await api.accountingComplianceReview(userId, item.public_id, { decision: draft.decision, reason });
+        await api.accountingComplianceReview(userId, item.public_id, { decision: draft.decision, reason: reason || (draft.decision === 'approved' ? 'Aprobada en revisión de cumplimiento' : '') });
         notifySuccess(draft.decision === 'approved' ? 'Remesa aprobada en cumplimiento.' : 'Remesa rechazada en cumplimiento.');
         setComplianceDrafts((current) => {
           const next = { ...current };
@@ -352,8 +352,8 @@ export function AccountingPanel({
                 </select>
               </label>
               <label>
-                <span>Motivo</span>
-                <input value={draft.reason} onChange={(event) => setComplianceDrafts((current) => ({ ...current, [item.public_id]: { ...draft, reason: event.target.value } }))} placeholder="Describe el motivo de la decisión" maxLength={500} />
+                <span>{draft.decision === 'rejected' ? 'Motivo del rechazo' : 'Motivo (opcional)'}</span>
+                <input value={draft.reason} onChange={(event) => setComplianceDrafts((current) => ({ ...current, [item.public_id]: { ...draft, reason: event.target.value } }))} placeholder={draft.decision === 'rejected' ? 'Describe el motivo del rechazo' : 'Opcional para aprobación'} maxLength={500} />
               </label>
               <button type="button" onClick={() => submitComplianceReview(item)}><Icon name="check" className="action-button-icon" /> Confirmar revisión</button>
             </div>

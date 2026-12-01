@@ -48,8 +48,14 @@ final class ComplianceController extends Controller
             throw new UnprocessableEntityHttpException('Decision must be approved or rejected');
         }
         $reason = trim($payload['reason']);
-        if ($reason === '' || mb_strlen($reason) > 500) {
-            throw new UnprocessableEntityHttpException('A reason between 1 and 500 characters is required');
+        if (mb_strlen($reason) > 500) {
+            throw new UnprocessableEntityHttpException('Reason must be at most 500 characters');
+        }
+        if ($payload['decision'] === 'rejected' && $reason === '') {
+            throw new UnprocessableEntityHttpException('A reason is required when rejecting a remittance');
+        }
+        if ($payload['decision'] === 'approved' && $reason === '') {
+            $reason = 'Aprobada en revisión de cumplimiento';
         }
 
         $repository = new ComplianceRepository(Yii::$app->db);
