@@ -209,7 +209,15 @@ final class RemittanceRepository
                     d.reported_transfer_date AS deposit_reported_transfer_date,
                     d.reported_at AS deposit_reported_at,
                     po.public_id AS payout_public_id, po.status AS payout_status,
-                    po.provider_reference AS payout_provider_reference, po.paid_at AS payout_paid_at
+                    po.provider_reference AS payout_provider_reference, po.paid_at AS payout_paid_at,
+                    po.pickup_code_hash AS payout_pickup_code_hash,
+                    po.pickup_code_expires_at AS payout_pickup_code_expires_at,
+                    po.delivery_confirmed_at AS payout_delivery_confirmed_at,
+                    po.delivery_recipient_name AS payout_delivery_recipient_name,
+                    po.delivery_recipient_document_type AS payout_delivery_recipient_document_type,
+                    po.delivery_recipient_document_masked AS payout_delivery_recipient_document_masked,
+                    po.delivery_receipt_reference AS payout_delivery_receipt_reference,
+                    po.delivery_notes AS payout_delivery_notes
              FROM {{%remittances}} r
              INNER JOIN {{%beneficiaries}} b ON b.id = r.beneficiary_id
              INNER JOIN {{%users}} su ON su.id = r.sender_user_id
@@ -240,6 +248,9 @@ final class RemittanceRepository
         if (!empty($row['deposit_reference_snapshot'])) {
             $row['payment_instructions']['reference'] = $row['deposit_reference_snapshot'];
         }
+        $row['payout_delivery_confirmation_required'] = !empty($row['payout_pickup_code_hash']);
+        $row['payout_pickup_code_required'] = $row['payout_delivery_confirmation_required'];
+        unset($row['payout_pickup_code_hash']);
         unset($row['deposit_account_snapshot'], $row['deposit_qr_payload'], $row['deposit_reference_snapshot']);
         $row['state_events'] = $this->db->createCommand(
             'SELECT from_status, to_status, reason, created_at

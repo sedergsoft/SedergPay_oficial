@@ -129,6 +129,7 @@ return [
                 'POST api/v1/remittances/<publicId:[0-9a-fA-F-]{36}>/compliance-review' => 'compliance/review',
                 'POST api/v1/remittances/<publicId:[0-9a-fA-F-]{36}>/payout' => 'payout/create',
                 'POST api/v1/payouts/<publicId:[0-9a-fA-F-]{36}>/simulate-completion' => 'payout/simulate-complete',
+                'POST api/v1/payouts/<publicId:[0-9a-fA-F-]{36}>/confirm-delivery' => 'payout/confirm-delivery',
                 'POST api/v1/remittances/<publicId:[0-9a-fA-F-]{36}>/reconcile' => 'reconciliation/complete',
                 'POST api/v1/quotes' => 'quote/create',
                 'GET api/v1/quotes/<publicId:[0-9a-fA-F-]{36}>' => 'quote/view',

@@ -29,4 +29,16 @@ final class RemittanceStateMachineTest extends TestCase
             'completed'
         );
     }
+
+    public function testAllowsCashDeliveryConfirmationFlow(): void
+    {
+        $sm = new RemittanceStateMachine();
+        $sm->assertCanTransition('approved', 'funds_confirmed');
+        $sm->assertCanTransition('funds_confirmed', 'payout_pending');
+        $sm->assertCanTransition('payout_pending', 'paid');
+        $sm->assertCanTransition('paid', 'reconciliation_pending');
+        $sm->assertCanTransition('reconciliation_pending', 'completed');
+
+        self::assertTrue(true);
+    }
 }

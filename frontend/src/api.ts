@@ -168,6 +168,15 @@ export type RemittanceDetail = Remittance & {
   payout_status: string | null;
   payout_provider_reference: string | null;
   payout_paid_at: string | null;
+  payout_pickup_code_required: boolean | null;
+  payout_delivery_confirmation_required: boolean | null;
+  payout_pickup_code_expires_at: string | null;
+  payout_delivery_confirmed_at: string | null;
+  payout_delivery_recipient_name: string | null;
+  payout_delivery_recipient_document_type: string | null;
+  payout_delivery_recipient_document_masked: string | null;
+  payout_delivery_receipt_reference: string | null;
+  payout_delivery_notes: string | null;
   state_events: Array<{ from_status: string | null; to_status: string; reason: string; created_at: string }>;
 };
 
@@ -687,8 +696,11 @@ export const api = {
     method: 'POST', headers: { ...authHeaders(userId), 'Idempotency-Key': `review-${crypto.randomUUID()}` },
     body: JSON.stringify({ decision, reason: 'Sandbox operator decision' }),
   }),
-  payout: (userId: string, remittanceId: string) => request<{ public_id: string }>('/api/v1/remittances/' + remittanceId + '/payout', {
+  payout: (userId: string, remittanceId: string) => request<{ public_id: string; pickup_code?: string; delivery_confirmation_required?: boolean; existing?: boolean }>('/api/v1/remittances/' + remittanceId + '/payout', {
     method: 'POST', headers: { ...authHeaders(userId), 'Idempotency-Key': `payout-${crypto.randomUUID()}` }, body: '{}',
+  }),
+  confirmPayoutDelivery: (userId: string, payoutId: string, body: { pickup_code: string; recipient_name: string; recipient_document_type: string; recipient_document_masked: string; receipt_reference?: string; notes?: string }) => request<{ public_id: string; status: string; delivery_confirmed_at: string; already_confirmed?: boolean }>(`/api/v1/payouts/${payoutId}/confirm-delivery`, {
+    method: 'POST', headers: { ...authHeaders(userId), 'Idempotency-Key': `payout-delivery-${crypto.randomUUID()}` }, body: JSON.stringify(body),
   }),
   completePayout: (userId: string, payoutId: string) => request(`/api/v1/payouts/${payoutId}/simulate-completion`, {
     method: 'POST', headers: authHeaders(userId), body: '{}',

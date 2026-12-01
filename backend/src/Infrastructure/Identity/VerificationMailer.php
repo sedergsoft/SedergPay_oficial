@@ -326,6 +326,95 @@ HTML;
 }
 
 /**
+ * Envía al remitente el código de retiro para entrega en efectivo.
+ *
+ * @param array<string,mixed> $payout
+ */
+public function sendCashPickupCode(string $email, string $firstName, array $payout): void
+{
+    $transport = $this->transport();
+    $config = $this->mailConfig();
+    $canSend = ($transport === 'smtp' && !$config['smtp_incomplete'])
+        || ($transport === 'api' && !$config['api_incomplete']);
+    if (!$canSend) {
+        if ($transport === 'log' || $transport === 'file' || $this->isDevelopmentMode()) {
+            $this->logGeneric($email, 'cash-pickup-code', 'Código de retiro ' . (string) ($payout['reference'] ?? $payout['payout_public_id'] ?? ''));
+            $this->writeDevLog('[SEDERG_PAY][DEV][cash-pickup-code] email=' . $email . ' payout=' . (string) ($payout['payout_public_id'] ?? '') . ' code=' . (string) ($payout['pickup_code'] ?? ''));
+            return;
+        }
+        throw new \RuntimeException($transport === 'api'
+            ? 'MAIL API configuration is incomplete'
+            : 'SMTP email configuration is incomplete');
+    }
+
+    $esc = static fn(mixed $v): string => htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $dash = static fn(mixed $v): string => ($v === null || $v === '') ? '—' : (string) $v;
+    $reference = (string) ($payout['reference'] ?? '');
+    $pickupCode = (string) ($payout['pickup_code'] ?? '');
+    $amount = $dash($payout['receive_amount'] ?? '') . ' ' . $dash($payout['receive_currency'] ?? '');
+    $subject = 'Código de retiro en efectivo — Remesa ' . $reference;
+
+    $rows = [
+        'Remesa' => $reference,
+        'Orden de entrega' => $dash($payout['payout_public_id'] ?? ''),
+        'Beneficiario' => $dash($payout['beneficiary_name'] ?? ''),
+        'Importe a retirar' => $amount,
+        'Vence el código' => $dash($payout['pickup_code_expires_at'] ?? ''),
+    ];
+
+    $lines = ["Hola {$firstName}", '', 'Se generó el código de retiro para la entrega en efectivo de tu remesa.', ''];
+    foreach ($rows as $label => $value) {
+        if ($value !== '—') {
+            $lines[] = $label . ': ' . $value;
+        }
+    }
+    $lines[] = '';
+    $lines[] = 'Código de retiro: ' . $pickupCode;
+    $lines[] = '';
+    $lines[] = 'Comparte este código solo con el beneficiario. El agente deberá verificar su identidad y registrar la entrega antes de entregar el efectivo.';
+    $body = implode("\n", $lines);
+
+    $rowsHtml = '';
+    foreach ($rows as $label => $value) {
+        if ($value === '—') {
+            continue;
+        }
+        $rowsHtml .= '<tr><td style="padding:5px 0;font-size:13px;color:#8a94a9;">' . $esc($label) . '</td>'
+            . '<td style="padding:5px 0 5px 14px;font-size:13px;color:#17213d;text-align:right;">' . $esc($value) . '</td></tr>';
+    }
+
+    $safeFirstName = $esc($firstName);
+    $safeReference = $esc($reference);
+    $safePickupCode = $esc($pickupCode);
+    $safeAppUrl = $esc($this->appUrl());
+    $logoSrc = $this->logoSource(true);
+    $html = <<<HTML
+<!doctype html><html lang="es"><body style="margin:0;background:#eef3fa;color:#0f1f3d;font-family:'Inter',Arial,Helvetica,sans-serif;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:36px 12px;background:#eef3fa;"><tr><td align="center">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#ffffff;border-radius:24px;overflow:hidden;border:1px solid #dde6f2;box-shadow:0 24px 60px rgba(15,31,61,.12);">
+<tr><td style="padding:26px 40px;background:linear-gradient(135deg,#0a2b6b 0%,#0b4f9c 52%,#00aeef 100%);">
+  <img src="{$logoSrc}" alt="SEDERG_PAY" style="height:42px;width:auto;display:block;" />
+  <p style="margin:10px 0 0;color:rgba(255,255,255,.82);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;">Código de retiro</p>
+</td></tr>
+<tr><td style="padding:34px 40px;">
+<p style="margin:0 0 10px;color:#0b4f9c;font-size:12px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;">Entrega en efectivo</p>
+<h1 style="margin:0 0 16px;font-size:26px;color:#10264d;">Remesa {$safeReference}</h1>
+<p style="margin:0 0 22px;font-size:15px;color:#42536b;">Hola {$safeFirstName}, usa este código para que el beneficiario pueda retirar el efectivo. Compártelo solo con la persona autorizada.</p>
+<div style="margin:0 0 24px;padding:20px;background:#f4f7fc;border:1px solid #dde6f2;border-radius:16px;text-align:center;">
+  <p style="margin:0 0 8px;font-size:12px;color:#71809d;font-weight:700;letter-spacing:.08em;text-transform:uppercase;">Código de retiro</p>
+  <p style="margin:0;font-size:34px;line-height:1.2;color:#10264d;font-weight:800;letter-spacing:.18em;">{$safePickupCode}</p>
+</div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #edf0f6;">{$rowsHtml}</table>
+<p style="margin:20px 0 0;padding:16px;background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;font-size:13px;color:#9a3412;">El agente/punto de entrega debe verificar la identidad del beneficiario y registrar la prueba de entrega antes de entregar el efectivo.</p>
+<table role="presentation" cellspacing="0" cellpadding="0" style="margin-top:24px;"><tr><td style="border-radius:14px;background:linear-gradient(135deg,#0b4f9c,#00aeef);box-shadow:0 10px 24px rgba(11,79,156,.28);"><a href="{$safeAppUrl}" style="display:block;padding:14px 28px;border-radius:14px;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;letter-spacing:.02em;">Ver remesa en SEDERG_PAY</a></td></tr></table>
+</td></tr>
+<tr><td style="padding:20px 40px;background:#f4f7fc;color:#71809d;font-size:12px;border-top:1px solid #e1e7f3;">SEDERG_PAY — Conserva este código de forma segura. No lo compartas por canales públicos.</td></tr>
+</table></td></tr></table></body></html>
+HTML;
+    $this->deliver($email, $subject, $body, $html, $config);
+}
+
+/**
  * URL HTTPS publica y firmada del QR (endpoint /api/v1/qr).
  *
  * Devuelve null si no hay base publica o clave de firma; en ese caso el

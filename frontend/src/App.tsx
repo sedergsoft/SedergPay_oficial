@@ -1173,7 +1173,21 @@ function Remittances({ userId, run }: { userId: string; run: (action: () => Prom
   return <div className="feature-view"><div className="view-heading"><div><span className="eyebrow">{t('remittances.eyebrow')}</span><h2>{t('nav.remittances')}</h2><p className="muted">{t('remittances.description')}</p></div><span className="count-chip">{items.length} {t('common.operations')}</span></div>
   <section className="card remittances-card"><div className="filter-tabs" role="group" aria-label={t('remittances.filter')}>{[['all',t('common.all')],['active',t('common.inProgress')],['completed',t('common.completed')]].map(([value,label])=><button key={value} className={filter===value?'filter-tab active':'filter-tab'} onClick={()=>setFilter(value)}>{label}</button>)}</div>
   {visible.length===0?<div className="empty-state"><span className="empty-icon"><Icon name="history"/></span><strong>{t('remittances.empty')}</strong><p>{t('remittances.emptyDescription')}</p></div>:<div className="remittance-list">{visible.map(item=><article className="remittance-item" key={item.public_id}><span className="remittance-icon"><Icon name="transfer"/></span><div className="remittance-main"><strong>{item.reference}</strong><small>{item.created_at?new Date(item.created_at).toLocaleString(locale):'Fecha no disponible'}</small><span>{item.send_amount} {item.send_currency} <b>→</b> {item.receive_amount} {item.receive_currency}</span></div><div className="remittance-status"><StatusBadge status={item.status}/><button className="text-button" onClick={() => void run(async () => setSelected(await api.remittance(userId, item.public_id)))}>{t('common.viewDetails')} <span>→</span></button></div>
-  <div className="remittance-operations">{item.status === 'awaiting_payment' && (item.deposit_public_id ? <button className="secondary compact-button" onClick={() => void run(async () => setSelected(await api.remittance(userId, item.public_id)))}>Ver orden de pago</button> : <button className="secondary compact-button" onClick={() => startPayment(item)}>{t('remittances.registerDeposit')}</button>)}{item.status === 'approved' && <button onClick={() => void run(async () => { const payout = await api.payout(userId, item.public_id); await api.completePayout(userId, payout.public_id); refresh(); })}>{t('remittances.executePayout')} (sandbox)</button>}{item.status === 'reconciliation_pending' && <button className="secondary compact-button" onClick={() => void run(async () => { await api.reconcile(userId, item.public_id); refresh(); })}>{t('remittances.reconcile')}</button>}</div></article>)}</div>}</section>
+  <div className="remittance-operations">{item.status === 'awaiting_payment' && (item.deposit_public_id ? <button className="secondary compact-button" onClick={() => void run(async () => setSelected(await api.remittance(userId, item.public_id)))}>Ver orden de pago</button> : <button className="secondary compact-button" onClick={() => startPayment(item)}>{t('remittances.registerDeposit')}</button>)}{item.status === 'approved' && <button onClick={() => void run(async () => {
+    const payout = await api.payout(userId, item.public_id);
+    if (payout.delivery_confirmation_required) {
+      if (payout.pickup_code) {
+        notifySuccess(`Orden de entrega creada. Código de retiro: ${payout.pickup_code}. Guárdalo: se muestra una sola vez.`);
+      } else {
+        notifySuccess('Ya existe una orden de entrega en efectivo pendiente. Confirma la recepción del beneficiario.');
+      }
+      setSelected(await api.remittance(userId, item.public_id));
+      refresh();
+      return;
+    }
+    await api.completePayout(userId, payout.public_id);
+    refresh();
+  })}>{t('remittances.executePayout')} (sandbox)</button>}{item.status === 'reconciliation_pending' && <button className="secondary compact-button" onClick={() => void run(async () => { await api.reconcile(userId, item.public_id); refresh(); })}>{t('remittances.reconcile')}</button>}</div></article>)}</div>}</section>
   {payingFor && <PaymentFlowModal
     userId={userId}
     remittance={payingFor}
@@ -1500,6 +1514,14 @@ function RemittanceDetails({ detail, userId, onClose, onReported }: { detail: Re
   const destinationCountry = isCubaToRussia ? 'RU' : 'CU';
   const countryName = (code: string) => code === 'CU' ? t('country.cuba') : t('country.russia');
   const countryFlag = (code: string) => code === 'CU' ? 'CU' : 'RU';
+  const [deliveryBusy, setDeliveryBusy] = useState(false);
+  const [deliveryError, setDeliveryError] = useState('');
+  const [pickupCode, setPickupCode] = useState('');
+  const [recipientName, setRecipientName] = useState(`${detail.beneficiary_first_name || ''} ${detail.beneficiary_last_name || ''}`.trim());
+  const [recipientDocumentType, setRecipientDocumentType] = useState('passport');
+  const [recipientDocumentMasked, setRecipientDocumentMasked] = useState('');
+  const [receiptReference, setReceiptReference] = useState('');
+  const [deliveryNotes, setDeliveryNotes] = useState('');
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -1515,6 +1537,37 @@ function RemittanceDetails({ detail, userId, onClose, onReported }: { detail: Re
       previouslyFocused?.focus();
     };
   }, [onClose]);
+
+  const canConfirmCashDelivery = !!userId
+    && detail.payout_public_id
+    && detail.payout_method_code === 'cash_pickup'
+    && !detail.payout_delivery_confirmed_at
+    && ['approved', 'payout_pending', 'funds_confirmed'].includes(detail.status);
+
+  const submitDeliveryConfirmation = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!userId || !detail.payout_public_id) return;
+    setDeliveryError('');
+    setDeliveryBusy(true);
+    try {
+      await api.confirmPayoutDelivery(userId, detail.payout_public_id, {
+        pickup_code: pickupCode.trim(),
+        recipient_name: recipientName.trim(),
+        recipient_document_type: recipientDocumentType.trim(),
+        recipient_document_masked: recipientDocumentMasked.trim(),
+        receipt_reference: receiptReference.trim() || undefined,
+        notes: deliveryNotes.trim() || undefined,
+      });
+      notifySuccess('Entrega en efectivo confirmada. La remesa quedó pendiente de conciliación.');
+      await onReported?.();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No se pudo confirmar la entrega.';
+      setDeliveryError(message);
+      notifyError(message);
+    } finally {
+      setDeliveryBusy(false);
+    }
+  };
 
   return <div className="details-modal-backdrop" onMouseDown={(event) => {
     if (event.target === event.currentTarget) onClose();
@@ -1550,6 +1603,32 @@ function RemittanceDetails({ detail, userId, onClose, onReported }: { detail: Re
         <Detail label={t('field.payoutMethod')} value={`${t('payout.' + detail.payout_method_code)}${detail.payout_provider ? ` · ${detail.payout_provider}` : ''}`} />
         <Detail label={t('details.accountCard')} value={detail.payout_account_last4 ? `Cuenta ****${detail.payout_account_last4}` : detail.payout_card_last4 ? `Tarjeta ****${detail.payout_card_last4}` : '—'} />
       </div>
+      {detail.payout_method_code === 'cash_pickup' && (detail.payout_public_id || detail.payout_delivery_confirmed_at) && <section className="payment-panel payment-panel-modern" aria-labelledby="cash-delivery-title">
+        <div className="section-heading"><div><span className="eyebrow">Entrega en efectivo</span><h3 id="cash-delivery-title">Verificación de recepción del beneficiario</h3></div><StatusBadge status={detail.payout_delivery_confirmed_at ? 'completed' : (detail.payout_status || 'pending')} /></div>
+        <p className="muted">Para efectivo, la remesa solo debe considerarse pagada cuando el beneficiario retire el dinero y el agente registre la prueba de entrega.</p>
+        <div className="detail-grid">
+          <Detail label="Payout" value={detail.payout_public_id || '—'} />
+          <Detail label="Confirmación de entrega" value={detail.payout_delivery_confirmed_at ? new Date(detail.payout_delivery_confirmed_at).toLocaleString(locale) : 'Pendiente'} />
+          <Detail label="Recibo" value={detail.payout_delivery_receipt_reference || '—'} />
+          <Detail label="Receptor" value={detail.payout_delivery_recipient_name || '—'} />
+          <Detail label="Documento" value={detail.payout_delivery_recipient_document_masked ? `${detail.payout_delivery_recipient_document_type || 'Documento'} ${detail.payout_delivery_recipient_document_masked}` : '—'} />
+        </div>
+        {canConfirmCashDelivery && <form className="modern-form" onSubmit={submitDeliveryConfirmation}>
+          <div className="form-grid">
+            <label>Código de retiro<input value={pickupCode} onChange={(e) => setPickupCode(e.target.value)} required maxLength={16} placeholder="Código entregado al beneficiario" /></label>
+            <label>Nombre del receptor<input value={recipientName} onChange={(e) => setRecipientName(e.target.value)} required maxLength={190} /></label>
+            <label>Tipo de documento<select value={recipientDocumentType} onChange={(e) => setRecipientDocumentType(e.target.value)}><option value="passport">Pasaporte</option><option value="national_id">Documento nacional</option><option value="driver_license">Licencia</option><option value="other">Otro</option></select></label>
+            <label>Documento (enmascarado)<input value={recipientDocumentMasked} onChange={(e) => setRecipientDocumentMasked(e.target.value)} required maxLength={80} placeholder="****1234" /></label>
+            <label>Referencia de recibo<input value={receiptReference} onChange={(e) => setReceiptReference(e.target.value)} maxLength={160} placeholder="REC-..." /></label>
+            <label>Notas<textarea value={deliveryNotes} onChange={(e) => setDeliveryNotes(e.target.value)} maxLength={500} rows={2} placeholder="Observaciones del punto de entrega" /></label>
+          </div>
+          {deliveryError && <p className="field-error-message" role="alert">{deliveryError}</p>}
+          <div className="form-actions">
+            <button type="submit" disabled={deliveryBusy}>{deliveryBusy ? 'Confirmando...' : 'Confirmar entrega en efectivo'}</button>
+          </div>
+        </form>}
+        {!canConfirmCashDelivery && !detail.payout_delivery_confirmed_at && detail.payout_method_code === 'cash_pickup' && <p className="muted">La confirmación de entrega se habilita cuando existe una orden de pago pendiente para esta remesa.</p>}
+      </section>}
       {detail.deposit_public_id && <PaymentQr remittance={detail} userId={userId} onReported={onReported} />}
       <div className="timeline-heading"><span className="eyebrow">{t('details.traceability')}</span><h3>{t('details.statusHistory')}</h3></div>
       {events.length === 0 ? <p className="muted">{t('details.noEvents')}</p> : <div className="timeline timeline-modern">{events.map((event) => <div className="timeline-item" key={`${event.to_status}-${event.created_at}`}><span className="timeline-dot"><Icon name="check"/></span><div><strong>{event.to_status}</strong><span>{event.created_at}</span><small>{event.reason}</small></div></div>)}</div>}
