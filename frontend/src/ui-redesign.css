@@ -15,6 +15,7 @@
   --tm-bright: #00AEEF;
   position: relative;
   display: grid;
+  margin-top: 16px;
   border: 1px solid color-mix(in srgb, var(--tm-mid) 18%, var(--line));
   border-radius: 26px;
   background: var(--surface-0);
