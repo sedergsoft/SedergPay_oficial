@@ -1372,31 +1372,18 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
   const tmProviderRaw = String(instructions.tm_provider_number ?? instructions.numero_proveedor ?? '').trim();
   const tmProviderNumber = /^\d{1,12}$/.test(tmProviderRaw) ? String(Number(tmProviderRaw)) : '';
   const tmAmount = String(amount).trim().replace(',', '.');
-  const tmQrFormat = String(instructions.qr_format ?? 'transfermovil_etecsa').trim().toLowerCase();
-  const tmIsCompraEnLinea = tmQrFormat === 'tm_json' || tmQrFormat === 'tm_plain';
   const tmDeepLink = (() => {
+    // Único deep link confirmado en la APK oficial: tm_compra_en_linea/action
     if (!/^\d{16}$/.test(cupAccount) || !tmAmount || Number(tmAmount) <= 0) return '';
-    if (tmIsCompraEnLinea) {
-      if (!tmProviderNumber) return '';
-      const params = new URLSearchParams({
-        id_transaccion: cupAccount,
-        importe: tmAmount,
-        moneda: 'CUP',
-        numero_proveedor: tmProviderNumber,
-        descripcion: `SEDERG_PAY ${remittance.reference}`.slice(0, 120),
-      });
-      return `transfermovil://tm_compra_en_linea/action?${params.toString()}`;
-    }
-    // TRANSFERMOVIL_ETECSA (TRANSFERENCIA clásica): campos originales del método de transferencia en la APK.
+    if (!tmProviderNumber) return '';
     const params = new URLSearchParams({
-      cuenta: cupAccount,
+      id_transaccion: cupAccount,
       importe: tmAmount,
       moneda: 'CUP',
-      movil: confirmPhone,
+      numero_proveedor: tmProviderNumber,
       descripcion: `SEDERG_PAY ${remittance.reference}`.slice(0, 120),
     });
-    if (remittance.payment_qr_payload) params.set('qr', String(remittance.payment_qr_payload));
-    return `transfermovil://tm_transferencia/action?${params.toString()}`;
+    return `transfermovil://tm_compra_en_linea/action?${params.toString()}`;
   })();
   const tmDownloadUrl = 'https://www.etecsa.cu/es/aplicaciones/transfermovil';
   const openTransfermovil = () => {
@@ -1494,13 +1481,13 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
             <span className="tm-cta-logo"><img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.png`} alt="" aria-hidden="true" /></span>
             <span className="tm-cta-text">
               <strong>{t('payment.tmOpenApp')}</strong>
-              <small>{tmDeepLink ? (tmIsCompraEnLinea ? t('payment.tmOpenAppHint') : t('payment.tmOpenAppHintTransfer')) : t('payment.tmOpenAppMissingConfig')}</small>
+              <small>{tmDeepLink ? t('payment.tmOpenAppHint') : t('payment.tmOpenAppMissingConfig')}</small>
             </span>
             <span className="tm-cta-arrow" aria-hidden="true">→</span>
           </button>}
           {isAndroid && tmAppWarning && <p className="tm-note tm-note-warning" role="status">
             <Icon name="clock"/>
-            <span>{!tmDeepLink ? (tmIsCompraEnLinea ? t('payment.tmOpenAppMissingConfigDetail') : t('payment.tmOpenAppNotInstalled')) : t('payment.tmOpenAppNotInstalled')} <a href={tmDownloadUrl} target="_blank" rel="noreferrer noopener">{t('payment.tmDownloadApp')}</a></span>
+            <span>{!tmDeepLink ? t('payment.tmOpenAppMissingConfigDetail') : t('payment.tmOpenAppNotInstalled')} <a href={tmDownloadUrl} target="_blank" rel="noreferrer noopener">{t('payment.tmDownloadApp')}</a></span>
           </p>}
           {canReport && !showReport && <div className="tm-actions"><button type="button" className="secondary" onClick={() => setShowReport(true)}>{senderReported ? 'Actualizar reporte' : t('payment.tmReportCta')}</button></div>}
         </>}
