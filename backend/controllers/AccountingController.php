@@ -341,6 +341,13 @@ final class AccountingController extends Controller
         return ['items' => (new \app\Infrastructure\Compliance\ComplianceRepository(Yii::$app->db))->listComplianceQueue()];
     }
 
+    public function actionPendingDeliveries(): array
+    {
+        $this->requireAccountingAccess();
+
+        return ['items' => (new \app\Infrastructure\Compliance\ComplianceRepository(Yii::$app->db))->listPendingDeliveries()];
+    }
+
     /**
      * Revisión de cumplimiento por admin/gestor de remesas.
      *

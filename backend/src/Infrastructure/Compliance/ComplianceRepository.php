@@ -81,6 +81,35 @@ final class ComplianceRepository
         )->queryAll();
     }
 
+    public function listPendingDeliveries(int $limit = 100): array
+    {
+        return $this->db->createCommand(
+            'SELECT r.public_id, r.reference, r.direction, r.send_amount, r.send_currency,
+                    r.receive_amount, r.receive_currency, r.total_debit_amount,
+                    r.fee_amount, r.fee_currency, r.status, r.compliance_status, r.created_at,
+                    u.email AS sender_email,
+                    b.first_name AS beneficiary_first_name, b.last_name AS beneficiary_last_name,
+                    b.payout_method_code,
+                    po.public_id AS payout_public_id,
+                    po.status AS payout_status,
+                    po.delivery_confirmed_at AS payout_delivery_confirmed_at
+             FROM {{%remittances}} r
+             INNER JOIN {{%users}} u ON u.id = r.sender_user_id
+             INNER JOIN {{%beneficiaries}} b ON b.id = r.beneficiary_id
+             LEFT JOIN LATERAL (
+                 SELECT public_id, status, delivery_confirmed_at
+                 FROM {{%payout_orders}}
+                 WHERE remittance_id = r.id
+                 ORDER BY created_at DESC
+                 LIMIT 1
+             ) po ON TRUE
+             WHERE r.status = :status
+             ORDER BY r.created_at ASC
+             LIMIT :limit',
+            [':status' => 'approved', ':limit' => $limit]
+        )->queryAll();
+    }
+
     public function findIdempotency(string $scope, string $key): ?array
     {
         $row = $this->db->createCommand(

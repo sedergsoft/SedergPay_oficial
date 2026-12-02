@@ -422,6 +422,12 @@ export type ComplianceQueueItem = {
   payout_method_code: string;
 };
 
+export type PendingDeliveryItem = ComplianceQueueItem & {
+  payout_public_id: string | null;
+  payout_status: string | null;
+  payout_delivery_confirmed_at: string | null;
+};
+
 export type FundingMethod = { code: string; name: string; method_type: string; provider_code: string | null; supports_dynamic_qr: boolean | number; requires_reference: boolean | number; country_code?: string; currency_code?: string; is_active?: boolean | number; configuration?: Record<string, unknown> | null };
 export type FundingAccount = { public_id: string; country_code: string; currency_code: string; bank_code: string; bank_name: string; account_holder_name: string; legal_entity_name: string | null; account_type: string; account_mask: string; routing_mask: string | null; confirmation_phone: string | null; tm_provider_number: string | null; environment: string; status: string; notes: string | null; methods: string | null };
 
@@ -619,6 +625,7 @@ export const api = {
   accountingAudit: (userId: string) => request<{ items: AccountingAuditItem[] }>('/api/v1/accounting/audit', { headers: authHeaders(userId) }),
   accountingTransfers: (userId: string) => request<{ items: AccountingTransfer[] }>('/api/v1/accounting/transfers', { headers: authHeaders(userId) }),
   accountingComplianceQueue: (userId: string) => request<{ items: ComplianceQueueItem[] }>('/api/v1/accounting/compliance-queue', { headers: authHeaders(userId) }),
+  accountingPendingDeliveries: (userId: string) => request<{ items: PendingDeliveryItem[] }>('/api/v1/accounting/pending-deliveries', { headers: authHeaders(userId) }),
   accountingComplianceReview: (userId: string, remittancePublicId: string, body: { decision: 'approved' | 'rejected'; reason: string }) => request<{ remittance_public_id: string; decision: string; status: string; compliance_status: string }>(`/api/v1/accounting/remittances/${remittancePublicId}/compliance-review`, {
     method: 'POST', headers: { ...authHeaders(userId), 'Idempotency-Key': `compliance-review-${crypto.randomUUID()}` }, body: JSON.stringify(body),
   }),

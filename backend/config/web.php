@@ -85,6 +85,7 @@ return [
                 'GET api/v1/accounting/transfers' => 'accounting/transfers',
                 'POST api/v1/accounting/transfers/<publicId:[0-9a-fA-F-]{36}>/received' => 'accounting/report-transfer-received',
                 'GET api/v1/accounting/compliance-queue' => 'accounting/compliance-queue',
+                'GET api/v1/accounting/pending-deliveries' => 'accounting/pending-deliveries',
                 'POST api/v1/accounting/remittances/<publicId:[0-9a-fA-F-]{36}>/compliance-review' => 'accounting/compliance-review',
                 'GET api/v1/admin/rates/history' => 'admin/rate-history',
                 'GET api/v1/admin/dashboard' => 'admin/dashboard',
