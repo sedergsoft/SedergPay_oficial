@@ -92,6 +92,7 @@ final class AuthController extends Controller
         }
 
         $this->completeLogin((int) $user['id']);
+        $this->setLocalSessionCookie((string) $user['public_id']);
         return $this->publicUser($user);
     }
 
@@ -392,6 +393,16 @@ final class AuthController extends Controller
     public function actionLogout(): array
     {
         $this->clearSessionCookie();
+        $secure = $this->isSecureRequest();
+        Yii::$app->response->cookies->add(new \yii\web\Cookie([
+            'name' => 'sederg_local_session',
+            'value' => '',
+            'httpOnly' => true,
+            'secure' => $secure,
+            'sameSite' => \yii\web\Cookie::SAME_SITE_LAX,
+            'path' => '/',
+            'expire' => time() - 3600,
+        ]));
         return ['logged_out' => true];
     }
 
@@ -451,6 +462,62 @@ final class AuthController extends Controller
     {
         return Yii::$app->request->isSecureConnection
             || (string) Yii::$app->request->headers->get('X-Forwarded-Proto', '') === 'https';
+    }
+
+    private function setLocalSessionCookie(string $publicId): void
+    {
+        $mode = (string) getenv('SEDERG_AUTH_MODE');
+        if (!in_array($mode, ['development', 'hybrid'], true)) {
+            return;
+        }
+        $payload = json_encode(['public_id' => $publicId, 'iat' => time()], JSON_UNESCAPED_SLASHES);
+        $payload = is_string($payload) ? $payload : '{}';
+        $signature = hash_hmac('sha256', $payload, (string) (getenv('SEDERG_COOKIE_KEY') ?: 'local-development-only'));
+        $value = rtrim(strtr(base64_encode($payload . '.' . $signature), '+/', '-_'), '=');
+        Yii::$app->response->cookies->add(new \yii\web\Cookie([
+            'name' => 'sederg_local_session',
+            'value' => $value,
+            'httpOnly' => true,
+            'secure' => $this->isSecureRequest(),
+            'sameSite' => \yii\web\Cookie::SAME_SITE_LAX,
+            'path' => '/',
+        ]));
+    }
+
+    private function localSessionPublicId(): ?string
+    {
+        $mode = (string) getenv('SEDERG_AUTH_MODE');
+        if (!in_array($mode, ['development', 'hybrid'], true)) {
+            return null;
+        }
+        $encoded = trim((string) Yii::$app->request->cookies->getValue('sederg_local_session'));
+        if ($encoded === '') {
+            return null;
+        }
+        $raw = base64_decode(strtr($encoded, '-_', '+/'));
+        if (!is_string($raw) || !str_contains($raw, '.')) {
+            return null;
+        }
+        $separator = strrpos($raw, '.');
+        if ($separator === false) {
+            return null;
+        }
+        $payload = substr($raw, 0, $separator);
+        $signature = substr($raw, $separator + 1);
+        $key = (string) (getenv('SEDERG_COOKIE_KEY') ?: 'local-development-only');
+        $expected = hash_hmac('sha256', $payload, $key);
+        if (!hash_equals($expected, $signature)) {
+            return null;
+        }
+        $data = json_decode($payload, true);
+        if (!is_array($data) || !is_string($data['public_id'] ?? null)) {
+            return null;
+        }
+        $iat = is_int($data['iat'] ?? null) ? $data['iat'] : 0;
+        if ($iat < time() - 7 * 24 * 3600) {
+            return null;
+        }
+        return $data['public_id'];
     }
 
     public function actionOidcStart(): void
@@ -681,7 +748,10 @@ final class AuthController extends Controller
 
     public function actionMe(): array
     {
-        $userId = (new UserAuthenticator(Yii::$app->db))->userId();
+        $localPublicId = $this->localSessionPublicId();
+        $userId = $localPublicId !== null
+            ? $this->findLocalUserIdByPublicId($localPublicId)
+            : (new UserAuthenticator(Yii::$app->db))->userId();
 
         $user = Yii::$app->db->createCommand(
             'SELECT u.id, u.public_id, u.email, u.role, u.status, u.two_factor_enabled, u.two_factor_confirmed_at,
@@ -698,6 +768,19 @@ final class AuthController extends Controller
         }
 
         return $this->publicUser($user);
+    }
+
+    private function findLocalUserIdByPublicId(string $publicId): int
+    {
+        $id = Yii::$app->db->createCommand(
+            'SELECT id FROM {{%users}} WHERE public_id = :public_id AND status = :status
+               AND email_verified_at IS NOT NULL AND deleted_at IS NULL LIMIT 1',
+            [':public_id' => $publicId, ':status' => 'active']
+        )->queryScalar();
+        if ($id === false) {
+            throw new ForbiddenHttpException('Authenticated local user was not found');
+        }
+        return (int) $id;
     }
 
     private function completeLogin(int $userId): void

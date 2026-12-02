@@ -149,8 +149,10 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
     }
 
     if (showTraditionalAuth) {
+      // Hybrid mode can restore the local session by HttpOnly cookie.
+      // localStorage public ID is only a compatibility fallback.
       if (!storedUserId) {
-        setAuthReady(true);
+        api.me().then((u) => setUser(u)).catch(() => undefined).finally(() => setAuthReady(true));
         return;
       }
       api.me(storedUserId).then(setUser).catch(() => localStorage.removeItem('sederg_user')).finally(() => setAuthReady(true));
