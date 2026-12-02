@@ -11,7 +11,7 @@ import { Logo } from './brand/Logo';
 import { LogoContext } from './brand/logoAssets';
 import { variationArrow, variationFromApi, variationFromHistory, variationText } from './rateVariation';
 import { AccountingPanel } from './AccountingPanel';
-import { buildTransfermovilDeepLink, buildTransfermovilOpenIntent, createClassicTransferQrDataUrl, isAndroidDevice, launchAndroidApp, openTransfermovilApp } from './transfermovil';
+import { buildTransfermovilDeepLink, buildTransfermovilOpenIntent, createClassicTransferQrDataUrl, isAndroidDevice } from './transfermovil';
 
 // Lightweight Charts (~171 kB) viaja en su propio chunk: se descarga solo al
 // montar el historial de tasas, no al abrir la aplicacion.
@@ -1428,20 +1428,6 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
     }
   })();
   const tmDownloadUrl = 'https://www.etecsa.cu/es/aplicaciones/transfermovil';
-  const openTransfermovil = async () => {
-    setTmAppWarning(false);
-    if (!tmDeepLink) {
-      setTmAppWarning(true);
-      return;
-    }
-    // Compra en línea: usa el deep link confirmado en la APK.
-    // Transferencia clásica: la APK no expone deep link; solo se abre la app
-    // para que el usuario escanee el QR y la app rellene cuenta y móvil.
-    const opened = tmIsCompraEnLinea
-      ? await launchAndroidApp(tmDeepLink)
-      : await openTransfermovilApp();
-    if (!opened) setTmAppWarning(true);
-  };
 
   if (isTransfermovil) return <section className="tm-card" aria-label={t('payment.transfermovilTitle')}>
     <header className="tm-head">
@@ -1507,14 +1493,23 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
               <p className="tm-qr-caption">{isAndroid ? t('payment.tmQrHintAndroid') : t('payment.tmQrHint')}</p>
             </div>
           </div>
-          {isAndroid && <button type="button" className="tm-cta" onClick={() => void openTransfermovil()}>
-            <span className="tm-cta-logo"><img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.png`} alt="" aria-hidden="true" /></span>
-            <span className="tm-cta-text">
-              <strong>{t('payment.tmOpenApp')}</strong>
-              <small>{tmDeepLink ? (tmIsCompraEnLinea ? t('payment.tmOpenAppHint') : t('payment.tmOpenTransferAppHint')) : t('payment.tmOpenAppMissingConfig')}</small>
-            </span>
-            <span className="tm-cta-arrow" aria-hidden="true">→</span>
-          </button>}
+          {isAndroid && (tmDeepLink
+            ? <a className="tm-cta" href={tmDeepLink} onClick={() => { setTmAppWarning(false); window.setTimeout(() => { if (!document.hidden) setTmAppWarning(true); }, 1800); }}>
+                <span className="tm-cta-logo"><img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.png`} alt="" aria-hidden="true" /></span>
+                <span className="tm-cta-text">
+                  <strong>{t('payment.tmOpenApp')}</strong>
+                  <small>{tmIsCompraEnLinea ? t('payment.tmOpenAppHint') : t('payment.tmOpenTransferAppHint')}</small>
+                </span>
+                <span className="tm-cta-arrow" aria-hidden="true">→</span>
+              </a>
+            : <button type="button" className="tm-cta" onClick={() => setTmAppWarning(true)}>
+                <span className="tm-cta-logo"><img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.png`} alt="" aria-hidden="true" /></span>
+                <span className="tm-cta-text">
+                  <strong>{t('payment.tmOpenApp')}</strong>
+                  <small>{t('payment.tmOpenAppMissingConfig')}</small>
+                </span>
+                <span className="tm-cta-arrow" aria-hidden="true">→</span>
+              </button>)}
           {isAndroid && !tmIsCompraEnLinea && <p className="tm-note" style={{ margin: '0 24px 20px' }}>
             <Icon name="info"/>
             <span>{t('payment.tmClassicNoDeepLink')}</span>

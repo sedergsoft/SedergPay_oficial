@@ -109,10 +109,10 @@ export async function createClassicTransferQr(
  * opción «Escanear QR» de Transfermóvil.
  */
 export function buildTransfermovilOpenIntent(): string {
-  // Launcher declarado en el manifiesto: SiQqFY1bkk (MAIN + LAUNCHER, exported).
-  // Usamos component explícito; es más fiable que resolver solo por package en
-  // Chrome/WebViews Android, donde un intent implícito puede ser ignorado.
-  return 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;launchFlags=0x10000000;component=cu.etecsa.cubacel.tr.tm/cu.etecsa.cubacel.tr.tm.SiQqFY1bkk;end';
+  // Abre la actividad launcher de Transfermóvil. Usamos package+action+category
+  // (sin component obfuscado) para ser tolerantes a cambios de nombre de clase
+  // entre versiones; launchFlags=0x10000000 = FLAG_ACTIVITY_NEW_TASK.
+  return 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;launchFlags=0x10000000;package=cu.etecsa.cubacel.tr.tm;end';
 }
 
 /**
