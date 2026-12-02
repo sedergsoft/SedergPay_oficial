@@ -115,6 +115,7 @@ export function AccountingPanel({
   const [complianceQueue, setComplianceQueue] = useState<ComplianceQueueItem[]>([]);
   const [pendingDeliveries, setPendingDeliveries] = useState<PendingDeliveryItem[]>([]);
   const [complianceDrafts, setComplianceDrafts] = useState<Record<string, { decision: 'approved' | 'rejected'; reason: string }>>({});
+  const [deliveryConfirmDrafts, setDeliveryConfirmDrafts] = useState<Record<string, { pickup_code: string; recipient_name: string; recipient_document_type: string; recipient_document_masked: string; receipt_reference: string; notes: string }>>({});
   const [activeTab, setActiveTab] = useState<AccountingTabId>(() => {
     try {
       const saved = sessionStorage.getItem('sederg_accounting_tab');
@@ -273,6 +274,45 @@ export function AccountingPanel({
           await api.completePayout(userId, payout.public_id);
           notifySuccess('Entrega ejecutada correctamente.');
         }
+        await refresh();
+      } catch (issue) {
+        notifyError((issue as Error).message);
+      }
+    });
+  };
+
+  const deliveryDraft = (item: PendingDeliveryItem) => deliveryConfirmDrafts[item.public_id] ?? {
+    pickup_code: '',
+    recipient_name: `${item.beneficiary_first_name} ${item.beneficiary_last_name}`.trim(),
+    recipient_document_type: 'passport',
+    recipient_document_masked: '',
+    receipt_reference: '',
+    notes: '',
+  };
+
+  const confirmDelivery = (item: PendingDeliveryItem): void => {
+    if (!item.payout_public_id) return;
+    const draft = deliveryDraft(item);
+    if (!draft.pickup_code.trim() || !draft.recipient_name.trim() || !draft.recipient_document_masked.trim()) {
+      notifyError('Completa código de retiro, nombre y documento del beneficiario.');
+      return;
+    }
+    void run(async () => {
+      try {
+        await api.confirmPayoutDelivery(userId, item.payout_public_id!, {
+          pickup_code: draft.pickup_code.trim(),
+          recipient_name: draft.recipient_name.trim(),
+          recipient_document_type: draft.recipient_document_type,
+          recipient_document_masked: draft.recipient_document_masked.trim(),
+          receipt_reference: draft.receipt_reference.trim() || undefined,
+          notes: draft.notes.trim() || undefined,
+        });
+        notifySuccess('Entrega confirmada correctamente.');
+        setDeliveryConfirmDrafts((current) => {
+          const next = { ...current };
+          delete next[item.public_id];
+          return next;
+        });
         await refresh();
       } catch (issue) {
         notifyError((issue as Error).message);
@@ -555,6 +595,7 @@ export function AccountingPanel({
               const hasPayout = Boolean(item.payout_public_id);
               const delivered = Boolean(item.payout_delivery_confirmed_at);
               const deliveryStatus = delivered ? 'Entregada' : hasPayout ? 'Entrega iniciada' : 'Pendiente de ejecución';
+              const draft = deliveryDraft(item);
               return <tr key={item.public_id}>
                 <td><strong>{item.reference}</strong><small>{item.direction}</small></td>
                 <td>{item.sender_email ?? '—'}<small>{item.beneficiary_first_name} {item.beneficiary_last_name}</small></td>
@@ -562,7 +603,21 @@ export function AccountingPanel({
                 <td><span className="badge">{statusLabel(t('payout.' + item.payout_method_code), item.payout_method_code)}</span></td>
                 <td><span className={`badge ${hasPayout ? 'transfer-badge-received' : ''}`}>{deliveryStatus}</span></td>
                 <td>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</td>
-                <td>{role === 'admin' && !hasPayout ? <button type="button" className="secondary compact-button" onClick={() => executeDelivery(item)}><Icon name="check" /> Ejecutar entrega</button> : <span className="muted">{hasPayout ? 'En proceso' : 'Solo admin'}</span>}</td>
+                <td>
+                  {role === 'admin' && !hasPayout ? <button type="button" className="secondary compact-button" onClick={() => executeDelivery(item)}><Icon name="check" /> Ejecutar entrega</button>
+                  : hasPayout && !delivered ? <details className="audit-inline-details"><summary className="secondary compact-button" style={{ display: 'inline-flex', cursor: 'pointer' }}>Confirmar entrega</summary>
+                    <div className="audit-actions" style={{ marginTop: 8, minWidth: 280 }}>
+                      <div className="audit-field"><label>Código de entrega<input value={draft.pickup_code} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, pickup_code: e.target.value } }))} placeholder="Código recibido por el remitente" /></label></div>
+                      <div className="audit-field"><label>Nombre del beneficiario<input value={draft.recipient_name} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_name: e.target.value } }))} /></label></div>
+                      <div className="audit-field"><label>Tipo de documento<select value={draft.recipient_document_type} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_document_type: e.target.value } }))}><option value="passport">Pasaporte</option><option value="national_id">ID nacional</option><option value="driver_license">Licencia</option><option value="other">Otro</option></select></label></div>
+                      <div className="audit-field"><label>Documento (enmascarado)<input value={draft.recipient_document_masked} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_document_masked: e.target.value } }))} placeholder="Ej: ****1234" /></label></div>
+                      <div className="audit-field"><label>Recibo / referencia<input value={draft.receipt_reference} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, receipt_reference: e.target.value } }))} placeholder="Opcional" /></label></div>
+                      <div className="audit-field"><label>Notas<textarea rows={2} value={draft.notes} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, notes: e.target.value } }))} placeholder="Opcional" /></label></div>
+                      <div className="audit-field-actions"><button type="button" onClick={() => confirmDelivery(item)}><Icon name="check" className="action-button-icon" /> Confirmar entrega</button></div>
+                    </div>
+                  </details>
+                  : <span className="muted">{!hasPayout ? 'Solo admin' : 'Entregada'}</span>}
+                </td>
               </tr>;
             })}
             {pendingDeliveries.length === 0 ? <tr><td colSpan={7}><div className="audit-empty">No hay remesas pendientes de entrega.</div></td></tr> : null}

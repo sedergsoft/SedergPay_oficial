@@ -40,7 +40,8 @@ final class PayoutController extends Controller
         }
         $repository = new PayoutRepository(Yii::$app->db);
         $isAdmin = $this->isAdmin($userId);
-        $remittance = $isAdmin
+        $isBackOffice = $isAdmin || $this->isBackOffice($userId);
+        $remittance = $isBackOffice
             ? $repository->findRemittanceByPublicId($publicId)
             : $repository->findRemittance($publicId, $userId);
         if ($remittance === null) {
@@ -151,8 +152,8 @@ final class PayoutController extends Controller
         $this->requireBackOfficeAccess();
         $userId = $this->authenticatedUserId();
         $repository = new PayoutRepository(Yii::$app->db);
-        $isAdmin = $this->isAdmin($userId);
-        $remittance = $isAdmin
+        $isBackOffice = $this->isBackOffice($userId);
+        $remittance = $isBackOffice
             ? $repository->findRemittanceByPayoutPublicId($publicId)
             : $repository->findRemittanceByPayout($publicId, $userId);
         if ($remittance === null) throw new NotFoundHttpException('Remittance not found');
@@ -195,8 +196,8 @@ final class PayoutController extends Controller
         }
 
         $repository = new PayoutRepository(Yii::$app->db);
-        $isAdmin = $this->isAdmin($actorUserId);
-        $remittance = $isAdmin
+        $isBackOffice = $this->isBackOffice($actorUserId);
+        $remittance = $isBackOffice
             ? $repository->findRemittanceByPayoutPublicId($publicId)
             : $repository->findRemittanceByPayout($publicId, $actorUserId);
         if ($remittance === null) {
@@ -269,7 +270,14 @@ final class PayoutController extends Controller
     private function requireBackOfficeAccess(): void
     {
         if (getenv('SEDERG_AUTH_MODE') !== 'development') {
-            (new UserAuthenticator(Yii::$app->db))->requireRole('admin');
+            $userId = $this->authenticatedUserId();
+            $role = Yii::$app->db->createCommand(
+                'SELECT role FROM {{%users}} WHERE id=:id AND deleted_at IS NULL LIMIT 1',
+                [':id' => $userId]
+            )->queryScalar();
+            if (!in_array($role, ['admin', 'remittance_manager'], true)) {
+                throw new ForbiddenHttpException('Back office access is required');
+            }
         }
     }
 
@@ -280,6 +288,15 @@ final class PayoutController extends Controller
             [':id' => $userId]
         )->queryScalar();
         return $role === 'admin';
+    }
+
+    private function isBackOffice(int $userId): bool
+    {
+        $role = Yii::$app->db->createCommand(
+            'SELECT role FROM {{%users}} WHERE id=:id AND deleted_at IS NULL LIMIT 1',
+            [':id' => $userId]
+        )->queryScalar();
+        return in_array($role, ['admin', 'remittance_manager'], true);
     }
 
     private function requireSimulationAllowed(): void
