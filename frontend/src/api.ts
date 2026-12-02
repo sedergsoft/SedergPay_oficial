@@ -39,11 +39,12 @@ if (typeof window !== 'undefined') {
 
 function authHeaders(userId?: string): Record<string, string> {
   if (authMode === 'development' || authMode === 'hybrid') {
-    // In sandbox, prefer the authenticated component identity and fall back to
-    // the same persisted public ID used to restore the session after reload.
-    // Never send an authenticated API request without an identity header.
+    // In development/hybrid modes, prefer the public ID for compatibility.
+    // In hybrid mode, a valid HttpOnly local session cookie can authenticate
+    // without a public ID in localStorage.
     const publicId = (userId ?? '').trim() || (localStorage.getItem('sederg_user') ?? '').trim();
     if (!publicId) {
+      if (authMode === 'hybrid') return {};
       throw new Error('La sesión de desarrollo no contiene una identidad. Cierra sesión e inicia sesión nuevamente.');
     }
     return { 'X-User-Public-Id': publicId };
