@@ -1401,6 +1401,32 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
     }
   };
 
+  const downloadQr = () => {
+    if (!src) return;
+    const a = document.createElement('a');
+    a.href = src;
+    a.download = `QR-${remittance.reference}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  const shareQr = async () => {
+    if (!src) return;
+    try {
+      const res = await fetch(src);
+      const blob = await res.blob();
+      const file = new File([blob], `QR-${remittance.reference}.png`, { type: blob.type || 'image/png' });
+      if (navigator.canShare?.({ files: [file] }) && navigator.share) {
+        await navigator.share({ files: [file], title: `QR ${remittance.reference}`, text: `QR de pago ${remittance.reference}` });
+        return;
+      }
+    } catch {
+      /* fallback a descarga */
+    }
+    downloadQr();
+  };
+
   if (confirmationUrl) return <div className="payment-panel payment-panel-modern"><div><span className="eyebrow">{t('payment.platformPayment')}</span><h3>{t('payment.transferCreated')}: {remittance.reference}</h3><p>Importe a pagar: <strong>{amount} {currency}</strong></p><p>Serás redirigido a la pasarela segura de YooKassa. El pago se confirma automáticamente por webhook.</p><div className="form-actions"><a className="button" href={confirmationUrl}>Ir a pagar</a></div><p className="muted">Si ya pagaste y la remesa sigue pendiente, espera unos segundos y actualiza.</p></div></div>;
 
   const isAndroid = isAndroidDevice();
@@ -1492,6 +1518,10 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
                 {src ? <img src={src} alt={`QR Transfermóvil ${remittance.reference}`} /> : <span className="tm-qr-loading" aria-hidden="true" />}
               </div>
               <p className="tm-qr-caption">{isAndroid ? t('payment.tmQrHintAndroid') : t('payment.tmQrHint')}</p>
+              {src && <div className="tm-qr-actions" style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 10, flexWrap: 'wrap' }}>
+                <button type="button" className="secondary compact-button" onClick={downloadQr}><Icon name="download"/> {t('payment.qrDownload')}</button>
+                <button type="button" className="secondary compact-button" onClick={() => void shareQr()}><Icon name="share"/> {t('payment.qrShare')}</button>
+              </div>}
             </div>
           </div>
           {isAndroid && showTmOpenAppButton && (tmDeepLink
@@ -1542,7 +1572,7 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
     </form>}
   </section>;
 
-  return <div className="payment-panel payment-panel-modern"><div><span className="eyebrow">{t('payment.platformPayment')}</span><h3>{t('payment.transferCreated')}: {remittance.reference}</h3><p>Transfiere <strong>{amount} {currency}</strong></p><div className="payment-bank-details"><p><span>Banco</span><strong>{instructions.bank_name ?? '—'}</strong></p><p><span>Titular</span><strong>{instructions.account_holder_name ?? 'SEDERG_PAY'}</strong></p><p><span>Cuenta</span><strong>{instructions.account_mask ?? '—'}</strong></p><p><span>BIC / código de ruta</span><strong>{instructions.routing_mask ?? '—'}</strong></p><p><span>Referencia obligatoria</span><strong>{instructions.reference ?? remittance.payment_reference ?? '—'}</strong></p></div>{remittance.payment_qr_payload && <p className="sandbox-note">{remittance.payment_qr_type === 'yookassa_sbp' ? 'QR СБП de YooKassa: escanéalo desde tu app bancaria; el ingreso se confirma automáticamente.' : remittance.payment_qr_type === 'sbp_c2b_sandbox' ? 'QR SBP C2B de sandbox. No es pagable ni confirma el ingreso.' : remittance.payment_qr_type === 'sbp_c2p_sandbox' ? 'QR SBP C2P persona a persona (sandbox). No es pagable ni confirma el ingreso.' : 'QR de prueba SEDERG_PAY. No es pagable ni confirma el ingreso.'}</p>}{!remittance.payment_qr_payload && <p className="muted">Este método utiliza transferencia bancaria con referencia; no dispone de QR.</p>}</div>{src && <img className="payment-qr" src={src} alt={`QR de pago sandbox ${remittance.reference}`} />}</div>;
+  return <div className="payment-panel payment-panel-modern"><div><span className="eyebrow">{t('payment.platformPayment')}</span><h3>{t('payment.transferCreated')}: {remittance.reference}</h3><p>Transfiere <strong>{amount} {currency}</strong></p><div className="payment-bank-details"><p><span>Banco</span><strong>{instructions.bank_name ?? '—'}</strong></p><p><span>Titular</span><strong>{instructions.account_holder_name ?? 'SEDERG_PAY'}</strong></p><p><span>Cuenta</span><strong>{instructions.account_mask ?? '—'}</strong></p><p><span>BIC / código de ruta</span><strong>{instructions.routing_mask ?? '—'}</strong></p><p><span>Referencia obligatoria</span><strong>{instructions.reference ?? remittance.payment_reference ?? '—'}</strong></p></div>{remittance.payment_qr_payload && <p className="sandbox-note">{remittance.payment_qr_type === 'yookassa_sbp' ? 'QR СБП de YooKassa: escanéalo desde tu app bancaria; el ingreso se confirma automáticamente.' : remittance.payment_qr_type === 'sbp_c2b_sandbox' ? 'QR SBP C2B de sandbox. No es pagable ni confirma el ingreso.' : remittance.payment_qr_type === 'sbp_c2p_sandbox' ? 'QR SBP C2P persona a persona (sandbox). No es pagable ni confirma el ingreso.' : 'QR de prueba SEDERG_PAY. No es pagable ni confirma el ingreso.'}</p>}{!remittance.payment_qr_payload && <p className="muted">Este método utiliza transferencia bancaria con referencia; no dispone de QR.</p>}</div>{src && <div className="payment-qr-block"><img className="payment-qr" src={src} alt={`QR de pago ${remittance.reference}`} /><div className="payment-qr-actions" style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 10, flexWrap: 'wrap' }}><button type="button" className="secondary compact-button" onClick={downloadQr}><Icon name="download"/> {t('payment.qrDownload')}</button><button type="button" className="secondary compact-button" onClick={() => void shareQr()}><Icon name="share"/> {t('payment.qrShare')}</button></div></div>}</div>;
 }
 function RemittanceDetails({ detail, userId, onClose, onReported }: { detail: RemittanceDetail; userId?: string; onClose: () => void; onReported?: () => Promise<void> }) {
   const t = useT();
