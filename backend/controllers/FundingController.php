@@ -147,6 +147,13 @@ final class FundingController extends Controller
             }
             $configuration['qr_format'] = $qrFormat;
         }
+        if ($code === 'cu_bank_transfer' && array_key_exists('show_open_app_button', $configuration)) {
+            $showOpenAppButton = filter_var($configuration['show_open_app_button'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($showOpenAppButton === null) {
+                throw new UnprocessableEntityHttpException('show_open_app_button debe ser booleano');
+            }
+            $configuration['show_open_app_button'] = $showOpenAppButton;
+        }
 
         if ($payload['is_active']) {
             try {
@@ -598,6 +605,7 @@ final class FundingController extends Controller
         $confirmationPhone = '';
         $tmProviderNumber = '';
         $qrFormat = '';
+        $showOpenAppButton = true;
         try {
             if ($providerCode === 'yookassa' && $account['method_type'] === 'hosted_redirect') {
                 // La URL de retorno la decide el servidor: nunca se acepta un
@@ -624,12 +632,15 @@ final class FundingController extends Controller
                 $qrType = 'hosted_redirect';
             } elseif ($methodCode === 'cu_bank_transfer' && $remittance['direction'] === 'cu_to_ru'
                 && $remittance['send_currency'] === 'CUP' && ($account['country_code'] ?? '') === 'CU') {
+                $showOpenAppButton = true;
                 $qrFormat = strtolower(trim((string) ($configuration['qr_format'] ?? TransfermovilQr::FORMAT_TRANSFERMOVIL_ETECSA)));
                 if (!in_array($qrFormat, TransfermovilQr::FORMATS, true)) {
                     $qrFormat = TransfermovilQr::FORMAT_TRANSFERMOVIL_ETECSA;
                 }
+                $showOpenAppButton = !array_key_exists('show_open_app_button', $configuration)
+                    || filter_var($configuration['show_open_app_button'], FILTER_VALIDATE_BOOLEAN);
                 // TransferMóvil: cuenta y teléfono de la cuenta receptora CUP activa; monto/moneda de la remesa.
-                // El formato QR es configurable por el administrador (qr_format).
+                // El formato QR y la visibilidad del botón "Abrir en Transfermóvil" son configurables.
                 $amount = (string) ($remittance['total_debit_amount'] ?? '');
                 if ($amount !== '' && is_numeric($amount)) {
                     $amount = rtrim(rtrim(number_format((float) $amount, 2, '.', ''), '0'), '.');
@@ -718,6 +729,7 @@ final class FundingController extends Controller
             'tm_provider_number' => $isTransfermovil && $tmProviderNumber !== '' ? $tmProviderNumber : null,
             'numero_proveedor' => $isTransfermovil && $tmProviderNumber !== '' ? $tmProviderNumber : null,
             'qr_format' => $isTransfermovil && $qrFormat !== '' ? $qrFormat : null,
+            'show_open_app_button' => $isTransfermovil ? $showOpenAppButton : null,
             'operation' => $isTransfermovil ? TransfermovilQr::OPERATION : null,
         ];
         $response = [
@@ -734,6 +746,7 @@ final class FundingController extends Controller
             'tm_provider_number' => $isTransfermovil && $tmProviderNumber !== '' ? $tmProviderNumber : null,
             'numero_proveedor' => $isTransfermovil && $tmProviderNumber !== '' ? $tmProviderNumber : null,
             'qr_format' => $isTransfermovil && $qrFormat !== '' ? $qrFormat : null,
+            'show_open_app_button' => $isTransfermovil ? $showOpenAppButton : null,
         ];
         $tx = $db->beginTransaction();
         try {

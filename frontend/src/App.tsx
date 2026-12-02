@@ -1428,6 +1428,7 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
     }
   })();
   const tmDownloadUrl = 'https://www.etecsa.cu/es/aplicaciones/transfermovil';
+  const showTmOpenAppButton = instructions.show_open_app_button !== false;
 
   if (isTransfermovil) return <section className="tm-card" aria-label={t('payment.transfermovilTitle')}>
     <header className="tm-head">
@@ -1493,7 +1494,7 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
               <p className="tm-qr-caption">{isAndroid ? t('payment.tmQrHintAndroid') : t('payment.tmQrHint')}</p>
             </div>
           </div>
-          {isAndroid && (tmDeepLink
+          {isAndroid && showTmOpenAppButton && (tmDeepLink
             ? <a className="tm-cta" href={tmDeepLink} onClick={() => { setTmAppWarning(false); window.setTimeout(() => { if (!document.hidden) setTmAppWarning(true); }, 1800); }}>
                 <span className="tm-cta-logo"><img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.png`} alt="" aria-hidden="true" /></span>
                 <span className="tm-cta-text">
@@ -1510,11 +1511,11 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
                 </span>
                 <span className="tm-cta-arrow" aria-hidden="true">→</span>
               </button>)}
-          {isAndroid && !tmIsCompraEnLinea && <p className="tm-note" style={{ margin: '0 24px 20px' }}>
+          {isAndroid && showTmOpenAppButton && !tmIsCompraEnLinea && <p className="tm-note" style={{ margin: '0 24px 20px' }}>
             <Icon name="info"/>
             <span>{t('payment.tmClassicNoDeepLink')}</span>
           </p>}
-          {isAndroid && tmAppWarning && <p className="tm-note tm-note-warning" role="status">
+          {isAndroid && showTmOpenAppButton && tmAppWarning && <p className="tm-note tm-note-warning" role="status">
             <Icon name="clock"/>
             <span>{!tmDeepLink ? t('payment.tmOpenAppMissingConfigDetail') : t('payment.tmOpenAppNotInstalled')} <a href={tmDownloadUrl} target="_blank" rel="noreferrer noopener">{t('payment.tmDownloadApp')}</a></span>
           </p>}
@@ -2176,6 +2177,7 @@ function FundingMethodConfiguration({ userId, method, run, onSaved }: { userId: 
   const [accountNumber, setAccountNumber] = useState('');
   const [purpose, setPurpose] = useState('Fondeo SEDERG_PAY');
   const [qrFormat, setQrFormat] = useState('transfermovil_etecsa');
+  const [showOpenAppButton, setShowOpenAppButton] = useState(true);
 
   const isTm = method.code === 'cu_bank_transfer';
   const cfg = (method.configuration ?? {}) as Record<string, any>;
@@ -2185,12 +2187,13 @@ function FundingMethodConfiguration({ userId, method, run, onSaved }: { userId: 
     setAccountNumber(String(cfg.account_number ?? ''));
     setPurpose(String(cfg.purpose ?? 'Fondeo SEDERG_PAY'));
     setQrFormat(String(cfg.qr_format ?? 'transfermovil_etecsa'));
+    setShowOpenAppButton(cfg.show_open_app_button !== false);
   }, [method.code, method.configuration]);
 
   const save = () => void run(async () => {
     const base = (method.configuration ?? {}) as Record<string, any>;
     const next = isTm
-      ? { ...base, qr_format: qrFormat }
+      ? { ...base, qr_format: qrFormat, show_open_app_button: showOpenAppButton }
       : { ...base, payee_phone: payeePhone.trim(), account_number: accountNumber.trim(), purpose: purpose.trim() };
     await api.updateFundingMethod(userId, method.code, Boolean(method.is_active), next);
     notifySuccess('Configuración guardada correctamente.');
@@ -2228,6 +2231,7 @@ function FundingMethodConfiguration({ userId, method, run, onSaved }: { userId: 
             <div className="card-body">
               <div className="profile-field"><span className="profile-field-label">Formato</span><span className="profile-field-value">{formatLabels[shownFormat] ?? shownFormat}</span></div>
               <div className="profile-field"><span className="profile-field-label">Detalle</span><span className="profile-field-value">{formatDescriptions[shownFormat] ?? 'Formato configurado.'}</span></div>
+              <div className="profile-field"><span className="profile-field-label">Botón «Abrir en Transfermóvil»</span><span className="profile-field-value">{cfg.show_open_app_button !== false ? 'Visible' : 'Oculto'}</span></div>
             </div>
           </article>
         </div>
@@ -2249,6 +2253,13 @@ function FundingMethodConfiguration({ userId, method, run, onSaved }: { userId: 
                 <li><strong>Texto plano</strong>: `cuenta,importe,moneda,numero_proveedor,version` (TEXTPLAINCompleteFields).</li>
               </ul>
             </div>
+            <label className="funding-full" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+              <input type="checkbox" checked={showOpenAppButton} onChange={(event) => setShowOpenAppButton(event.target.checked)} style={{ marginTop: 3 }} />
+              <span>
+                <strong>Mostrar botón «Abrir en Transfermóvil»</strong>
+                <div className="muted" style={{ fontSize: '.85rem', lineHeight: 1.5 }}>Si lo desactivas, los usuarios no verán el botón para abrir la app; seguirán viendo el QR y las instrucciones.</div>
+              </span>
+            </label>
           </div>
           <div className="form-actions">
             <button type="button" className="secondary" onClick={() => setEditing(false)}>Cancelar</button>
