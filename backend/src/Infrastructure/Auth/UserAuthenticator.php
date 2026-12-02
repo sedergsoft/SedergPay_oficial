@@ -18,8 +18,8 @@ final class UserAuthenticator
     public function userId(): int
     {
         $authMode = getenv('SEDERG_AUTH_MODE');
-        if ($authMode === 'development' || $authMode === 'hybrid') {
-            if ($authMode === 'development' && getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1') {
+        if ($authMode === 'development') {
+            if (getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1') {
                 throw new ForbiddenHttpException('Development authentication is not allowed in public deployments');
             }
             $allowHeaderAuth = getenv('SEDERG_ALLOW_DEV_HEADER_AUTH');
@@ -35,6 +35,17 @@ final class UserAuthenticator
                 throw new ForbiddenHttpException('Authenticated user was not found');
             }
             return $id;
+        }
+
+        if ($authMode === 'hybrid') {
+            $publicId = trim((string) Yii::$app->request->headers->get('X-User-Public-Id', ''));
+            if ($publicId !== '' && getenv('SEDERG_ALLOW_DEV_HEADER_AUTH') === '1') {
+                $id = $this->findByPublicId($publicId);
+                if ($id === null) {
+                    throw new ForbiddenHttpException('Authenticated user was not found');
+                }
+                return $id;
+            }
         }
 
         // Fail closed: outside development, only production/hybrid OIDC cookie/bearer auth is accepted.

@@ -566,7 +566,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   login: (email: string, password: string) => {
-    if (!isDevelopmentAuth) {
+    if (isOidcMode) {
       window.location.assign(`${apiBase}/api/v1/auth/oidc/start`);
       return new Promise<LoginResult>(() => undefined);
     }
