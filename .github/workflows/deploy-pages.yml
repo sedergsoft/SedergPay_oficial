@@ -54,11 +54,10 @@ jobs:
           if [ "$VITE_UI_PREVIEW" = "true" ]; then
             : "${VITE_AUTH_MODE:=development}"
           else
-            : "${VITE_AUTH_MODE:=production}"
-            if [ "$VITE_AUTH_MODE" = "development" ]; then
-              echo "::error::Los despliegues públicos no pueden usar VITE_AUTH_MODE=development. Usa VITE_AUTH_MODE=production u OIDC, o VITE_UI_PREVIEW=true solo para una vista previa aislada."
-              exit 1
-            fi
+            # Public production deployments must always compile in OIDC mode.
+            # Repository variables such as an old VITE_AUTH_MODE=development
+            # must not force development auth on a public GitHub Pages site.
+            VITE_AUTH_MODE=production
           fi
           echo "::notice::Publicando la UI con VITE_API_BASE_URL=$VITE_API_BASE_URL y VITE_AUTH_MODE=$VITE_AUTH_MODE"
           VITE_API_BASE_URL="$VITE_API_BASE_URL" VITE_AUTH_MODE="$VITE_AUTH_MODE" npm run build
