@@ -11,7 +11,7 @@ import { Logo } from './brand/Logo';
 import { LogoContext } from './brand/logoAssets';
 import { variationArrow, variationFromApi, variationFromHistory, variationText } from './rateVariation';
 import { AccountingPanel } from './AccountingPanel';
-import { buildTransfermovilDeepLink, createClassicTransferQrDataUrl, isAndroidDevice, launchAndroidApp, openTransfermovilApp } from './transfermovil';
+import { buildTransfermovilDeepLink, buildTransfermovilOpenIntent, createClassicTransferQrDataUrl, isAndroidDevice, launchAndroidApp, openTransfermovilApp } from './transfermovil';
 
 // Lightweight Charts (~171 kB) viaja en su propio chunk: se descarga solo al
 // montar el historial de tasas, no al abrir la aplicacion.
@@ -1409,25 +1409,23 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
   const tmAmount = String(amount).trim().replace(',', '.');
   const tmIsCompraEnLinea = tmQrFormat === 'tm_json' || tmQrFormat === 'tm_plain';
   const tmDeepLink = (() => {
-    if (!/^\d{16}$/.test(cupAccount) || !tmAmount || Number(tmAmount) <= 0) return '';
-    if (tmIsCompraEnLinea) {
-      // Deep link confirmado en APK: compra en línea
-      if (!tmProviderNumber) return '';
-      try {
-        return buildTransfermovilDeepLink({
-          idTransaccion: cupAccount,
-          importe: tmAmount,
-          moneda: 'CUP',
-          numeroProveedor: tmProviderNumber,
-          descripcion: `SEDERG_PAY ${remittance.reference}`,
-        });
-      } catch {
-        return '';
-      }
+    // La apertura del launcher no necesita cuenta ni importe; esos datos ya
+    // están en la instrucción y en el QR clásico.
+    if (!tmIsCompraEnLinea) return buildTransfermovilOpenIntent();
+
+    // La compra en línea sí requiere todos los campos del deep link oficial.
+    if (!/^\d{16}$/.test(cupAccount) || !tmAmount || Number(tmAmount) <= 0 || !tmProviderNumber) return '';
+    try {
+      return buildTransfermovilDeepLink({
+        idTransaccion: cupAccount,
+        importe: tmAmount,
+        moneda: 'CUP',
+        numeroProveedor: tmProviderNumber,
+        descripcion: `SEDERG_PAY ${remittance.reference}`,
+      });
+    } catch {
+      return '';
     }
-    // Transferencia clásica: no hay deep link de transferencia confirmado en el manifest de la APK.
-    // Se intenta abrir la app; el usuario escanea el QR TRANSFERMOVIL_ETECSA.
-    return 'intent://#Intent;package=cu.etecsa.cubacel.tr.tm;end';
   })();
   const tmDownloadUrl = 'https://www.etecsa.cu/es/aplicaciones/transfermovil';
   const openTransfermovil = async () => {
