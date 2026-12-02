@@ -54,10 +54,9 @@ jobs:
           if [ "$VITE_UI_PREVIEW" = "true" ]; then
             : "${VITE_AUTH_MODE:=development}"
           else
-            # Public production deployments must always compile in OIDC mode.
-            # Repository variables such as an old VITE_AUTH_MODE=development
-            # must not force development auth on a public GitHub Pages site.
-            VITE_AUTH_MODE=production
+            # Public deployments use hybrid auth: local users remain available
+            # and Logto/Google OIDC is available as a second sign-in method.
+            VITE_AUTH_MODE=hybrid
           fi
           echo "::notice::Publicando la UI con VITE_API_BASE_URL=$VITE_API_BASE_URL y VITE_AUTH_MODE=$VITE_AUTH_MODE"
           VITE_API_BASE_URL="$VITE_API_BASE_URL" VITE_AUTH_MODE="$VITE_AUTH_MODE" npm run build

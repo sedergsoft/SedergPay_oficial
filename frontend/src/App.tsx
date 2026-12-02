@@ -1,6 +1,6 @@
 import { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, Suspense, createContext, useContext, useEffect, lazy, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { api, AdminDashboard, AdminOperation, AdminRate, AdminSummary, AdminUser, AppNotification, ApiError, Beneficiary, ExchangeRate, ExchangeRateHistoryPoint, FundingAccount, FundingMethod, PlatformSetting, Quote, Remittance, RemittanceDetail, User, isDevelopmentAuth, isOidcMode, paymentMethods, isLoginChallenge, isEmailVerificationRequired, SecurityStatus, TwoFactorSetup, clearAccessToken, getApiBase } from './api';
+import { api, AdminDashboard, AdminOperation, AdminRate, AdminSummary, AdminUser, AppNotification, ApiError, Beneficiary, ExchangeRate, ExchangeRateHistoryPoint, FundingAccount, FundingMethod, PlatformSetting, Quote, Remittance, RemittanceDetail, User, isDevelopmentAuth, isOidcMode, isHybridAuth, showTraditionalAuth, paymentMethods, isLoginChallenge, isEmailVerificationRequired, SecurityStatus, TwoFactorSetup, clearAccessToken, getApiBase } from './api';
 import { getInitialLanguage, Language, languageLabels, translate } from './i18n';
 import { Icon } from './icons';
 import { ToastHost } from './ToastHost';
@@ -72,7 +72,7 @@ const useT = () => { const language = useLanguage(); return (key: string) => tra
 const localeFor = (language: Language) => language === 'ru' ? 'ru-RU' : 'es-ES';
 
 type View = 'summary' | 'beneficiaries' | 'quote' | 'remittances' | 'profile' | 'security' | 'kyc' | 'admin' | 'funding' | 'accounting' | 'notifications';
-const storedUserId = isDevelopmentAuth ? localStorage.getItem('sederg_user') ?? '' : '';
+const storedUserId = showTraditionalAuth ? localStorage.getItem('sederg_user') ?? '' : '';
 
 export function App() {
   const [language, setLanguage] = useState<Language>(getInitialLanguage);
@@ -148,8 +148,11 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
       window.history.replaceState({}, document.title, `${window.location.pathname}${q ? `?${q}` : ''}${window.location.hash}`);
     }
 
-    if (isDevelopmentAuth) {
-      if (!storedUserId) return;
+    if (showTraditionalAuth) {
+      if (!storedUserId) {
+        setAuthReady(true);
+        return;
+      }
       api.me(storedUserId).then(setUser).catch(() => localStorage.removeItem('sederg_user')).finally(() => setAuthReady(true));
       return;
     }
@@ -620,21 +623,21 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
     <div className="eyebrow">{text('auth.secure')}</div>
     <h1>{authMode === 'forgot' ? text('auth.forgotPasswordTitle') : authMode === 'reset' ? text('auth.resetPasswordTitle') : authMode === 'register' ? text('auth.create') : text('auth.welcome')}</h1>
     <p className="muted">{authMode === 'forgot' ? text('auth.forgotPasswordHint') : authMode === 'reset' ? text('auth.resetPasswordHint') : isDevelopmentAuth ? text('auth.description') : text('auth.oidcDescription')}</p>
-    {isDevelopmentAuth && (authMode === 'login' || authMode === 'register') && !twoFactor && <div className="tabs"><button className={authMode === 'login' ? 'tab active' : 'tab'} onClick={() => { setAuthMode('login'); setMode('login'); setLocalMessage(''); }}>{text('common.login')}</button><button className={authMode === 'register' ? 'tab active' : 'tab'} onClick={() => { setAuthMode('register'); setMode('register'); setLocalMessage(''); }}>{text('common.register')}</button></div>}
-    {!isDevelopmentAuth && authMode !== 'reset' && <div className="notice-box notice-info" role="status">
+    {showTraditionalAuth && (authMode === 'login' || authMode === 'register') && !twoFactor && <div className="tabs"><button className={authMode === 'login' ? 'tab active' : 'tab'} onClick={() => { setAuthMode('login'); setMode('login'); setLocalMessage(''); }}>{text('common.login')}</button><button className={authMode === 'register' ? 'tab active' : 'tab'} onClick={() => { setAuthMode('register'); setMode('register'); setLocalMessage(''); }}>{text('common.register')}</button></div>}
+    {(isOidcMode || isHybridAuth) && authMode !== 'reset' && <div className="notice-box notice-info" role="status">
       <Icon name="shield" />
       <div>
         <strong>Inicio de sesión seguro</strong>
-        <p className="muted" style={{ margin: '4px 0 0' }}>Usa tu cuenta de Logto para acceder a SEDERG_PAY.</p>
+        <p className="muted" style={{ margin: '4px 0 0' }}>Usa Logto para entrar con tu cuenta, correo/contraseña de Logto o Google.</p>
       </div>
-      <button type="button" style={{ marginTop: 12 }} onClick={() => { const base = getApiBase(); window.location.href = `${base}/api/v1/auth/oidc/start`; }}>Continuar con Logto</button>
+      <button type="button" style={{ marginTop: 12 }} onClick={() => { const base = getApiBase(); window.location.href = `${base}/api/v1/auth/oidc/start`; }}>Continuar con Logto / Google</button>
     </div>}
     {activationState === 'activating' && <div className="activation-panel"><span className="activation-spinner" /><strong>{text('auth.activating')}</strong><p>{text('auth.verifyingLink')}</p></div>}
     {activationState === 'error' && <div className="notice-box notice-error" role="alert"><Icon name="alert-circle"/><strong>{text('auth.invalidLink')}</strong></div>}
     {verificationEmail && activationState === 'idle' && <div className="verification-panel"><div className="notice-box notice-info" role="status">{notification || <>{text('auth.verificationSent')} <strong>{verificationEmail}</strong>. {text('auth.checkInbox')}</>}</div><p className="muted">{text('auth.openActivationLink')}</p><button type="button" className="secondary" disabled={effectiveBusy} onClick={() => void run(async () => { await api.resendVerification(verificationEmail); setNotification(text('auth.resent')); })}>{text('auth.resendLink')}</button></div>}
     {notification && activationState === 'success' && <div className="notice-box notice-success" role="status"><Icon name="check"/><strong>{notification || text('auth.activationSuccess')}</strong></div>}
 
-    {isDevelopmentAuth && twoFactor && <form onSubmit={(e) => {
+    {showTraditionalAuth && twoFactor && <form onSubmit={(e) => {
       e.preventDefault();
       void doLocal(async () => {
         const user = await api.login2FA(twoFactor.challenge, twoFactorCode);
@@ -643,7 +646,7 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
       });
     }}><div className="notice-box notice-info" role="status"><Icon name="shield" /><strong>{text('auth.twoFactorTitle')}</strong></div><p className="muted">{text('auth.twoFactorHint')}</p><Field name="code" label={text('auth.twoFactorCode')} value={twoFactorCode} onChange={(e) => setTwoFactorCode((e.target as HTMLInputElement).value)} inputMode="text" placeholder="123456" /><div className="form-actions"><button type="button" className="secondary" onClick={() => { setTwoFactor(null); setTwoFactorCode(''); setLocalMessage(''); }}>{text('auth.backToLogin')}</button><button disabled={effectiveBusy || twoFactorCode.trim().length < 6}>{effectiveBusy ? text('common.validating') : text('auth.verifyCode')}</button></div></form>}
 
-    {!verificationEmail && isDevelopmentAuth && !twoFactor && authMode === 'login' && <><form onSubmit={(event) => {
+    {!verificationEmail && showTraditionalAuth && !twoFactor && authMode === 'login' && <><form onSubmit={(event) => {
       event.preventDefault(); const data = new FormData(event.currentTarget);
       void doLocal(async () => {
         const email = String(data.get('email'));
@@ -667,7 +670,7 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
       });
     }}><Field name="email" label={text('field.email')} type="email" /><Field name="password" label={text('field.password')} type="password" /><button disabled={effectiveBusy}>{effectiveBusy ? text('common.validating') : text('common.login')}</button></form><p style={{ marginTop: 12 }}><button type="button" className="text-button" onClick={() => { setAuthMode('forgot'); setLocalMessage(''); setNotification(''); }}>{text('auth.forgotPassword')}</button></p></>}
 
-    {!verificationEmail && isDevelopmentAuth && !twoFactor && authMode === 'register' && <form onSubmit={(event) => {
+    {!verificationEmail && showTraditionalAuth && !twoFactor && authMode === 'register' && <form onSubmit={(event) => {
       event.preventDefault(); const data = new FormData(event.currentTarget);
       void run(async () => {
         const email = String(data.get('email')); const password = String(data.get('password'));
@@ -677,7 +680,7 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
       });
     }}><Field name="first_name" label={text('field.firstName')} /><Field name="last_name" label={text('field.lastName')} /><Field name="email" label={text('field.email')} type="email" /><Field name="password" label={text('field.passwordMin')} type="password" /><label>{text('field.residenceCountry')}<CountrySelect name="country" defaultValue="RU" /></label><button disabled={effectiveBusy}>{effectiveBusy ? text('common.creating') : text('common.register')}</button></form>}
 
-    {isDevelopmentAuth && authMode === 'forgot' && <form onSubmit={(e) => {
+    {showTraditionalAuth && authMode === 'forgot' && <form onSubmit={(e) => {
       e.preventDefault(); const email = String(new FormData(e.currentTarget).get('email') || '');
       void doLocal(async () => {
         const res = await api.forgotPassword(email);

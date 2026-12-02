@@ -36,7 +36,8 @@ final class AuthController extends Controller
     public function actionLogin(): array
     {
         $this->throttle('login', 10, 300);
-        if (getenv('SEDERG_AUTH_MODE') !== 'development') {
+        $authMode = getenv('SEDERG_AUTH_MODE');
+        if (!in_array($authMode, ['development', 'hybrid'], true)) {
             throw new ForbiddenHttpException('Use the configured OIDC provider to sign in');
         }
 
@@ -97,7 +98,8 @@ final class AuthController extends Controller
     public function actionTwoFactorLoginVerify(): array
     {
         $this->throttle('2fa', 10, 300);
-        if (getenv('SEDERG_AUTH_MODE') !== 'development') {
+        $authMode = getenv('SEDERG_AUTH_MODE');
+        if (!in_array($authMode, ['development', 'hybrid'], true)) {
             throw new ForbiddenHttpException('Use the configured OIDC provider to sign in');
         }
         $payload = Yii::$app->request->bodyParams;
@@ -355,8 +357,8 @@ final class AuthController extends Controller
     public function actionSession(): array
     {
         $this->throttle('auth-session', 20, 300);
-        if (getenv('SEDERG_AUTH_MODE') !== 'production') {
-            throw new ForbiddenHttpException('Session exchange is only available in production mode');
+        if (!in_array(getenv('SEDERG_AUTH_MODE'), ['production', 'hybrid'], true)) {
+            throw new ForbiddenHttpException('Session exchange is only available in production or hybrid mode');
         }
 
         $header = trim((string) Yii::$app->request->headers->get('Authorization', ''));
@@ -453,8 +455,8 @@ final class AuthController extends Controller
 
     public function actionOidcStart(): void
     {
-        if (getenv('SEDERG_AUTH_MODE') !== 'production') {
-            throw new ForbiddenHttpException('OIDC BFF flow is only available in production mode');
+        if (!in_array(getenv('SEDERG_AUTH_MODE'), ['production', 'hybrid'], true)) {
+            throw new ForbiddenHttpException('OIDC BFF flow is only available in production or hybrid mode');
         }
         $issuer = rtrim(trim((string) getenv('SEDERG_OIDC_ISSUER')), '/');
         $clientId = trim((string) getenv('SEDERG_OIDC_CLIENT_ID'));
@@ -497,8 +499,8 @@ final class AuthController extends Controller
 
     public function actionOidcCallback(): void
     {
-        if (getenv('SEDERG_AUTH_MODE') !== 'production') {
-            throw new ForbiddenHttpException('OIDC BFF flow is only available in production mode');
+        if (!in_array(getenv('SEDERG_AUTH_MODE'), ['production', 'hybrid'], true)) {
+            throw new ForbiddenHttpException('OIDC BFF flow is only available in production or hybrid mode');
         }
         $state = trim((string) Yii::$app->request->get('state', ''));
         $code = trim((string) Yii::$app->request->get('code', ''));

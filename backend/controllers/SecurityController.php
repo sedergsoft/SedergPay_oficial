@@ -47,14 +47,14 @@ final class SecurityController extends Controller
             'public_id' => $user['public_id'],
             'email' => $user['email'],
             'two_factor_enabled' => $enabled,
-            'password_change_available' => getenv('SEDERG_AUTH_MODE') === 'development',
+            'password_change_available' => in_array(getenv('SEDERG_AUTH_MODE'), ['development', 'hybrid'], true),
         ];
     }
 
     public function actionChangePassword(): array
     {
         $this->throttle('change-password', 10, 600);
-        if (getenv('SEDERG_AUTH_MODE') !== 'development') {
+        if (!in_array(getenv('SEDERG_AUTH_MODE'), ['development', 'hybrid'], true)) {
             throw new ForbiddenHttpException('Password is managed by the configured OIDC provider');
         }
         $userId = (new UserAuthenticator(Yii::$app->db))->userId();

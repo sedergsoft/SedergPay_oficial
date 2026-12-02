@@ -41,7 +41,7 @@ final class RegistrationController extends Controller
     public function actionCreate(): array
     {
         $this->throttle('registration', 5, 600);
-        if (getenv('SEDERG_AUTH_MODE') !== 'development') {
+        if (!in_array(getenv('SEDERG_AUTH_MODE'), ['development', 'hybrid'], true)) {
             throw new ForbiddenHttpException('Client registration must be provisioned through OIDC');
         }
         $this->throttle('registration-create', 3, 900);

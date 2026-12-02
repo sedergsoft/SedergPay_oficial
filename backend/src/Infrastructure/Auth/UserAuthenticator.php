@@ -18,8 +18,8 @@ final class UserAuthenticator
     public function userId(): int
     {
         $authMode = getenv('SEDERG_AUTH_MODE');
-        if ($authMode === 'development') {
-            if (getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1') {
+        if ($authMode === 'development' || $authMode === 'hybrid') {
+            if ($authMode === 'development' && getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1') {
                 throw new ForbiddenHttpException('Development authentication is not allowed in public deployments');
             }
             $allowHeaderAuth = getenv('SEDERG_ALLOW_DEV_HEADER_AUTH');
@@ -37,8 +37,8 @@ final class UserAuthenticator
             return $id;
         }
 
-        // Fail closed: only the OIDC bearer-token path is accepted outside development mode.
-        if ($authMode !== 'production') {
+        // Fail closed: outside development, only production/hybrid OIDC cookie/bearer auth is accepted.
+        if (!in_array($authMode, ['production', 'hybrid'], true)) {
             throw new ForbiddenHttpException('Unsupported authentication mode');
         }
 

@@ -1,7 +1,9 @@
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 const authMode = import.meta.env.VITE_AUTH_MODE ?? 'development';
 export const isDevelopmentAuth = authMode === 'development';
-export const isOidcMode = !isDevelopmentAuth;
+export const isHybridAuth = authMode === 'hybrid';
+export const isOidcMode = !isDevelopmentAuth && !isHybridAuth;
+export const showTraditionalAuth = isDevelopmentAuth || isHybridAuth;
 export function getApiBase(): string { return apiBase; }
 
 let inMemoryAccessToken = '';
@@ -36,7 +38,7 @@ if (typeof window !== 'undefined') {
 }
 
 function authHeaders(userId?: string): Record<string, string> {
-  if (authMode === 'development') {
+  if (authMode === 'development' || authMode === 'hybrid') {
     // In sandbox, prefer the authenticated component identity and fall back to
     // the same persisted public ID used to restore the session after reload.
     // Never send an authenticated API request without an identity header.
@@ -593,7 +595,7 @@ export const api = {
     body: JSON.stringify({ email, token, password }),
   }),
   me: (userId?: string) => {
-    if (isDevelopmentAuth) return request<User>('/api/v1/auth/me', { headers: authHeaders(userId) });
+    if (showTraditionalAuth) return request<User>('/api/v1/auth/me', { headers: authHeaders(userId) });
     const token = readAccessToken();
     return request<User>('/api/v1/auth/me', { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   },
