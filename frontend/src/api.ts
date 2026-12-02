@@ -1,6 +1,7 @@
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 const authMode = import.meta.env.VITE_AUTH_MODE ?? 'development';
 export const isDevelopmentAuth = authMode === 'development';
+export const isOidcMode = !isDevelopmentAuth;
 export function getApiBase(): string { return apiBase; }
 
 let inMemoryAccessToken = '';
@@ -562,10 +563,16 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  login: (email: string, password: string) => request<LoginResult>('/api/v1/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ email, password }),
-  }),
+  login: (email: string, password: string) => {
+    if (!isDevelopmentAuth) {
+      window.location.assign(`${apiBase}/api/v1/auth/oidc/start`);
+      return new Promise<LoginResult>(() => undefined);
+    }
+    return request<LoginResult>('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  },
   login2FA: (challenge: string, code: string) => request<User>('/api/v1/auth/2fa/login-verify', {
     method: 'POST',
     body: JSON.stringify({ challenge, code }),
