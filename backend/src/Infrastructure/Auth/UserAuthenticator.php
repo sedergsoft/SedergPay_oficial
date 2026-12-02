@@ -38,12 +38,13 @@ final class UserAuthenticator
         }
 
         if ($authMode === 'hybrid') {
-            $publicId = trim((string) Yii::$app->request->headers->get('X-User-Public-Id', ''));
-            if ($publicId !== '' && getenv('SEDERG_ALLOW_DEV_HEADER_AUTH') === '1') {
-                $id = $this->findByPublicId($publicId);
+            $localPublicId = $this->localSessionPublicId();
+            if ($localPublicId !== null) {
+                $id = $this->findByPublicId($localPublicId);
                 if ($id === null) {
-                    throw new ForbiddenHttpException('Authenticated user was not found');
+                    throw new ForbiddenHttpException('Authenticated local user was not found');
                 }
+                $this->enforceLocalSessionCsrfProtection();
                 return $id;
             }
         }
@@ -81,6 +82,65 @@ final class UserAuthenticator
     {
         if ($this->role() !== $requiredRole) {
             throw new \yii\web\ForbiddenHttpException('Administrator access is required');
+        }
+    }
+
+    private function localSessionPublicId(): ?string
+    {
+        $encoded = trim((string) Yii::$app->request->cookies->getValue('sederg_local_session'));
+        if ($encoded === '') {
+            return null;
+        }
+        $raw = base64_decode(strtr($encoded, '-_', '+/'));
+        if (!is_string($raw) || !str_contains($raw, '.')) {
+            return null;
+        }
+        $separator = strrpos($raw, '.');
+        if ($separator === false) {
+            return null;
+        }
+        $payload = substr($raw, 0, $separator);
+        $signature = substr($raw, $separator + 1);
+        $key = (string) (getenv('SEDERG_COOKIE_KEY') ?: 'local-development-only');
+        $expected = hash_hmac('sha256', $payload, $key);
+        if (!hash_equals($expected, $signature)) {
+            return null;
+        }
+        $data = json_decode($payload, true);
+        if (!is_array($data) || !is_string($data['public_id'] ?? null)) {
+            return null;
+        }
+        $iat = is_int($data['iat'] ?? null) ? $data['iat'] : 0;
+        if ($iat < time() - 7 * 24 * 3600) {
+            return null;
+        }
+        return $data['public_id'];
+    }
+
+    private function enforceLocalSessionCsrfProtection(): void
+    {
+        $method = strtoupper((string) Yii::$app->request->method);
+        if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
+            return;
+        }
+        $origin = trim((string) Yii::$app->request->headers->get('Origin', ''));
+        $referer = trim((string) Yii::$app->request->headers->get('Referer', ''));
+        $candidate = $origin !== '' ? $origin : $referer;
+        $allowedOrigins = array_values(array_filter(array_map('trim', explode(',', (string) getenv('SEDERG_CORS_ORIGINS')))));
+        $ok = false;
+        foreach ($allowedOrigins as $allowed) {
+            if ($allowed !== '*' && ($candidate === $allowed || str_starts_with($candidate, rtrim($allowed, '/') . '/'))) {
+                $ok = true;
+                break;
+            }
+        }
+        if (!$ok) {
+            throw new ForbiddenHttpException('Cookie-authenticated request origin is not allowed');
+        }
+        $csrfCookie = Yii::$app->request->cookies->getValue('sederg_csrf');
+        $csrfHeader = trim((string) Yii::$app->request->headers->get('X-CSRF-Token', ''));
+        if (!is_string($csrfCookie) || !preg_match('/^[a-f0-9]{64}$/', $csrfCookie) || $csrfHeader === '' || !hash_equals($csrfCookie, $csrfHeader)) {
+            throw new ForbiddenHttpException('CSRF token is required for cookie-authenticated requests');
         }
     }
 

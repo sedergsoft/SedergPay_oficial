@@ -38,16 +38,17 @@ if (typeof window !== 'undefined') {
 }
 
 function authHeaders(userId?: string): Record<string, string> {
-  if (authMode === 'development' || authMode === 'hybrid') {
-    // In development/hybrid modes, prefer the public ID for compatibility.
-    // In hybrid mode, a valid HttpOnly local session cookie can authenticate
-    // without a public ID in localStorage.
+  if (authMode === 'development') {
     const publicId = (userId ?? '').trim() || (localStorage.getItem('sederg_user') ?? '').trim();
     if (!publicId) {
-      if (authMode === 'hybrid') return {};
       throw new Error('La sesión de desarrollo no contiene una identidad. Cierra sesión e inicia sesión nuevamente.');
     }
     return { 'X-User-Public-Id': publicId };
+  }
+  if (authMode === 'hybrid') {
+    // Hybrid authentication uses the HttpOnly sederg_local_session cookie.
+    // Never send public_id as an authentication header.
+    return {};
   }
   const token = readAccessToken();
   if (!token) {

@@ -18,6 +18,13 @@ if grep -n ': "${VITE_AUTH_MODE:=development}"' .github/workflows/deploy-pages.y
   done < <(grep -n ': "${VITE_AUTH_MODE:=development}"' .github/workflows/deploy-pages.yml)
 fi
 
+# Public deployments must never enable the development identity header,
+# including hybrid mode: it would allow public_id-as-identity authentication.
+if grep -R -n "SEDERG_ALLOW_DEV_HEADER_AUTH=1" deploy .github .env.example 2>/dev/null | grep -q .; then
+  echo "ERROR: public deployment configuration contains SEDERG_ALLOW_DEV_HEADER_AUTH=1"
+  fail=1
+fi
+
 # Northflank runbook must not recommend development auth mode
 if grep -q '^SEDERG_AUTH_MODE=development' deploy/NORTHFLANK.md; then
   echo "ERROR: deploy/NORTHFLANK.md recommends SEDERG_AUTH_MODE=development"

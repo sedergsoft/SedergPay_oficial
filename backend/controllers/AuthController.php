@@ -148,7 +148,14 @@ final class AuthController extends Controller
         $now = gmdate('Y-m-d H:i:s');
         $transaction = Yii::$app->db->beginTransaction();
         try {
-            Yii::$app->db->createCommand()->update('{{%user_auth_challenges}}', ['consumed_at' => $now], ['id' => $row['id']])->execute();
+            $consumeCount = Yii::$app->db->createCommand()->update(
+                '{{%user_auth_challenges}}',
+                ['consumed_at' => $now],
+                ['id' => $row['id'], 'consumed_at' => null]
+            )->execute();
+            if ($consumeCount !== 1) {
+                throw new ForbiddenHttpException('2FA challenge was already consumed');
+            }
             $userUpdates = ['last_login_at' => $now];
             if ($updatedRecovery !== null) {
                 $userUpdates['two_factor_recovery_codes'] = json_encode(array_values($updatedRecovery), JSON_UNESCAPED_UNICODE);
@@ -162,6 +169,7 @@ final class AuthController extends Controller
             throw $e;
         }
 
+        $this->setLocalSessionCookie((string) $row['public_id']);
         return $this->publicUser($row);
     }
 
@@ -482,6 +490,7 @@ final class AuthController extends Controller
             'sameSite' => \yii\web\Cookie::SAME_SITE_LAX,
             'path' => '/',
         ]));
+        $this->ensureCsrfCookie($this->isSecureRequest());
     }
 
     private function localSessionPublicId(): ?string

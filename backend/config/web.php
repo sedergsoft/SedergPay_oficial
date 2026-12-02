@@ -20,6 +20,9 @@ if (!in_array($authMode, ['development', 'hybrid', 'production'], true)) {
 if ($authMode === 'development' && getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1') {
     throw new \RuntimeException('SEDERG_AUTH_MODE=development is not allowed when SEDERG_PUBLIC_DEPLOYMENT=1');
 }
+if (getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1' && getenv('SEDERG_ALLOW_DEV_HEADER_AUTH') === '1') {
+    throw new \RuntimeException('SEDERG_ALLOW_DEV_HEADER_AUTH=1 is not allowed in public deployments');
+}
 $cookieKey = trim((string) (getenv('SEDERG_COOKIE_KEY') ?: ''));
 if (in_array($authMode, ['hybrid', 'production'], true) && ($cookieKey === '' || $cookieKey === 'local-development-only')) {
     throw new \RuntimeException('SEDERG_COOKIE_KEY must be configured with a strong secret when SEDERG_AUTH_MODE=production');

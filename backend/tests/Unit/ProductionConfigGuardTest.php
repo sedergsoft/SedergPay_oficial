@@ -19,6 +19,7 @@ final class ProductionConfigGuardTest extends TestCase
             'SEDERG_AUTH_MODE',
             'SEDERG_PUBLIC_DEPLOYMENT',
             'SEDERG_COOKIE_KEY',
+            'SEDERG_ALLOW_DEV_HEADER_AUTH',
             'SEDERG_DB_DSN',
             'SEDERG_DB_USER',
             'SEDERG_DB_PASSWORD',
@@ -47,6 +48,22 @@ final class ProductionConfigGuardTest extends TestCase
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('SEDERG_AUTH_MODE=development is not allowed when SEDERG_PUBLIC_DEPLOYMENT=1');
+        require dirname(__DIR__, 2) . '/config/web.php';
+    }
+
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function testRejectsDevHeaderAuthInPublicHybridDeployment(): void
+    {
+        putenv('SEDERG_AUTH_MODE=hybrid');
+        putenv('SEDERG_PUBLIC_DEPLOYMENT=1');
+        putenv('SEDERG_ALLOW_DEV_HEADER_AUTH=1');
+        putenv('SEDERG_COOKIE_KEY=test-cookie-key-long-enough');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('SEDERG_ALLOW_DEV_HEADER_AUTH=1 is not allowed in public deployments');
         require dirname(__DIR__, 2) . '/config/web.php';
     }
 
