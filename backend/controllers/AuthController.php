@@ -406,8 +406,8 @@ final class AuthController extends Controller
             'name' => 'sederg_local_session',
             'value' => '',
             'httpOnly' => true,
-            'secure' => $secure,
-            'sameSite' => \yii\web\Cookie::SAME_SITE_LAX,
+            'secure' => (bool) $secure || (string) getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1',
+            'sameSite' => $this->crossSiteCookieSameSite(),
             'path' => '/',
             'expire' => time() - 3600,
         ]));
@@ -427,8 +427,8 @@ final class AuthController extends Controller
             'name' => 'sederg_access_token',
             'value' => $token,
             'httpOnly' => true,
-            'secure' => $secure,
-            'sameSite' => \yii\web\Cookie::SAME_SITE_LAX,
+            'secure' => (bool) $secure || (string) getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1',
+            'sameSite' => $this->crossSiteCookieSameSite(),
             'path' => '/',
         ]));
         $this->ensureCsrfCookie($secure);
@@ -442,8 +442,8 @@ final class AuthController extends Controller
                 'name' => $name,
                 'value' => '',
                 'httpOnly' => $name === 'sederg_access_token',
-                'secure' => $secure,
-                'sameSite' => \yii\web\Cookie::SAME_SITE_LAX,
+                'secure' => (bool) $secure || (string) getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1',
+                'sameSite' => $this->crossSiteCookieSameSite(),
                 'path' => '/',
                 'expire' => time() - 3600,
             ]));
@@ -459,10 +459,16 @@ final class AuthController extends Controller
             'name' => 'sederg_csrf',
             'value' => $token,
             'httpOnly' => false,
-            'secure' => $secure,
-            'sameSite' => \yii\web\Cookie::SAME_SITE_LAX,
+            'secure' => (bool) $secure || (string) getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1',
+            'sameSite' => \yii\web\Cookie::SAME_SITE_NONE,
             'path' => '/',
         ]));
+        if ((string) getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1') {
+            Yii::$app->response->headers->add(
+                'Set-Cookie',
+                'sederg_csrf=' . rawurlencode($token) . '; Path=/; Secure; SameSite=None'
+            );
+        }
         return $token;
     }
 
@@ -470,6 +476,16 @@ final class AuthController extends Controller
     {
         return Yii::$app->request->isSecureConnection
             || (string) Yii::$app->request->headers->get('X-Forwarded-Proto', '') === 'https';
+    }
+
+    private function crossSiteCookieSameSite(): string
+    {
+        $publicDeployment = (string) getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1';
+        $crossOrigin = trim((string) Yii::$app->request->headers->get('Origin', '')) !== ''
+            && trim((string) Yii::$app->request->headers->get('Origin', '')) !== (string) (getenv('SEDERG_APP_URL') ?: '');
+        return ($publicDeployment && $crossOrigin)
+            ? \yii\web\Cookie::SAME_SITE_NONE
+            : \yii\web\Cookie::SAME_SITE_LAX;
     }
 
     private function setLocalSessionCookie(string $publicId): void
@@ -486,10 +502,18 @@ final class AuthController extends Controller
             'name' => 'sederg_local_session',
             'value' => $value,
             'httpOnly' => true,
-            'secure' => $this->isSecureRequest(),
-            'sameSite' => \yii\web\Cookie::SAME_SITE_LAX,
+            'secure' => true,
+            'sameSite' => \yii\web\Cookie::SAME_SITE_NONE,
             'path' => '/',
         ]));
+        // Yii 2 normalizes SameSite but may omit Secure on cross-site cookies.
+        // Add an explicit raw Set-Cookie for public HTTPS deployments.
+        if ((string) getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1') {
+            Yii::$app->response->headers->add(
+                'Set-Cookie',
+                'sederg_local_session=' . rawurlencode($value) . '; Path=/; HttpOnly; Secure; SameSite=None'
+            );
+        }
         $this->ensureCsrfCookie($this->isSecureRequest());
     }
 

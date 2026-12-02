@@ -21,7 +21,7 @@ $allowedOrigins = array_filter(array_map('trim', explode(',', (string) getenv('S
 $allowedOrigins = array_values(array_filter($allowedOrigins, static fn (string $o): bool => $o !== '*'));
 
 $allowDevHeaderAuth = getenv('SEDERG_AUTH_MODE') === 'development' && getenv('SEDERG_ALLOW_DEV_HEADER_AUTH') === '1';
-$allowHeaders = 'Authorization, Content-Type, Idempotency-Key, X-Standby-Token'
+$allowHeaders = 'Authorization, Content-Type, Idempotency-Key, X-Standby-Token, X-CSRF-Token'
     . ($allowDevHeaderAuth ? ', X-User-Public-Id' : '');
 if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
     header('Access-Control-Allow-Origin: ' . $origin);

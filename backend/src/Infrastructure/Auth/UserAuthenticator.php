@@ -127,6 +127,7 @@ final class UserAuthenticator
         $referer = trim((string) Yii::$app->request->headers->get('Referer', ''));
         $candidate = $origin !== '' ? $origin : $referer;
         $allowedOrigins = array_values(array_filter(array_map('trim', explode(',', (string) getenv('SEDERG_CORS_ORIGINS')))));
+
         $ok = false;
         foreach ($allowedOrigins as $allowed) {
             if ($allowed !== '*' && ($candidate === $allowed || str_starts_with($candidate, rtrim($allowed, '/') . '/'))) {
