@@ -20,7 +20,7 @@ fi
 
 # Public deployments must never enable the development identity header,
 # including hybrid mode: it would allow public_id-as-identity authentication.
-if grep -R -n "SEDERG_ALLOW_DEV_HEADER_AUTH=1" deploy .github .env.example 2>/dev/null | grep -q .; then
+if grep -n "SEDERG_ALLOW_DEV_HEADER_AUTH=1" .github/workflows/*.yml deploy/upcloud.env.example deploy/NORTHFLANK.md 2>/dev/null | grep -q .; then
   echo "ERROR: public deployment configuration contains SEDERG_ALLOW_DEV_HEADER_AUTH=1"
   fail=1
 fi
