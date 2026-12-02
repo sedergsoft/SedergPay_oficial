@@ -555,7 +555,7 @@ final class AuthController extends Controller
         }
 
         try {
-            $userId = $this->dbUserIdByOidcSubject((string) $claims['sub']);
+            $userId = $this->dbUserIdByOidcSubject((string) $claims['sub'], $claims);
         } catch (ForbiddenHttpException $e) {
             Yii::$app->response->format = Response::FORMAT_RAW;
             Yii::$app->response->redirect($appUrl . '/?auth_error=oidc_not_provisioned');
@@ -633,18 +633,48 @@ final class AuthController extends Controller
         return is_array($decoded) ? $decoded : [];
     }
 
-    private function dbUserIdByOidcSubject(string $subject): int
+    private function dbUserIdByOidcSubject(string $subject, array $claims = []): int
     {
         $id = Yii::$app->db->createCommand(
             'SELECT id FROM {{%users}} WHERE oidc_subject = :subject AND status = :status
                AND email_verified_at IS NOT NULL AND deleted_at IS NULL LIMIT 1',
             [':subject' => $subject, ':status' => 'active']
         )->queryScalar();
-        if ($id === false) {
-            Yii::warning(['event' => 'oidc_subject_not_provisioned', 'subject' => $subject], __METHOD__);
-            throw new ForbiddenHttpException('OIDC subject is not provisioned');
+        if ($id !== false) {
+            return (int) $id;
         }
-        return (int) $id;
+
+        // Safe JIT provisioning: only link a verified OIDC email to an existing
+        // active user whose email is already verified in SEDERG_PAY.
+        $email = trim((string) ($claims['email'] ?? ''));
+        $emailVerified = ($claims['email_verified'] ?? false) === true
+            || (($claims['email_verified'] ?? null) === 1);
+        if ($email !== '' && $emailVerified) {
+            $transaction = Yii::$app->db->beginTransaction();
+            try {
+                $row = Yii::$app->db->createCommand(
+                    'SELECT id FROM {{%users}} WHERE LOWER(email) = LOWER(:email) AND status = :status
+                       AND email_verified_at IS NOT NULL AND deleted_at IS NULL LIMIT 1',
+                    [':email' => $email, ':status' => 'active']
+                )->queryOne();
+                if ($row !== false) {
+                    Yii::$app->db->createCommand()
+                        ->update('{{%users}}', ['oidc_subject' => $subject], ['id' => (int) $row['id']])
+                        ->execute();
+                    $transaction->commit();
+                    Yii::info(['event' => 'oidc_subject_linked', 'subject' => $subject, 'email' => $email], __METHOD__);
+                    return (int) $row['id'];
+                }
+                $transaction->rollBack();
+            } catch (\Throwable $e) {
+                if ($transaction->getIsActive()) {
+                    $transaction->rollBack();
+                }
+                throw $e;
+            }
+        }
+        Yii::warning(['event' => 'oidc_subject_not_provisioned', 'subject' => $subject, 'email' => $email], __METHOD__);
+        throw new ForbiddenHttpException('OIDC subject is not provisioned');
     }
 
     public function actionMe(): array
