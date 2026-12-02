@@ -838,6 +838,7 @@ function Summary({ userId, isAdmin, setView, run }: { userId: string; isAdmin: b
   const completed = remittances.filter(item => item.status === 'completed').length;
   const pending = remittances.filter(item => !['completed','cancelled','rejected'].includes(item.status)).length;
   const recent = [...remittances].slice(0, 5);
+  const attentionItems = remittances.filter((item) => item.status === 'awaiting_payment');
   // Los administradores ven agregados de toda la plataforma; el resto de
   // usuarios conserva el resumen de sus propias operaciones.
   const formatAmount = (amount: string): string =>
@@ -930,6 +931,11 @@ function Summary({ userId, isAdmin, setView, run }: { userId: string; isAdmin: b
           : <div className="activity-list">{platformSummary.recent_operations.map((item) => <div className="activity-item" key={item.public_id}><span className="activity-symbol"><Icon name="transfer"/></span><div className="activity-main"><strong>{item.reference}</strong><small>{item.customer_name || item.customer_email} · {item.created_at ? new Date(item.created_at).toLocaleString(locale) : 'Fecha no disponible'}</small></div><div className="activity-amount"><strong>{item.send_amount} {item.send_currency}</strong><small>→ {item.receive_amount} {item.receive_currency}</small></div><StatusBadge status={item.status}/></div>)}</div>}
       </section>
     </>) : <>
+      <section className="card dashboard-attention"><div className="section-heading"><div><span className="eyebrow">{t('dashboard.attention')}</span><h2>{t('dashboard.attention')}</h2><p className="muted">{t('dashboard.attentionDescription')}</p></div>{attentionItems.length > 0 && <span className="count-chip">{attentionItems.length}</span>}</div>
+        {attentionItems.length === 0
+          ? <div className="empty-state"><span className="empty-icon"><Icon name="check"/></span><strong>{t('dashboard.attentionEmpty')}</strong></div>
+          : <div className="activity-list">{attentionItems.slice(0, 5).map((item) => <div className="activity-item" key={item.public_id}><span className="activity-symbol"><Icon name="clock"/></span><div className="activity-main"><strong>{item.reference}</strong><small>{t('dashboard.attentionPayHint')}</small></div><div className="activity-amount"><strong>{item.send_amount} {item.send_currency}</strong><small>→ {item.receive_amount} {item.receive_currency}</small></div><button className="secondary compact-button" type="button" onClick={() => setView('remittances')}>{t('dashboard.attentionPay')}</button></div>)}</div>}
+      </section>
       <div className="dashboard-stats">
         <article className="metric-card metric-primary"><span>{t('dashboard.remittancesCreated')}</span><strong>{remittances.length}</strong><small><Icon name="receipt" /> {t('dashboard.operationsRegistered')}</small></article>
         <article className="metric-card"><span>{t('common.completed')}</span><strong>{completed}</strong><small className="metric-positive"><Icon name="check" /> {t('dashboard.deliveriesCompleted')}</small></article>
@@ -1658,20 +1664,18 @@ function AdminTabIcon({ id }: { id: AdminTabId }) {
 
 type AdminTabItem = { id: AdminTabId; label: string; hint: string; count?: number };
 
-function AdminTabs({ active, onChange, items, label }: { active: AdminTabId; onChange: (id: AdminTabId) => void; items: AdminTabItem[]; label: string }) {
+export function AdminTabs({ active, onChange, items, label, idPrefix = 'admin' }: { active: string; onChange: (id: any) => void; items: Array<{ id: string; label: string; hint: string; count?: number; icon?: ReactNode }>; label: string; idPrefix?: string }) {
   const listRef = useRef<HTMLDivElement | null>(null);
-  const buttonRefs = useRef<Partial<Record<AdminTabId, HTMLButtonElement | null>>>({});
+  const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const focusTab = (id: AdminTabId) => {
+  const focusTab = (id: string) => {
     const button = buttonRefs.current[id];
     if (!button) return;
     button.focus({ preventScroll: true });
     button.scrollIntoView({ block: 'nearest', inline: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   };
 
-  // Al entrar con una pestaña recordada, la tira de pestañas se desplaza para
-  // que la activa quede visible en móvil, donde el ancho no alcanza.
   useEffect(() => {
     const button = buttonRefs.current[active];
     const list = listRef.current;
@@ -1697,14 +1701,14 @@ function AdminTabs({ active, onChange, items, label }: { active: AdminTabId; onC
     focusTab(items[next].id);
   };
 
-  return <div className="admin-tabs-bar" id="admin-tabs-bar">
+  return <div className="admin-tabs-bar" id={`${idPrefix}-tabs-bar`}>
     <div className="admin-tabs" role="tablist" aria-label={label} aria-orientation="horizontal" ref={listRef} onKeyDown={handleKeyDown}>
       {items.map((item) => <button
         key={item.id}
         type="button"
         role="tab"
-        id={`admin-tab-${item.id}`}
-        aria-controls={`admin-panel-${item.id}`}
+        id={`${idPrefix}-tab-${item.id}`}
+        aria-controls={`${idPrefix}-panel-${item.id}`}
         aria-selected={active === item.id}
         tabIndex={active === item.id ? 0 : -1}
         title={item.hint}
@@ -1712,7 +1716,7 @@ function AdminTabs({ active, onChange, items, label }: { active: AdminTabId; onC
         ref={(node) => { buttonRefs.current[item.id] = node; }}
         onClick={() => onChange(item.id)}
       >
-        <AdminTabIcon id={item.id} />
+        {item.icon ?? <AdminTabIcon id={item.id as AdminTabId} />}
         <span className="admin-tab-label">{item.label}</span>
         {typeof item.count === 'number' && item.count > 0 ? <span className="admin-tab-count" aria-hidden="true">{item.count > 99 ? '99+' : item.count}</span> : null}
       </button>)}

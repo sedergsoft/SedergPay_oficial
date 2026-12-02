@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import {
   AccountingAuditItem,
   AccountingMovement,
@@ -23,6 +23,64 @@ function money(amount: string, currency: string): string {
 function statusLabel(label: string, status: string): string {
   const translated = label === `status.${status}` ? status : label;
   return translated.charAt(0).toUpperCase() + translated.slice(1);
+}
+
+type AccountingTabId = 'overview' | 'deposits' | 'movements' | 'compliance' | 'transfers' | 'audit';
+const ACCOUNTING_TAB_ORDER: AccountingTabId[] = ['overview', 'deposits', 'movements', 'compliance', 'transfers', 'audit'];
+
+function AccountingTabIcon({ id }: { id: AccountingTabId }) {
+  const base = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true, focusable: false };
+  if (id === 'overview') return <svg {...base}><rect x="3.2" y="3.2" width="7.4" height="7.4" rx="2.2" /><rect x="13.4" y="3.2" width="7.4" height="7.4" rx="2.2" /><rect x="3.2" y="13.4" width="7.4" height="7.4" rx="2.2" /><rect x="13.4" y="13.4" width="7.4" height="7.4" rx="2.2" /></svg>;
+  if (id === 'deposits') return <svg {...base}><path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16" /></svg>;
+  if (id === 'movements') return <svg {...base}><path d="M5.2 4.6h13.6v14.8H5.2z" /><path d="M8.6 9h6.8M8.6 12.4h6.8M8.6 15.8h4.1" /></svg>;
+  if (id === 'compliance') return <svg {...base}><path d="M12 3.3l6.9 2.7v5.2c0 4.3-2.8 7.5-6.9 9.5-4.1-2-6.9-5.2-6.9-9.5V6z" /><path d="M9.2 12.1l2 2 3.7-3.9" /></svg>;
+  if (id === 'transfers') return <svg {...base}><path d="M7 7h11l-3-3m3 3-3 3M17 17H6l3 3m-3-3 3-3" /></svg>;
+  return <svg {...base}><path d="M3.4 17.4l5.3-5.3 3.4 3.4 8.5-8.5" /><path d="M15.6 7h5v5" /></svg>;
+}
+
+function PanelTabs<T extends string>({ active, onChange, items, label, idPrefix }: { active: T; onChange: (id: T) => void; items: Array<{ id: T; label: string; hint: string; count?: number; icon: ReactNode }>; label: string; idPrefix: string }) {
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const focusTab = (id: string) => {
+    const button = buttonRefs.current[id];
+    if (!button) return;
+    button.focus({ preventScroll: true });
+    button.scrollIntoView({ block: 'nearest', inline: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  };
+  useEffect(() => {
+    const button = buttonRefs.current[active];
+    const list = listRef.current;
+    if (!button || !list) return;
+    const box = button.getBoundingClientRect();
+    const listBox = list.getBoundingClientRect();
+    if (box.left < listBox.left || box.right > listBox.right) {
+      list.scrollTo({ left: button.offsetLeft - (list.clientWidth - button.offsetWidth) / 2, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    }
+  }, [active]);
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const current = items.findIndex((item) => item.id === active);
+    if (current < 0) return;
+    let next = -1;
+    if (event.key === 'ArrowRight') next = (current + 1) % items.length;
+    else if (event.key === 'ArrowLeft') next = (current - 1 + items.length) % items.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = items.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    onChange(items[next].id);
+    focusTab(items[next].id);
+  };
+  return <div className="admin-tabs-bar" id={`${idPrefix}-tabs-bar`}>
+    <div className="admin-tabs" role="tablist" aria-label={label} aria-orientation="horizontal" ref={listRef} onKeyDown={handleKeyDown}>
+      {items.map((item) => <button key={item.id} type="button" role="tab" id={`${idPrefix}-tab-${item.id}`} aria-controls={`${idPrefix}-panel-${item.id}`} aria-selected={active === item.id} tabIndex={active === item.id ? 0 : -1} title={item.hint} className="admin-tab" ref={(node) => { buttonRefs.current[item.id] = node; }} onClick={() => onChange(item.id)}>
+        {item.icon}
+        <span className="admin-tab-label">{item.label}</span>
+        {typeof item.count === 'number' && item.count > 0 ? <span className="admin-tab-count" aria-hidden="true">{item.count > 99 ? '99+' : item.count}</span> : null}
+      </button>)}
+    </div>
+    <span className="sr-only" role="status" aria-live="polite">{items.find((item) => item.id === active)?.label ?? label}</span>
+  </div>;
 }
 
 export function AccountingPanel({
@@ -54,6 +112,14 @@ export function AccountingPanel({
   const [transferDrafts, setTransferDrafts] = useState<Record<string, { transfer_number: string; amount: string; transfer_date: string }>>({});
   const [complianceQueue, setComplianceQueue] = useState<ComplianceQueueItem[]>([]);
   const [complianceDrafts, setComplianceDrafts] = useState<Record<string, { decision: 'approved' | 'rejected'; reason: string }>>({});
+  const [activeTab, setActiveTab] = useState<AccountingTabId>(() => {
+    try {
+      const saved = sessionStorage.getItem('sederg_accounting_tab');
+      if (saved && ACCOUNTING_TAB_ORDER.includes(saved as AccountingTabId)) return saved as AccountingTabId;
+    } catch {}
+    return 'overview';
+  });
+  useEffect(() => { try { sessionStorage.setItem('sederg_accounting_tab', activeTab); } catch {} }, [activeTab]);
 
   const load = async (): Promise<void> => {
     const [nextOverview, nextMovements, nextAudit, nextTransfers, nextCompliance] = await Promise.all([
@@ -205,7 +271,18 @@ export function AccountingPanel({
       .some((value) => String(value ?? '').toLowerCase().includes(query));
   });
 
+  const tabItems = [
+    { id: 'overview' as const, label: 'Resumen', hint: 'Balances y cuentas contables', icon: <AccountingTabIcon id="overview" /> },
+    { id: 'deposits' as const, label: t('accounting.deposits'), hint: t('accounting.depositFunds'), icon: <AccountingTabIcon id="deposits" /> },
+    { id: 'movements' as const, label: t('accounting.movements'), hint: t('accounting.ledger'), count: movements.length, icon: <AccountingTabIcon id="movements" /> },
+    { id: 'compliance' as const, label: 'Cumplimiento', hint: 'Revisión de cumplimiento', count: complianceQueue.length, icon: <AccountingTabIcon id="compliance" /> },
+    { id: 'transfers' as const, label: t('accounting.transferQueue'), hint: t('accounting.transferEyebrow'), count: transfers.filter((i) => i.status === 'pending' || i.status === 'sender_reported').length, icon: <AccountingTabIcon id="transfers" /> },
+    { id: 'audit' as const, label: t('accounting.auditQueue'), hint: t('accounting.audit'), count: flaggedCount, icon: <AccountingTabIcon id="audit" /> },
+  ];
+
   return <div className="accounting-panel">
+    <PanelTabs active={activeTab} onChange={setActiveTab} items={tabItems} label="Secciones de contabilidad" idPrefix="accounting" />
+    <div className="admin-tab-panel" role="tabpanel" id="accounting-panel-overview" aria-labelledby="accounting-tab-overview" tabIndex={0} hidden={activeTab !== 'overview'}>
     <section className="card">
       <div className="section-heading">
         <div><div className="eyebrow">{t('accounting.eyebrow')}</div><h2>{t('accounting.title')}</h2></div>
@@ -239,7 +316,9 @@ export function AccountingPanel({
       </div>
       <p className="muted">{t('accounting.clearingHelp')}</p>
     </section>
+    </div>
 
+    <div className="admin-tab-panel" role="tabpanel" id="accounting-panel-deposits" aria-labelledby="accounting-tab-deposits" tabIndex={0} hidden={activeTab !== 'deposits'}>
     <section className="card">
       <div className="section-heading"><div><div className="eyebrow">{t('accounting.deposits')}</div><h2>{t('accounting.depositFunds')}</h2></div></div>
       <p className="muted">{t('accounting.depositHelp')}</p>
@@ -269,7 +348,9 @@ export function AccountingPanel({
         </table>
       </div>
     </section>
+    </div>
 
+    <div className="admin-tab-panel" role="tabpanel" id="accounting-panel-movements" aria-labelledby="accounting-tab-movements" tabIndex={0} hidden={activeTab !== 'movements'}>
     <section className="card">
       <div className="section-heading"><div><div className="eyebrow">{t('accounting.ledger')}</div><h2>{t('accounting.movements')}</h2></div><span className="badge">{movements.length}</span></div>
       <div className="search-users">
@@ -312,7 +393,9 @@ export function AccountingPanel({
         </table>
       </div>
     </section>
+    </div>
 
+    <div className="admin-tab-panel" role="tabpanel" id="accounting-panel-compliance" aria-labelledby="accounting-tab-compliance" tabIndex={0} hidden={activeTab !== 'compliance'}>
     <section className="card">
       <div className="section-heading audit-heading">
         <div>
@@ -362,7 +445,9 @@ export function AccountingPanel({
         {complianceQueue.length === 0 ? <div className="audit-empty">No hay remesas pendientes de revisión de cumplimiento.</div> : null}
       </div>
     </section>
+    </div>
 
+    <div className="admin-tab-panel" role="tabpanel" id="accounting-panel-transfers" aria-labelledby="accounting-tab-transfers" tabIndex={0} hidden={activeTab !== 'transfers'}>
     <section className="card">
       <div className="section-heading audit-heading">
         <div>
@@ -425,7 +510,9 @@ export function AccountingPanel({
         {transfers.length === 0 ? <div className="audit-empty">{t('accounting.transferEmpty')}</div> : null}
       </div>
     </section>
+    </div>
 
+    <div className="admin-tab-panel" role="tabpanel" id="accounting-panel-audit" aria-labelledby="accounting-tab-audit" tabIndex={0} hidden={activeTab !== 'audit'}>
     <section className="card">
       <div className="section-heading audit-heading">
         <div>
@@ -510,5 +597,6 @@ export function AccountingPanel({
         {visibleAudit.length === 0 ? <div className="audit-empty">{audit.length === 0 ? t('accounting.noAuditItems') : t('accounting.noQueueResults')}</div> : null}
       </div>
     </section>
+    </div>
   </div>;
 }
