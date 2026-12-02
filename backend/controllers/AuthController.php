@@ -352,6 +352,301 @@ final class AuthController extends Controller
         return ['reset' => true];
     }
 
+    public function actionSession(): array
+    {
+        $this->throttle('auth-session', 20, 300);
+        if (getenv('SEDERG_AUTH_MODE') !== 'production') {
+            throw new ForbiddenHttpException('Session exchange is only available in production mode');
+        }
+
+        $header = trim((string) Yii::$app->request->headers->get('Authorization', ''));
+        if (!preg_match('/^Bearer\s+([A-Za-z0-9._-]+)$/', $header, $matches)) {
+            throw new UnprocessableEntityHttpException('A valid OIDC bearer token is required');
+        }
+        $token = $matches[1];
+
+        $auth = new UserAuthenticator(Yii::$app->db);
+        $userId = $auth->userId();
+
+        $this->setSessionCookie($token);
+
+        $user = Yii::$app->db->createCommand(
+            'SELECT u.id, u.public_id, u.email, u.role, u.status, u.two_factor_enabled, u.two_factor_confirmed_at,
+                    p.first_name, p.last_name
+             FROM {{%users}} u
+             LEFT JOIN {{%user_profiles}} p ON p.user_id = u.id
+             WHERE u.id = :id AND u.status = :status
+               AND u.email_verified_at IS NOT NULL AND u.deleted_at IS NULL
+             LIMIT 1',
+            [':id' => $userId, ':status' => 'active']
+        )->queryOne();
+        if ($user === false) {
+            throw new ForbiddenHttpException('Authenticated user was not found');
+        }
+
+        return ['session' => 'created'] + $this->publicUser($user);
+    }
+
+    public function actionLogout(): array
+    {
+        $this->clearSessionCookie();
+        return ['logged_out' => true];
+    }
+
+    public function actionCsrf(): array
+    {
+        $token = $this->ensureCsrfCookie();
+        return ['csrf_token' => $token];
+    }
+
+    private function setSessionCookie(string $token): void
+    {
+        $secure = $this->isSecureRequest();
+        Yii::$app->response->cookies->add(new \yii\web\Cookie([
+            'name' => 'sederg_access_token',
+            'value' => $token,
+            'httpOnly' => true,
+            'secure' => $secure,
+            'sameSite' => \yii\web\Cookie::SAME_SITE_LAX,
+            'path' => '/',
+        ]));
+        $this->ensureCsrfCookie($secure);
+    }
+
+    private function clearSessionCookie(): void
+    {
+        $secure = $this->isSecureRequest();
+        foreach (['sederg_access_token', 'sederg_csrf'] as $name) {
+            Yii::$app->response->cookies->add(new \yii\web\Cookie([
+                'name' => $name,
+                'value' => '',
+                'httpOnly' => $name === 'sederg_access_token',
+                'secure' => $secure,
+                'sameSite' => \yii\web\Cookie::SAME_SITE_LAX,
+                'path' => '/',
+                'expire' => time() - 3600,
+            ]));
+        }
+    }
+
+    private function ensureCsrfCookie(?bool $secure = null): string
+    {
+        $secure = $secure ?? $this->isSecureRequest();
+        $existing = Yii::$app->request->cookies->getValue('sederg_csrf');
+        $token = is_string($existing) && preg_match('/^[a-f0-9]{64}$/', $existing) ? $existing : bin2hex(random_bytes(32));
+        Yii::$app->response->cookies->add(new \yii\web\Cookie([
+            'name' => 'sederg_csrf',
+            'value' => $token,
+            'httpOnly' => false,
+            'secure' => $secure,
+            'sameSite' => \yii\web\Cookie::SAME_SITE_LAX,
+            'path' => '/',
+        ]));
+        return $token;
+    }
+
+    private function isSecureRequest(): bool
+    {
+        return Yii::$app->request->isSecureConnection
+            || (string) Yii::$app->request->headers->get('X-Forwarded-Proto', '') === 'https';
+    }
+
+    public function actionOidcStart(): void
+    {
+        if (getenv('SEDERG_AUTH_MODE') !== 'production') {
+            throw new ForbiddenHttpException('OIDC BFF flow is only available in production mode');
+        }
+        $issuer = rtrim(trim((string) getenv('SEDERG_OIDC_ISSUER')), '/');
+        $clientId = trim((string) getenv('SEDERG_OIDC_CLIENT_ID'));
+        $redirectUri = trim((string) getenv('SEDERG_OIDC_REDIRECT_URI'));
+        $scopes = trim((string) (getenv('SEDERG_OIDC_SCOPES') ?: 'openid profile email'));
+        if ($issuer === '' || $clientId === '' || $redirectUri === '') {
+            throw new ForbiddenHttpException('OIDC BFF is not configured');
+        }
+
+        $state = bin2hex(random_bytes(16));
+        $nonce = bin2hex(random_bytes(16));
+        $verifier = rtrim(strtr(base64_encode(random_bytes(64)), '+/', '-_'), '=');
+        $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+
+        $cache = Yii::$app->has('cache') ? Yii::$app->cache : null;
+        if ($cache === null) {
+            throw new ForbiddenHttpException('Cache is required for OIDC BFF flow');
+        }
+        $cache->set('oidc_bff:' . $state, [
+            'nonce' => $nonce,
+            'verifier' => $verifier,
+            'created_at' => time(),
+        ], 600);
+
+        $authUrl = $this->oidcEndpoint('authorization_endpoint');
+        $query = http_build_query([
+            'response_type' => 'code',
+            'client_id' => $clientId,
+            'redirect_uri' => $redirectUri,
+            'scope' => $scopes,
+            'state' => $state,
+            'nonce' => $nonce,
+            'code_challenge' => $challenge,
+            'code_challenge_method' => 'S256',
+        ]);
+
+        Yii::$app->response->format = Response::FORMAT_RAW;
+        Yii::$app->response->redirect($authUrl . (str_contains($authUrl, '?') ? '&' : '?') . $query);
+    }
+
+    public function actionOidcCallback(): void
+    {
+        if (getenv('SEDERG_AUTH_MODE') !== 'production') {
+            throw new ForbiddenHttpException('OIDC BFF flow is only available in production mode');
+        }
+        $state = trim((string) Yii::$app->request->get('state', ''));
+        $code = trim((string) Yii::$app->request->get('code', ''));
+        $error = trim((string) Yii::$app->request->get('error', ''));
+        $appUrl = rtrim((string) (getenv('SEDERG_APP_URL') ?: 'http://localhost:5173'), '/');
+        if ($error !== '' || $state === '' || $code === '') {
+            Yii::$app->response->format = Response::FORMAT_RAW;
+            Yii::$app->response->redirect($appUrl . '/?auth_error=oidc_callback');
+            return;
+        }
+
+        $cache = Yii::$app->has('cache') ? Yii::$app->cache : null;
+        $data = $cache ? $cache->get('oidc_bff:' . $state) : false;
+        if ($cache) {
+            $cache->delete('oidc_bff:' . $state);
+        }
+        if (!is_array($data) || !isset($data['nonce'], $data['verifier'])) {
+            Yii::$app->response->format = Response::FORMAT_RAW;
+            Yii::$app->response->redirect($appUrl . '/?auth_error=oidc_state');
+            return;
+        }
+
+        $clientId = trim((string) getenv('SEDERG_OIDC_CLIENT_ID'));
+        $clientSecret = trim((string) getenv('SEDERG_OIDC_CLIENT_SECRET'));
+        $redirectUri = trim((string) getenv('SEDERG_OIDC_REDIRECT_URI'));
+        $tokenUrl = $this->oidcEndpoint('token_endpoint');
+
+        $post = [
+            'grant_type' => 'authorization_code',
+            'client_id' => $clientId,
+            'code' => $code,
+            'redirect_uri' => $redirectUri,
+            'code_verifier' => (string) $data['verifier'],
+        ];
+        if ($clientSecret !== '') {
+            $post['client_secret'] = $clientSecret;
+        }
+
+        $response = $this->httpPostForm($tokenUrl, $post);
+        $accessToken = is_string($response['access_token'] ?? null) ? $response['access_token'] : '';
+        $idToken = is_string($response['id_token'] ?? null) ? $response['id_token'] : '';
+        if ($accessToken === '' && $idToken === '') {
+            Yii::$app->response->format = Response::FORMAT_RAW;
+            Yii::$app->response->redirect($appUrl . '/?auth_error=oidc_token');
+            return;
+        }
+
+        $auth = new UserAuthenticator(Yii::$app->db);
+        $claims = $auth->verifyToken($idToken !== '' ? $idToken : $accessToken);
+        if (($claims['nonce'] ?? null) !== $data['nonce']) {
+            Yii::$app->response->format = Response::FORMAT_RAW;
+            Yii::$app->response->redirect($appUrl . '/?auth_error=oidc_nonce');
+            return;
+        }
+
+        try {
+            $userId = $this->dbUserIdByOidcSubject((string) $claims['sub']);
+        } catch (ForbiddenHttpException $e) {
+            Yii::$app->response->format = Response::FORMAT_RAW;
+            Yii::$app->response->redirect($appUrl . '/?auth_error=oidc_not_provisioned');
+            return;
+        }
+        $this->completeLogin($userId);
+        $this->setSessionCookie($idToken !== '' ? $idToken : $accessToken);
+
+        Yii::$app->response->format = Response::FORMAT_RAW;
+        Yii::$app->response->redirect($appUrl . '/?auth=ok');
+    }
+
+    private function oidcEndpoint(string $key): string
+    {
+        $issuer = rtrim(trim((string) getenv('SEDERG_OIDC_ISSUER')), '/');
+        $discoveryUrl = $issuer . '/.well-known/openid-configuration';
+        $cache = Yii::$app->has('cache') ? Yii::$app->cache : null;
+        $cacheKey = 'oidc_discovery:' . hash('sha256', $discoveryUrl);
+        $doc = $cache ? $cache->get($cacheKey) : false;
+        if (!is_array($doc)) {
+            $doc = $this->httpGetJson($discoveryUrl);
+            if ($cache && is_array($doc) && isset($doc['authorization_endpoint'], $doc['token_endpoint'])) {
+                $cache->set($cacheKey, $doc, 3600);
+            }
+        }
+        $value = is_array($doc) ? ($doc[$key] ?? null) : null;
+        if (is_string($value) && $value !== '') {
+            return $value;
+        }
+        // Fallback for Keycloak-style issuers.
+        $fallbacks = [
+            'authorization_endpoint' => $issuer . '/protocol/openid-connect/auth',
+            'token_endpoint' => $issuer . '/protocol/openid-connect/token',
+        ];
+        if (isset($fallbacks[$key])) {
+            return $fallbacks[$key];
+        }
+        throw new ForbiddenHttpException('OIDC discovery endpoint is missing: ' . $key);
+    }
+
+    private function httpGetJson(string $url): array
+    {
+        $context = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'timeout' => 10,
+                'ignore_errors' => true,
+                'header' => "Accept: application/json\r\n",
+            ],
+        ]);
+        $body = @file_get_contents($url, false, $context);
+        if (!is_string($body) || $body === '') {
+            return [];
+        }
+        $decoded = json_decode($body, true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    private function httpPostForm(string $url, array $post): array
+    {
+        $context = stream_context_create([
+            'http' => [
+                'method' => 'POST',
+                'timeout' => 10,
+                'ignore_errors' => true,
+                'header' => "Content-Type: application/x-www-form-urlencoded\r\nAccept: application/json\r\n",
+                'content' => http_build_query($post),
+            ],
+        ]);
+        $body = @file_get_contents($url, false, $context);
+        if (!is_string($body) || $body === '') {
+            return [];
+        }
+        $decoded = json_decode($body, true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    private function dbUserIdByOidcSubject(string $subject): int
+    {
+        $id = Yii::$app->db->createCommand(
+            'SELECT id FROM {{%users}} WHERE oidc_subject = :subject AND status = :status
+               AND email_verified_at IS NOT NULL AND deleted_at IS NULL LIMIT 1',
+            [':subject' => $subject, ':status' => 'active']
+        )->queryScalar();
+        if ($id === false) {
+            Yii::warning(['event' => 'oidc_subject_not_provisioned', 'subject' => $subject], __METHOD__);
+            throw new ForbiddenHttpException('OIDC subject is not provisioned');
+        }
+        return (int) $id;
+    }
+
     public function actionMe(): array
     {
         $userId = (new UserAuthenticator(Yii::$app->db))->userId();

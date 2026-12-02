@@ -2,6 +2,37 @@ const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 const authMode = import.meta.env.VITE_AUTH_MODE ?? 'development';
 export const isDevelopmentAuth = authMode === 'development';
 
+let inMemoryAccessToken = '';
+
+export function setAccessToken(token: string | null): void {
+  inMemoryAccessToken = (token ?? '').trim();
+  // Migration: do not persist bearer tokens in localStorage.
+  try { localStorage.removeItem('sederg_access_token'); } catch { /* ignore */ }
+}
+
+export function clearAccessToken(): void {
+  setAccessToken(null);
+}
+
+function readAccessToken(): string {
+  if (inMemoryAccessToken) return inMemoryAccessToken;
+  // Backward-compatible read only; value is cleared on next set/clear.
+  try {
+    const legacy = (localStorage.getItem('sederg_access_token') ?? '').trim();
+    if (legacy) {
+      inMemoryAccessToken = legacy;
+      localStorage.removeItem('sederg_access_token');
+      return legacy;
+    }
+  } catch { /* ignore */ }
+  return '';
+}
+
+// Host/OIDC integration hook: window.__SEDERG_SET_ACCESS_TOKEN__(token)
+if (typeof window !== 'undefined') {
+  (window as any).__SEDERG_SET_ACCESS_TOKEN__ = setAccessToken;
+}
+
 function authHeaders(userId?: string): Record<string, string> {
   if (authMode === 'development') {
     // In sandbox, prefer the authenticated component identity and fall back to
@@ -13,7 +44,7 @@ function authHeaders(userId?: string): Record<string, string> {
     }
     return { 'X-User-Public-Id': publicId };
   }
-  const token = localStorage.getItem('sederg_access_token');
+  const token = readAccessToken();
   if (!token) {
     throw new Error('Inicia sesión con el proveedor de identidad para continuar');
   }
@@ -500,15 +531,25 @@ export const isEmailVerificationRequired = (error: unknown): boolean => {
     || /verify your email/i.test(error.message || '');
 };
 
+function readCsrfToken(): string {
+  if (typeof document === 'undefined') return '';
+  const match = document.cookie.match(/(?:^|;\s*)sederg_csrf=([a-f0-9]{64})/i);
+  return match?.[1] ?? '';
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!isDevelopmentAuth && apiBase === '') {
     throw new Error('La API no está configurada. Define VITE_API_BASE_URL en el despliegue.');
   }
+  const method = ((init.method ?? 'GET') as string).toUpperCase();
+  const csrf = ['GET', 'HEAD', 'OPTIONS'].includes(method) ? '' : readCsrfToken();
   const response = await fetch(`${apiBase}${path}`, {
+    credentials: 'include',
     ...init,
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
+      ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
       ...(init.headers ?? {}),
     },
   });
@@ -527,6 +568,13 @@ export const api = {
   login2FA: (challenge: string, code: string) => request<User>('/api/v1/auth/2fa/login-verify', {
     method: 'POST',
     body: JSON.stringify({ challenge, code }),
+  }),
+  createSession: (accessToken: string) => request<User & { session: string }>('/api/v1/auth/session', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  }),
+  logout: () => request<{ logged_out: boolean }>('/api/v1/auth/logout', {
+    method: 'POST',
   }),
   forgotPassword: (email: string) => request<{ sent: boolean; dev_reset_token?: string; dev_reset_url?: string; mail_warning?: string }>('/api/v1/auth/forgot-password', {
     method: 'POST',
@@ -556,10 +604,20 @@ export const api = {
   updateProfile: (userId: string, body: Record<string, unknown>) => request<UserProfile>('/api/v1/profile', { method: 'PUT', headers: authHeaders(userId), body: JSON.stringify(body) }),
   kyc: (userId: string) => request<KycCase>('/api/v1/kyc', { headers: authHeaders(userId) }),
   submitKyc: (userId: string) => request<KycCase>('/api/v1/kyc/submit', { method: 'POST', headers: authHeaders(userId), body: '{}' }),
-  uploadKycDocument: async (userId: string, file: File, documentType: string) => { const form = new FormData(); form.append('file', file); form.append('document_type', documentType); const headers = authHeaders(userId); const response = await fetch(`${apiBase}/api/v1/kyc/documents`, { method: 'POST', headers, body: form }); const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.message ?? `HTTP ${response.status}`); return body; },
+  uploadKycDocument: async (userId: string, file: File, documentType: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('document_type', documentType);
+    const csrf = readCsrfToken();
+    const headers = { ...authHeaders(userId), ...(csrf ? { 'X-CSRF-Token': csrf } : {}) };
+    const response = await fetch(`${apiBase}/api/v1/kyc/documents`, { method: 'POST', credentials: 'include', headers, body: form });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.message ?? `HTTP ${response.status}`);
+    return body;
+  },
   adminKycDocuments: (userId: string, publicId: string) => request<{ documents: Array<{ public_id: string; document_type: string; original_name: string; mime_type: string; file_size: number }> }>('/api/v1/admin/kyc/' + publicId + '/documents', { headers: authHeaders(userId) }),
   downloadKycDocument: async (userId: string, publicId: string) => {
-    const response = await fetch(apiBase + '/api/v1/admin/kyc/documents/' + publicId, { headers: authHeaders(userId) });
+    const response = await fetch(apiBase + '/api/v1/admin/kyc/documents/' + publicId, { credentials: 'include', headers: authHeaders(userId) });
     if (!response.ok) {
       const body = await response.json().catch(() => ({} as { message?: string }));
       const reason = body.message ?? `HTTP ${response.status}`;

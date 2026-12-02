@@ -1,6 +1,6 @@
 import { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, Suspense, createContext, useContext, useEffect, lazy, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { api, AdminDashboard, AdminOperation, AdminRate, AdminSummary, AdminUser, AppNotification, ApiError, Beneficiary, ExchangeRate, ExchangeRateHistoryPoint, FundingAccount, FundingMethod, PlatformSetting, Quote, Remittance, RemittanceDetail, User, isDevelopmentAuth, paymentMethods, isLoginChallenge, isEmailVerificationRequired, SecurityStatus, TwoFactorSetup } from './api';
+import { api, AdminDashboard, AdminOperation, AdminRate, AdminSummary, AdminUser, AppNotification, ApiError, Beneficiary, ExchangeRate, ExchangeRateHistoryPoint, FundingAccount, FundingMethod, PlatformSetting, Quote, Remittance, RemittanceDetail, User, isDevelopmentAuth, paymentMethods, isLoginChallenge, isEmailVerificationRequired, SecurityStatus, TwoFactorSetup, clearAccessToken } from './api';
 import { getInitialLanguage, Language, languageLabels, translate } from './i18n';
 import { Icon } from './icons';
 import { ToastHost } from './ToastHost';
@@ -193,7 +193,8 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
 
   const signOut = () => {
     localStorage.removeItem('sederg_user');
-    localStorage.removeItem('sederg_access_token');
+    clearAccessToken();
+    void api.logout().catch(() => undefined);
     setUser(null);
     setView('summary');
     setMenuOpen(false);

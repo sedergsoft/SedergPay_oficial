@@ -19,6 +19,9 @@ final class UserAuthenticator
     {
         $authMode = getenv('SEDERG_AUTH_MODE');
         if ($authMode === 'development') {
+            if (getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1') {
+                throw new ForbiddenHttpException('Development authentication is not allowed in public deployments');
+            }
             $allowHeaderAuth = getenv('SEDERG_ALLOW_DEV_HEADER_AUTH');
             if ($allowHeaderAuth !== '1') {
                 throw new ForbiddenHttpException('Development header authentication is disabled');
@@ -86,6 +89,32 @@ final class UserAuthenticator
      */
     private function verifyBearerToken(): array
     {
+        $header = trim((string) Yii::$app->request->headers->get('Authorization', ''));
+        $token = '';
+        $fromCookie = false;
+        if (preg_match('/^Bearer\s+([A-Za-z0-9._-]+)$/', $header, $matches)) {
+            $token = $matches[1];
+        } else {
+            $cookieToken = Yii::$app->request->cookies->getValue('sederg_access_token');
+            if (is_string($cookieToken) && preg_match('/^[A-Za-z0-9._-]+$/', $cookieToken)) {
+                $token = $cookieToken;
+                $fromCookie = true;
+            }
+        }
+        if ($token === '') {
+            throw new ForbiddenHttpException('A valid OIDC bearer token is required');
+        }
+        if ($fromCookie) {
+            $this->enforceCookieAuthCsrfProtection();
+        }
+        return $this->verifyToken($token);
+    }
+
+    /**
+     * @return array{sub: string, iss: string, aud: string|list<string>, exp: int}
+     */
+    public function verifyToken(string $token): array
+    {
         $issuer = trim((string) getenv('SEDERG_OIDC_ISSUER'));
         $audience = trim((string) getenv('SEDERG_OIDC_AUDIENCE'));
         $publicKey = trim((string) getenv('SEDERG_OIDC_PUBLIC_KEY'));
@@ -94,11 +123,7 @@ final class UserAuthenticator
             throw new InvalidConfigException('OIDC issuer, audience and a public key or JWKS URI are required outside development mode');
         }
 
-        $header = trim((string) Yii::$app->request->headers->get('Authorization', ''));
-        if (!preg_match('/^Bearer\s+([A-Za-z0-9._-]+)$/', $header, $matches)) {
-            throw new ForbiddenHttpException('A valid OIDC bearer token is required');
-        }
-        $parts = explode('.', $matches[1]);
+        $parts = explode('.', $token);
         if (count($parts) !== 3) {
             throw new ForbiddenHttpException('OIDC token encoding is invalid');
         }
@@ -275,6 +300,38 @@ final class UserAuthenticator
             $length >>= 8;
         }
         return chr(0x80 | strlen($temp)) . $temp;
+    }
+
+    private function enforceCookieAuthCsrfProtection(): void
+    {
+        $method = strtoupper((string) Yii::$app->request->method);
+        if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
+            return;
+        }
+        $origin = trim((string) Yii::$app->request->headers->get('Origin', ''));
+        $referer = trim((string) Yii::$app->request->headers->get('Referer', ''));
+        $candidate = $origin !== '' ? $origin : $referer;
+        if ($candidate === '') {
+            throw new ForbiddenHttpException('Origin header is required for cookie-authenticated requests');
+        }
+        $allowedOrigins = array_values(array_filter(array_map('trim', explode(',', (string) getenv('SEDERG_CORS_ORIGINS')))));
+        $allowedOrigins = array_values(array_filter($allowedOrigins, static fn (string $o): bool => $o !== '*'));
+        $ok = false;
+        foreach ($allowedOrigins as $allowed) {
+            if ($candidate === $allowed || str_starts_with($candidate, rtrim($allowed, '/') . '/')) {
+                $ok = true;
+                break;
+            }
+        }
+        if (!$ok) {
+            throw new ForbiddenHttpException('Cookie-authenticated request origin is not allowed');
+        }
+
+        $csrfCookie = Yii::$app->request->cookies->getValue('sederg_csrf');
+        $csrfHeader = trim((string) Yii::$app->request->headers->get('X-CSRF-Token', ''));
+        if (!is_string($csrfCookie) || !preg_match('/^[a-f0-9]{64}$/', $csrfCookie) || $csrfHeader === '' || !hash_equals($csrfCookie, $csrfHeader)) {
+            throw new ForbiddenHttpException('CSRF token is required for cookie-authenticated requests');
+        }
     }
 
     private function audienceMatches(mixed $audience): bool

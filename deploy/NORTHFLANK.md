@@ -34,7 +34,17 @@ PORT=8080
 SEDERG_DB_DSN=pgsql:host=<pgwire-host>;port=5432;dbname=<db>;sslmode=require
 SEDERG_DB_USER=<usuario-tidb>
 SEDERG_DB_PASSWORD=<password-tidb>
-SEDERG_AUTH_MODE=development
+# PRODUCCIÓN: usar "production" con OIDC. "development" solo en entornos locales aislados
+# y nunca en un servicio accesible públicamente.
+SEDERG_AUTH_MODE=production
+SEDERG_PUBLIC_DEPLOYMENT=1
+SEDERG_OIDC_ISSUER=<issuer-oidc>
+SEDERG_OIDC_AUDIENCE=<audience-oidc>
+SEDERG_OIDC_JWKS_URI=<jwks-uri-oidc>
+SEDERG_OIDC_CLIENT_ID=<client-id-oidc>
+SEDERG_OIDC_CLIENT_SECRET=<client-secret-oidc>
+SEDERG_OIDC_REDIRECT_URI=https://<backend>/api/v1/auth/oidc/callback
+SEDERG_OIDC_SCOPES="openid profile email"
 SEDERG_COOKIE_KEY=<generar>
 SEDERG_PII_KEY=<generar>
 SEDERG_ACCOUNT_ENCRYPTION_KEY=<generar>
@@ -77,7 +87,7 @@ en ese caso se cambia de proveedor (Render Free / Koyeb Free) antes de tocar el 
 En GitHub → Settings → Secrets and variables → Actions → *Variables*:
 
 - `VITE_API_BASE_URL=https://<servicio>.code.run`
-- `VITE_AUTH_MODE=development` (sandbox) o `production` con OIDC configurado
+- `VITE_AUTH_MODE=production` con OIDC configurado (no usar `development` en despliegues públicos)
 - borrar `VITE_UI_PREVIEW` para que el *guard* exija URL real
 
 Y redisparar el workflow *Deploy frontend to GitHub Pages*.

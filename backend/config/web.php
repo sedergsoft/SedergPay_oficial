@@ -13,12 +13,38 @@ foreach ($trustedProxies as $cidr) {
     $trustedHosts[$cidr] = ['X-Forwarded-For', 'X-Forwarded-Host', 'X-Forwarded-Proto', 'Forwarded'];
 }
 
+$authMode = getenv('SEDERG_AUTH_MODE') ?: 'development';
+if ($authMode === 'development' && getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1') {
+    throw new \RuntimeException('SEDERG_AUTH_MODE=development is not allowed when SEDERG_PUBLIC_DEPLOYMENT=1');
+}
+$cookieKey = trim((string) (getenv('SEDERG_COOKIE_KEY') ?: ''));
+if ($authMode === 'production' && ($cookieKey === '' || $cookieKey === 'local-development-only')) {
+    throw new \RuntimeException('SEDERG_COOKIE_KEY must be configured with a strong secret when SEDERG_AUTH_MODE=production');
+}
+
+$redisHost = trim((string) (getenv('SEDERG_REDIS_HOST') ?: ''));
+$cacheConfig = [
+    'class' => yii\caching\FileCache::class,
+    'cachePath' => '@runtime/cache',
+];
+if ($redisHost !== '' && class_exists('\\yii\\redis\\Cache')) {
+    $cacheConfig = [
+        'class' => 'yii\\redis\\Cache',
+        'redis' => [
+            'hostname' => $redisHost,
+            'port' => (int) (getenv('SEDERG_REDIS_PORT') ?: 6379),
+            'database' => (int) (getenv('SEDERG_REDIS_DB') ?: 0),
+            'password' => getenv('SEDERG_REDIS_PASSWORD') ?: null,
+        ],
+    ];
+}
+
 return [
     'id' => 'sederg-pay-web',
     'basePath' => dirname(__DIR__),
     'components' => [
         'request' => [
-            'cookieValidationKey' => getenv('SEDERG_COOKIE_KEY') ?: 'local-development-only',
+            'cookieValidationKey' => $cookieKey !== '' ? $cookieKey : 'local-development-only',
             'parsers' => ['application/json' => 'yii\web\JsonParser'],
         ] + ($trustedHosts !== [] ? ['trustedHosts' => $trustedHosts] : []),
         'response' => ['format' => yii\web\Response::FORMAT_JSON],
@@ -31,10 +57,7 @@ return [
             'charset' => 'utf8',
         ],
         'security' => ['class' => yii\base\Security::class],
-        'cache' => [
-            'class' => yii\caching\FileCache::class,
-            'cachePath' => '@runtime/cache',
-        ],
+        'cache' => $cacheConfig,
         'log' => [
             'class' => yii\log\Dispatcher::class,
             'targets' => [
@@ -57,6 +80,11 @@ return [
                 'api/v1/auth/forgot-password' => 'auth/forgot-password',
                 'api/v1/auth/reset-password' => 'auth/reset-password',
                 'api/v1/auth/2fa/login-verify' => 'auth/two-factor-login-verify',
+                'POST api/v1/auth/session' => 'auth/session',
+                'POST api/v1/auth/logout' => 'auth/logout',
+                'GET api/v1/auth/csrf' => 'auth/csrf',
+                'GET api/v1/auth/oidc/start' => 'auth/oidc-start',
+                'GET api/v1/auth/oidc/callback' => 'auth/oidc-callback',
                 'api/v1/auth/me' => 'auth/me',
                 'GET api/v1/account/security' => 'security/index',
                 'POST api/v1/account/security/change-password' => 'security/change-password',

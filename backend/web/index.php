@@ -20,13 +20,13 @@ $allowedOrigins = array_filter(array_map('trim', explode(',', (string) getenv('S
 // Nunca aceptar el comodín '*': permitiría cualquier origen (H-06).
 $allowedOrigins = array_values(array_filter($allowedOrigins, static fn (string $o): bool => $o !== '*'));
 
-$allowDevHeaderAuth = getenv('SEDERG_AUTH_MODE') === 'development';
+$allowDevHeaderAuth = getenv('SEDERG_AUTH_MODE') === 'development' && getenv('SEDERG_ALLOW_DEV_HEADER_AUTH') === '1';
 $allowHeaders = 'Authorization, Content-Type, Idempotency-Key, X-Standby-Token'
     . ($allowDevHeaderAuth ? ', X-User-Public-Id' : '');
 if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
     header('Access-Control-Allow-Origin: ' . $origin);
     header('Vary: Origin');
-    header('Access-Control-Allow-Credentials: false');
+    header('Access-Control-Allow-Credentials: true');
     header('Access-Control-Allow-Headers: ' . $allowHeaders);
     // PUT/PATCH/DELETE son necesarios para el perfil del usuario y la
     // gestion de beneficiarios (edicion y borrado).
@@ -83,7 +83,7 @@ $config['components']['response']['on beforeSend'] = static function (yii\base\E
     if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
         $headers->set('Access-Control-Allow-Origin', $origin);
         $headers->set('Vary', 'Origin');
-        $headers->set('Access-Control-Allow-Credentials', 'false');
+        $headers->set('Access-Control-Allow-Credentials', 'true');
     }
 };
 try {

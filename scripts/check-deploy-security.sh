@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fail=0
+
+echo "Checking public deployment configs for insecure development auth defaults..."
+
+# deploy-pages.yml must not default to development auth for public deploys (preview-only is allowed)
+if grep -n ': "${VITE_AUTH_MODE:=development}"' .github/workflows/deploy-pages.yml | grep -vq 'VITE_UI_PREVIEW\|preview'; then
+  # if the match exists but not in a preview-guarded context on same line, check surrounding lines
+  while IFS= read -r line; do
+    ln=$(echo "$line" | cut -d: -f1)
+    ctx=$(sed -n "$((ln-2)),$((ln+2))p" .github/workflows/deploy-pages.yml)
+    if ! echo "$ctx" | grep -q 'VITE_UI_PREVIEW'; then
+      echo "ERROR: deploy-pages.yml defaults VITE_AUTH_MODE to development outside preview guard (line $ln)"
+      fail=1
+    fi
+  done < <(grep -n ': "${VITE_AUTH_MODE:=development}"' .github/workflows/deploy-pages.yml)
+fi
+
+# Northflank runbook must not recommend development auth mode
+if grep -q '^SEDERG_AUTH_MODE=development' deploy/NORTHFLANK.md; then
+  echo "ERROR: deploy/NORTHFLANK.md recommends SEDERG_AUTH_MODE=development"
+  fail=1
+fi
+
+# Cloudflare Pages workflow must enforce production
+if ! grep -q "VITE_AUTH_MODE" .github/workflows/deploy-cloudflare-pages.yml; then
+  echo "ERROR: deploy-cloudflare-pages.yml missing VITE_AUTH_MODE guard"
+  fail=1
+fi
+if grep -q "development" .github/workflows/deploy-cloudflare-pages.yml; then
+  echo "ERROR: deploy-cloudflare-pages.yml contains development auth mode"
+  fail=1
+fi
+
+# Public deploy env examples/docs should not set production deployments to development without warning
+if grep -q '^VITE_AUTH_MODE=development' cloudflare/pages/README.md 2>/dev/null; then
+  echo "ERROR: cloudflare/pages/README.md sets VITE_AUTH_MODE=development"
+  fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "Deploy security check failed."
+  exit 1
+fi
+
+echo "Deploy security check passed."

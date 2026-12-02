@@ -51,7 +51,15 @@ jobs:
             echo "::error::VITE_API_BASE_URL no está configurada. Define la variable del repo (Settings → Secrets and variables → Actions → Variables) o VITE_UI_PREVIEW=true para publicar solo la UI en modo development."
             exit 1
           fi
-          : "${VITE_AUTH_MODE:=development}"
+          if [ "$VITE_UI_PREVIEW" = "true" ]; then
+            : "${VITE_AUTH_MODE:=development}"
+          else
+            : "${VITE_AUTH_MODE:=production}"
+            if [ "$VITE_AUTH_MODE" = "development" ]; then
+              echo "::error::Los despliegues públicos no pueden usar VITE_AUTH_MODE=development. Usa VITE_AUTH_MODE=production u OIDC, o VITE_UI_PREVIEW=true solo para una vista previa aislada."
+              exit 1
+            fi
+          fi
           echo "::notice::Publicando la UI con VITE_API_BASE_URL=$VITE_API_BASE_URL y VITE_AUTH_MODE=$VITE_AUTH_MODE"
           VITE_API_BASE_URL="$VITE_API_BASE_URL" VITE_AUTH_MODE="$VITE_AUTH_MODE" npm run build
 

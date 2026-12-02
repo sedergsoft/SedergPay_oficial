@@ -139,6 +139,14 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.migration.yml --profile migration config --quiet
 
+  deploy-security:
+    name: Public deployment security checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check public deployment auth defaults
+        run: bash scripts/check-deploy-security.sh
+
   frontend:
     name: TypeScript and Vite production build
     runs-on: ubuntu-latest
