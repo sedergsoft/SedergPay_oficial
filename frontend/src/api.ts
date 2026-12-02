@@ -1,6 +1,7 @@
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 const authMode = import.meta.env.VITE_AUTH_MODE ?? 'development';
 export const isDevelopmentAuth = authMode === 'development';
+export function getApiBase(): string { return apiBase; }
 
 let inMemoryAccessToken = '';
 
@@ -584,9 +585,11 @@ export const api = {
     method: 'POST',
     body: JSON.stringify({ email, token, password }),
   }),
-  me: (userId: string) => request<User>('/api/v1/auth/me', {
-    headers: authHeaders(userId),
-  }),
+  me: (userId?: string) => {
+    if (isDevelopmentAuth) return request<User>('/api/v1/auth/me', { headers: authHeaders(userId) });
+    const token = readAccessToken();
+    return request<User>('/api/v1/auth/me', { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  },
   verifyEmail: (email: string, token: string) => request<{ public_id: string; status: string }>('/api/v1/auth/verify-email', {
     method: 'POST',
     body: JSON.stringify({ email, token }),

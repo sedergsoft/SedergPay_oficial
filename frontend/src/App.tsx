@@ -1,6 +1,6 @@
 import { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, Suspense, createContext, useContext, useEffect, lazy, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { api, AdminDashboard, AdminOperation, AdminRate, AdminSummary, AdminUser, AppNotification, ApiError, Beneficiary, ExchangeRate, ExchangeRateHistoryPoint, FundingAccount, FundingMethod, PlatformSetting, Quote, Remittance, RemittanceDetail, User, isDevelopmentAuth, paymentMethods, isLoginChallenge, isEmailVerificationRequired, SecurityStatus, TwoFactorSetup, clearAccessToken } from './api';
+import { api, AdminDashboard, AdminOperation, AdminRate, AdminSummary, AdminUser, AppNotification, ApiError, Beneficiary, ExchangeRate, ExchangeRateHistoryPoint, FundingAccount, FundingMethod, PlatformSetting, Quote, Remittance, RemittanceDetail, User, isDevelopmentAuth, paymentMethods, isLoginChallenge, isEmailVerificationRequired, SecurityStatus, TwoFactorSetup, clearAccessToken, getApiBase } from './api';
 import { getInitialLanguage, Language, languageLabels, translate } from './i18n';
 import { Icon } from './icons';
 import { ToastHost } from './ToastHost';
@@ -132,8 +132,41 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
   const navigate = (next: View) => { setView(next); setMenuOpen(false); };
 
   useEffect(() => {
-    if (!storedUserId) return;
-    api.me(storedUserId).then(setUser).catch(() => localStorage.removeItem('sederg_user')).finally(() => setAuthReady(true));
+    const params = new URLSearchParams(window.location.search);
+    const authError = params.get('auth_error');
+    if (authError) {
+      const map: Record<string, string> = {
+        oidc_callback: 'Error en el callback OIDC. Intenta iniciar sesión nuevamente.',
+        oidc_state: 'La sesión OIDC expiró o es inválida. Intenta nuevamente.',
+        oidc_token: 'No se pudo obtener el token de OIDC. Verifica la configuración.',
+        oidc_nonce: 'Validación OIDC fallida (nonce). Intenta nuevamente.',
+        oidc_not_provisioned: 'Tu cuenta Logto no está vinculada a un usuario de SEDERG_PAY. Contacta al administrador.',
+      };
+      setMessage(map[authError] ?? `Error de autenticación: ${authError}`);
+      params.delete('auth_error');
+      const q = params.toString();
+      window.history.replaceState({}, document.title, `${window.location.pathname}${q ? `?${q}` : ''}${window.location.hash}`);
+    }
+
+    if (isDevelopmentAuth) {
+      if (!storedUserId) return;
+      api.me(storedUserId).then(setUser).catch(() => localStorage.removeItem('sederg_user')).finally(() => setAuthReady(true));
+      return;
+    }
+
+    // Production: restore session from HttpOnly cookie (BFF).
+    setAuthReady(false);
+    api.me()
+      .then((u) => {
+        setUser(u);
+        if (params.get('auth') === 'ok') {
+          params.delete('auth');
+          const q = params.toString();
+          window.history.replaceState({}, document.title, `${window.location.pathname}${q ? `?${q}` : ''}${window.location.hash}`);
+        }
+      })
+      .catch(() => { /* no active session */ })
+      .finally(() => setAuthReady(true));
   }, []);
 
   useEffect(() => {
@@ -588,7 +621,14 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
     <h1>{authMode === 'forgot' ? text('auth.forgotPasswordTitle') : authMode === 'reset' ? text('auth.resetPasswordTitle') : authMode === 'register' ? text('auth.create') : text('auth.welcome')}</h1>
     <p className="muted">{authMode === 'forgot' ? text('auth.forgotPasswordHint') : authMode === 'reset' ? text('auth.resetPasswordHint') : isDevelopmentAuth ? text('auth.description') : text('auth.oidcDescription')}</p>
     {(authMode === 'login' || authMode === 'register') && !twoFactor && <div className="tabs"><button className={authMode === 'login' ? 'tab active' : 'tab'} onClick={() => { setAuthMode('login'); setMode('login'); setLocalMessage(''); }}>{text('common.login')}</button><button className={authMode === 'register' ? 'tab active' : 'tab'} onClick={() => { setAuthMode('register'); setMode('register'); setLocalMessage(''); }}>{text('common.register')}</button></div>}
-    {!isDevelopmentAuth && authMode !== 'reset' && <p className="alert">{text('auth.oidcSetup')}</p>}
+    {!isDevelopmentAuth && authMode !== 'reset' && <div className="notice-box notice-info" role="status">
+      <Icon name="shield" />
+      <div>
+        <strong>Inicio de sesión seguro</strong>
+        <p className="muted" style={{ margin: '4px 0 0' }}>Usa tu cuenta de Logto para acceder a SEDERG_PAY.</p>
+      </div>
+      <button type="button" style={{ marginTop: 12 }} onClick={() => { const base = getApiBase(); window.location.href = `${base}/api/v1/auth/oidc/start`; }}>Continuar con Logto</button>
+    </div>}
     {activationState === 'activating' && <div className="activation-panel"><span className="activation-spinner" /><strong>{text('auth.activating')}</strong><p>{text('auth.verifyingLink')}</p></div>}
     {activationState === 'error' && <div className="notice-box notice-error" role="alert"><Icon name="alert-circle"/><strong>{text('auth.invalidLink')}</strong></div>}
     {verificationEmail && activationState === 'idle' && <div className="verification-panel"><div className="notice-box notice-info" role="status">{notification || <>{text('auth.verificationSent')} <strong>{verificationEmail}</strong>. {text('auth.checkInbox')}</>}</div><p className="muted">{text('auth.openActivationLink')}</p><button type="button" className="secondary" disabled={effectiveBusy} onClick={() => void run(async () => { await api.resendVerification(verificationEmail); setNotification(text('auth.resent')); })}>{text('auth.resendLink')}</button></div>}
