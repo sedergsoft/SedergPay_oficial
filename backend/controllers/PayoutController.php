@@ -39,9 +39,15 @@ final class PayoutController extends Controller
             throw new BadRequestHttpException('A valid Idempotency-Key is required');
         }
         $repository = new PayoutRepository(Yii::$app->db);
-        $remittance = $repository->findRemittance($publicId, $userId);
+        $isAdmin = $this->isAdmin($userId);
+        $remittance = $isAdmin
+            ? $repository->findRemittanceByPublicId($publicId)
+            : $repository->findRemittance($publicId, $userId);
         if ($remittance === null) {
             throw new NotFoundHttpException('Remittance not found');
+        }
+        if (($remittance['payout_method_code'] ?? null) === 'cash_pickup' && !$isAdmin) {
+            throw new ForbiddenHttpException('Solo un administrador puede ejecutar la entrega en efectivo.');
         }
         $scope = "payout:create:user:{$userId}";
         $hash = hash('sha256', $publicId);
@@ -63,6 +69,7 @@ final class PayoutController extends Controller
             'amount' => $remittance['receive_amount'],
             'currency_code' => $remittance['receive_currency'],
         ];
+        $pickupCode = null;
         $transaction = $repository->beginTransaction();
         try {
             $created = $repository->create($remittance, $payoutId, $transaction);
@@ -73,16 +80,18 @@ final class PayoutController extends Controller
                     $response['delivery_confirmation_required'] = true;
                 }
             } elseif (!empty($created['pickup_code'])) {
-                $response['pickup_code'] = $created['pickup_code'];
+                $pickupCode = (string) $created['pickup_code'];
                 $response['delivery_confirmation_required'] = true;
             }
+            // El código de retiro no se guarda en idempotencia ni se devuelve al admin.
             $repository->saveIdempotency($scope, $key, $hash, $response, $transaction);
             $transaction->commit();
         } catch (\Throwable $exception) {
             if ($transaction->getIsActive()) $transaction->rollBack();
             throw $exception;
         }
-        if (!empty($response['pickup_code'])) {
+        $senderUserId = (int) ($remittance['sender_user_id'] ?? $userId);
+        if ($pickupCode !== null) {
             try {
                 $sender = Yii::$app->db->createCommand(
                     'SELECT u.email, COALESCE(up.first_name, :fallback) AS first_name, up.last_name, r.reference
@@ -90,14 +99,14 @@ final class PayoutController extends Controller
                      LEFT JOIN {{%user_profiles}} up ON up.user_id = u.id
                      LEFT JOIN {{%remittances}} r ON r.id = :remittance_id
                      WHERE u.id = :user_id LIMIT 1',
-                    [':user_id' => $userId, ':remittance_id' => $remittance['id'], ':fallback' => 'cliente']
+                    [':user_id' => $senderUserId, ':remittance_id' => $remittance['id'], ':fallback' => 'cliente']
                 )->queryOne();
                 $beneficiary = Yii::$app->db->createCommand(
                     'SELECT first_name, last_name FROM {{%beneficiaries}} WHERE id = :id LIMIT 1',
                     [':id' => $remittance['beneficiary_id']]
                 )->queryOne();
+                $beneficiaryName = trim((string) (($beneficiary['first_name'] ?? '') . ' ' . ($beneficiary['last_name'] ?? '')));
                 if ($sender !== false && !empty($sender['email'])) {
-                    $beneficiaryName = trim((string) (($beneficiary['first_name'] ?? '') . ' ' . ($beneficiary['last_name'] ?? '')));
                     (new \app\Infrastructure\Identity\VerificationMailer())->sendCashPickupCode(
                         (string) $sender['email'],
                         (string) ($sender['first_name'] ?: 'cliente'),
@@ -107,26 +116,27 @@ final class PayoutController extends Controller
                             'beneficiary_name' => $beneficiaryName,
                             'receive_amount' => (string) ($remittance['receive_amount'] ?? ''),
                             'receive_currency' => (string) ($remittance['receive_currency'] ?? ''),
-                            'pickup_code' => (string) $response['pickup_code'],
+                            'pickup_code' => $pickupCode,
                             'pickup_code_expires_at' => (new \DateTimeImmutable('+72 hours'))->format('Y-m-d H:i:s'),
                         ]
                     );
                 }
             } catch (\Throwable $exception) {
                 Yii::error(['message' => 'Cash pickup code email failed', 'payout_public_id' => $response['public_id'], 'error' => $exception->getMessage()], __METHOD__);
-                $response['pickup_code_email_error'] = 'No se pudo enviar el código de retiro por correo. El código se muestra una sola vez en pantalla.';
             }
         }
         try {
+            $isCash = ($remittance['payout_method_code'] ?? null) === 'cash_pickup';
+            $notificationBody = $isCash && $pickupCode !== null
+                ? 'Se creó la orden de entrega en efectivo. Tu código de entrega es: ' . $pickupCode . '. También se envió a tu correo.'
+                : 'Se inició la entrega de tu remesa.';
             (new \app\Infrastructure\Notification\NotificationService(Yii::$app->db))->notifyUser(
-                $userId,
+                $senderUserId,
                 'payout.created',
                 'Entrega iniciada',
-                !empty($response['pickup_code'])
-                    ? 'Se creó la orden de entrega en efectivo. El código de retiro fue enviado a tu correo.'
-                    : 'Se inició la entrega de tu remesa.',
+                $notificationBody,
                 ['remittance_public_id' => $publicId, 'payout_public_id' => $response['public_id'], 'status' => 'pending'],
-                empty($response['pickup_code'])
+                !($isCash && $pickupCode !== null)
             );
         } catch (\Throwable $exception) {
             Yii::warning('Payout created notification failed: ' . $exception->getMessage(), __METHOD__);
@@ -141,7 +151,10 @@ final class PayoutController extends Controller
         $this->requireBackOfficeAccess();
         $userId = $this->authenticatedUserId();
         $repository = new PayoutRepository(Yii::$app->db);
-        $remittance = $repository->findRemittanceByPayout($publicId, $userId);
+        $isAdmin = $this->isAdmin($userId);
+        $remittance = $isAdmin
+            ? $repository->findRemittanceByPayoutPublicId($publicId)
+            : $repository->findRemittanceByPayout($publicId, $userId);
         if ($remittance === null) throw new NotFoundHttpException('Remittance not found');
         $transaction = $repository->beginTransaction();
         try {
@@ -152,8 +165,9 @@ final class PayoutController extends Controller
             throw new UnprocessableEntityHttpException($exception->getMessage(), $exception);
         }
         try {
+            $senderUserId = (int) ($remittance['sender_user_id'] ?? $userId);
             (new \app\Infrastructure\Notification\NotificationService(Yii::$app->db))->notifyUser(
-                $userId,
+                $senderUserId,
                 'payout.completed',
                 'Entrega completada (pendiente de conciliación)',
                 'La entrega de tu remesa se completó y quedó pendiente de conciliación.',
@@ -181,7 +195,10 @@ final class PayoutController extends Controller
         }
 
         $repository = new PayoutRepository(Yii::$app->db);
-        $remittance = $repository->findRemittanceByPayout($publicId, $actorUserId);
+        $isAdmin = $this->isAdmin($actorUserId);
+        $remittance = $isAdmin
+            ? $repository->findRemittanceByPayoutPublicId($publicId)
+            : $repository->findRemittanceByPayout($publicId, $actorUserId);
         if ($remittance === null) {
             throw new NotFoundHttpException('Remittance not found');
         }
@@ -254,6 +271,15 @@ final class PayoutController extends Controller
         if (getenv('SEDERG_AUTH_MODE') !== 'development') {
             (new UserAuthenticator(Yii::$app->db))->requireRole('admin');
         }
+    }
+
+    private function isAdmin(int $userId): bool
+    {
+        $role = Yii::$app->db->createCommand(
+            'SELECT role FROM {{%users}} WHERE id=:id AND deleted_at IS NULL LIMIT 1',
+            [':id' => $userId]
+        )->queryScalar();
+        return $role === 'admin';
     }
 
     private function requireSimulationAllowed(): void

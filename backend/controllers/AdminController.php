@@ -41,10 +41,22 @@ final class AdminController extends Controller
                     r.send_amount, r.send_currency, r.receive_amount,
                     r.receive_currency, r.status, r.compliance_status,
                     r.created_at, r.updated_at, u.email AS customer_email,
-                    CONCAT(COALESCE(p.first_name, \'\'), \' \', COALESCE(p.last_name, \'\')) AS customer_name
+                    CONCAT(COALESCE(p.first_name, \'\'), \' \', COALESCE(p.last_name, \'\')) AS customer_name,
+                    b.payout_method_code,
+                    po.public_id AS payout_public_id,
+                    po.status AS payout_status,
+                    po.delivery_confirmed_at AS payout_delivery_confirmed_at
              FROM {{%remittances}} r
              INNER JOIN {{%users}} u ON u.id = r.sender_user_id
+             INNER JOIN {{%beneficiaries}} b ON b.id = r.beneficiary_id
              LEFT JOIN {{%user_profiles}} p ON p.user_id = u.id
+             LEFT JOIN LATERAL (
+                 SELECT public_id, status, delivery_confirmed_at
+                 FROM {{%payout_orders}}
+                 WHERE remittance_id = r.id
+                 ORDER BY created_at DESC
+                 LIMIT 1
+             ) po ON TRUE
              ORDER BY r.created_at DESC
              LIMIT 200'
         )->queryAll();

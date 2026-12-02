@@ -284,10 +284,12 @@ final class RemittanceRepository
             'SELECT r.public_id, r.reference, r.direction, r.send_amount, r.send_currency,
                     r.receive_amount, r.receive_currency, r.total_debit_amount, r.status, r.compliance_status,
                     r.created_at, r.updated_at,
+                    b.payout_method_code,
                     d.public_id AS deposit_public_id,
                     d.status AS deposit_status,
                     d.payment_reference
              FROM {{%remittances}} r
+             INNER JOIN {{%beneficiaries}} b ON b.id = r.beneficiary_id
              LEFT JOIN LATERAL (
                  SELECT public_id, status, payment_reference
                  FROM {{%deposit_requests}}

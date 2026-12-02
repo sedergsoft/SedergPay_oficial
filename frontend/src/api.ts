@@ -114,6 +114,10 @@ export type Remittance = {
   receive_currency: string;
   status: string;
   compliance_status: string;
+  payout_method_code?: string;
+  payout_public_id?: string | null;
+  payout_status?: string | null;
+  payout_delivery_confirmed_at?: string | null;
   created_at?: string;
   updated_at?: string;
   payment_qr_payload?: string | null;

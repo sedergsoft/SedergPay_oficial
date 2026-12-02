@@ -37,6 +37,19 @@ final class PayoutRepository
         return $row === false ? null : $row;
     }
 
+    public function findRemittanceByPublicId(string $publicId): ?array
+    {
+        $row = $this->db->createCommand(
+            'SELECT r.id,r.public_id,r.status,r.beneficiary_id,r.receive_amount,r.receive_currency,r.sender_user_id,
+                    b.payout_method_code
+             FROM {{%remittances}} r
+             JOIN {{%beneficiaries}} b ON b.id = r.beneficiary_id
+             WHERE r.public_id=:public_id LIMIT 1',
+            [':public_id' => $publicId]
+        )->queryOne();
+        return $row === false ? null : $row;
+    }
+
     public function findIdempotency(string $scope, string $key): ?array
     {
         $row = $this->db->createCommand(
@@ -56,6 +69,20 @@ final class PayoutRepository
              JOIN {{%beneficiaries}} b ON b.id = r.beneficiary_id
              WHERE p.public_id=:payout_public_id AND r.sender_user_id=:user_id LIMIT 1',
             [':payout_public_id' => $payoutPublicId, ':user_id' => $userId]
+        )->queryOne();
+        return $row === false ? null : $row;
+    }
+
+    public function findRemittanceByPayoutPublicId(string $payoutPublicId): ?array
+    {
+        $row = $this->db->createCommand(
+            'SELECT r.id,r.public_id,r.status,r.beneficiary_id,r.receive_amount,r.receive_currency,r.sender_user_id,
+                    b.payout_method_code
+             FROM {{%payout_orders}} p
+             JOIN {{%remittances}} r ON r.id = p.remittance_id
+             JOIN {{%beneficiaries}} b ON b.id = r.beneficiary_id
+             WHERE p.public_id=:payout_public_id LIMIT 1',
+            [':payout_public_id' => $payoutPublicId]
         )->queryOne();
         return $row === false ? null : $row;
     }
