@@ -11,6 +11,7 @@ import { Logo } from './brand/Logo';
 import { LogoContext } from './brand/logoAssets';
 import { variationArrow, variationFromApi, variationFromHistory, variationText } from './rateVariation';
 import { AccountingPanel } from './AccountingPanel';
+import { buildTransfermovilDeepLink, createClassicTransferQrDataUrl, isAndroidDevice, launchAndroidApp, openTransfermovilApp } from './transfermovil';
 
 // Lightweight Charts (~171 kB) viaja en su propio chunk: se descarga solo al
 // montar el historial de tasas, no al abrir la aplicacion.
@@ -1321,15 +1322,51 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
   const instructions = remittance.payment_instructions ?? {};
   const amount = String(instructions.amount ?? remittance.deposit_expected_amount ?? remittance.send_amount ?? '');
   const currency = String(instructions.currency_code ?? remittance.deposit_currency ?? remittance.send_currency ?? '');
+  const isTransfermovil = remittance.payment_qr_type === 'transfermovil_etecsa';
+  const tmQrFormat = String(instructions.qr_format ?? 'transfermovil_etecsa').trim().toLowerCase();
+  const cupAccount = String(instructions.cup_account_number ?? instructions.account_mask ?? '').trim();
+  const confirmPhone = String(instructions.confirmation_phone ?? remittance.payee_phone ?? '').trim();
   const [transferNumber, setTransferNumber] = useState(() => String(remittance.deposit_sender_transfer_reference ?? ''));
   const [reportAmount, setReportAmount] = useState(() => String(remittance.deposit_sender_reported_amount ?? amount));
   const [transferDate, setTransferDate] = useState(() => String(remittance.deposit_sender_reported_transfer_date ?? new Date().toISOString().slice(0, 10)));
   const [copiedField, setCopiedField] = useState('');
   const [tmAppWarning, setTmAppWarning] = useState(false);
-  useEffect(() => { setSrc(''); if (!remittance.payment_qr_payload) return; void QRCode.toDataURL(remittance.payment_qr_payload, { width: 280, margin: 1, color: { dark: '#0B1B33', light: '#FFFFFF' } }).then(setSrc); }, [remittance.payment_qr_payload]);
+  useEffect(() => {
+    setSrc('');
+    const payload = remittance.payment_qr_payload;
+
+    // Para el formato clásico, construir el QR directamente con los valores
+    // incluidos en la instantánea del método de pago Cuba (cuenta CUP y móvil).
+    if (isTransfermovil && tmQrFormat === 'transfermovil_etecsa') {
+      const cuenta = cupAccount.replace(/\D/g, '');
+      const movilConfirmacion = confirmPhone.replace(/\D/g, '');
+      if (/^\d{16}$/.test(cuenta) && /^(\d{8}|\d{10})$/.test(movilConfirmacion)) {
+        void createClassicTransferQrDataUrl({ cuenta, movilConfirmacion })
+          .then(setSrc)
+          .catch(() => setSrc(''));
+        return;
+      }
+    }
+
+    if (!payload) return;
+
+    // Compatibilidad con depósitos anteriores que solo incluyen el payload.
+    if (payload.startsWith('TRANSFERMOVIL_ETECSA,TRANSFERENCIA,')) {
+      const [, , cuentaRaw, movilRaw] = payload.split(',');
+      const cuenta = cuentaRaw ?? '';
+      const movilConfirmacion = movilRaw ?? '';
+      if (/^\d{16}$/.test(cuenta) && /^(\d{8}|\d{10})$/.test(movilConfirmacion)) {
+        void createClassicTransferQrDataUrl({ cuenta, movilConfirmacion })
+          .then(setSrc)
+          .catch(() => setSrc(''));
+        return;
+      }
+    }
+
+    void QRCode.toDataURL(payload, { width: 280, margin: 1, color: { dark: '#0B1B33', light: '#FFFFFF' } }).then(setSrc).catch(() => setSrc(''));
+  }, [remittance.payment_qr_payload, isTransfermovil, tmQrFormat, cupAccount, confirmPhone]);
   useEffect(() => { if (!remittance.deposit_sender_reported_amount) setReportAmount(amount); }, [amount, remittance.deposit_sender_reported_amount]);
   const confirmationUrl = typeof instructions.confirmation_url === 'string' ? instructions.confirmation_url : '';
-  const isTransfermovil = remittance.payment_qr_type === 'transfermovil_etecsa';
   const received = remittance.deposit_status === 'received';
   const senderReported = remittance.deposit_status === 'sender_reported';
   const canReport = isTransfermovil && !received && remittance.status === 'awaiting_payment' && !!remittance.deposit_public_id && !!userId;
@@ -1366,58 +1403,46 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
 
   if (confirmationUrl) return <div className="payment-panel payment-panel-modern"><div><span className="eyebrow">{t('payment.platformPayment')}</span><h3>{t('payment.transferCreated')}: {remittance.reference}</h3><p>Importe a pagar: <strong>{amount} {currency}</strong></p><p>Serás redirigido a la pasarela segura de YooKassa. El pago se confirma automáticamente por webhook.</p><div className="form-actions"><a className="button" href={confirmationUrl}>Ir a pagar</a></div><p className="muted">Si ya pagaste y la remesa sigue pendiente, espera unos segundos y actualiza.</p></div></div>;
 
-  const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
-  const cupAccount = String(instructions.cup_account_number ?? instructions.account_mask ?? '').trim();
-  const confirmPhone = String(instructions.confirmation_phone ?? remittance.payee_phone ?? '').trim();
+  const isAndroid = isAndroidDevice();
   const tmProviderRaw = String(instructions.tm_provider_number ?? instructions.numero_proveedor ?? '').trim();
   const tmProviderNumber = /^\d{1,12}$/.test(tmProviderRaw) ? String(Number(tmProviderRaw)) : '';
   const tmAmount = String(amount).trim().replace(',', '.');
-  const tmQrFormat = String(instructions.qr_format ?? 'transfermovil_etecsa').trim().toLowerCase();
   const tmIsCompraEnLinea = tmQrFormat === 'tm_json' || tmQrFormat === 'tm_plain';
   const tmDeepLink = (() => {
     if (!/^\d{16}$/.test(cupAccount) || !tmAmount || Number(tmAmount) <= 0) return '';
     if (tmIsCompraEnLinea) {
       // Deep link confirmado en APK: compra en línea
       if (!tmProviderNumber) return '';
-      const params = new URLSearchParams({
-        id_transaccion: cupAccount,
-        importe: tmAmount,
-        moneda: 'CUP',
-        numero_proveedor: tmProviderNumber,
-        descripcion: `SEDERG_PAY ${remittance.reference}`.slice(0, 120),
-      });
-      return `transfermovil://tm_compra_en_linea/action?${params.toString()}`;
+      try {
+        return buildTransfermovilDeepLink({
+          idTransaccion: cupAccount,
+          importe: tmAmount,
+          moneda: 'CUP',
+          numeroProveedor: tmProviderNumber,
+          descripcion: `SEDERG_PAY ${remittance.reference}`,
+        });
+      } catch {
+        return '';
+      }
     }
     // Transferencia clásica: no hay deep link de transferencia confirmado en el manifest de la APK.
     // Se intenta abrir la app; el usuario escanea el QR TRANSFERMOVIL_ETECSA.
     return 'intent://#Intent;package=cu.etecsa.cubacel.tr.tm;end';
   })();
   const tmDownloadUrl = 'https://www.etecsa.cu/es/aplicaciones/transfermovil';
-  const openTransfermovil = () => {
+  const openTransfermovil = async () => {
     setTmAppWarning(false);
     if (!tmDeepLink) {
       setTmAppWarning(true);
       return;
     }
-    let settled = false;
-    const clear = () => {
-      if (settled) return;
-      settled = true;
-      document.removeEventListener('visibilitychange', onHidden);
-      window.removeEventListener('blur', onHidden);
-      window.clearTimeout(timer);
-    };
-    const onHidden = () => {
-      if (document.hidden) clear();
-    };
-    document.addEventListener('visibilitychange', onHidden);
-    window.addEventListener('blur', onHidden);
-    const timer = window.setTimeout(() => {
-      if (settled || document.hidden) { clear(); return; }
-      clear();
-      setTmAppWarning(true);
-    }, 1800);
-    window.location.href = tmDeepLink;
+    // Compra en línea: usa el deep link confirmado en la APK.
+    // Transferencia clásica: la APK no expone deep link; solo se abre la app
+    // para que el usuario escanee el QR y la app rellene cuenta y móvil.
+    const opened = tmIsCompraEnLinea
+      ? await launchAndroidApp(tmDeepLink)
+      : await openTransfermovilApp();
+    if (!opened) setTmAppWarning(true);
   };
 
   if (isTransfermovil) return <section className="tm-card" aria-label={t('payment.transfermovilTitle')}>
@@ -1484,7 +1509,7 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
               <p className="tm-qr-caption">{isAndroid ? t('payment.tmQrHintAndroid') : t('payment.tmQrHint')}</p>
             </div>
           </div>
-          {isAndroid && <button type="button" className="tm-cta" onClick={openTransfermovil}>
+          {isAndroid && <button type="button" className="tm-cta" onClick={() => void openTransfermovil()}>
             <span className="tm-cta-logo"><img src={`${import.meta.env.BASE_URL}assets/sederg-pay/apps/transfermovil.png`} alt="" aria-hidden="true" /></span>
             <span className="tm-cta-text">
               <strong>{t('payment.tmOpenApp')}</strong>
@@ -1492,6 +1517,10 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
             </span>
             <span className="tm-cta-arrow" aria-hidden="true">→</span>
           </button>}
+          {isAndroid && !tmIsCompraEnLinea && <p className="tm-note" style={{ margin: '0 24px 20px' }}>
+            <Icon name="info"/>
+            <span>{t('payment.tmClassicNoDeepLink')}</span>
+          </p>}
           {isAndroid && tmAppWarning && <p className="tm-note tm-note-warning" role="status">
             <Icon name="clock"/>
             <span>{!tmDeepLink ? t('payment.tmOpenAppMissingConfigDetail') : t('payment.tmOpenAppNotInstalled')} <a href={tmDownloadUrl} target="_blank" rel="noreferrer noopener">{t('payment.tmDownloadApp')}</a></span>
