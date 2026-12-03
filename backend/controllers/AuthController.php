@@ -10,9 +10,11 @@ use app\Infrastructure\Identity\VerificationMailer;
 use app\Infrastructure\Security\TotpService;
 use Yii;
 use yii\filters\ContentNegotiator;
+use yii\web\BadRequestHttpException;
 use yii\web\Controller;
 use yii\web\ForbiddenHttpException;
 use yii\web\Response;
+use yii\web\ServerErrorHttpException;
 use yii\web\TooManyRequestsHttpException;
 use yii\web\UnprocessableEntityHttpException;
 
@@ -442,6 +444,58 @@ final class AuthController extends Controller
     {
         $token = $this->ensureCsrfCookie();
         return ['csrf_token' => $token];
+    }
+
+    public function actionSessions(): array
+    {
+        $auth = new UserAuthenticator(Yii::$app->db);
+        $userId = $auth->userId();
+        $current = $this->localSessionPublicId();
+        $currentHash = ($current !== null && $current['sid'] !== null) ? hash('sha256', $current['sid']) : null;
+        try {
+            $rows = Yii::$app->db->createCommand(
+                'SELECT id, ip_address, user_agent, created_at, expires_at, revoked_at, last_seen_at, session_hash
+                 FROM {{%user_sessions}}
+                 WHERE user_id = :uid
+                 ORDER BY created_at DESC
+                 LIMIT 50',
+                [':uid' => $userId]
+            )->queryAll();
+        } catch (\Throwable $e) {
+            return ['sessions' => []];
+        }
+        $sessions = [];
+        foreach ($rows as $row) {
+            $sessions[] = [
+                'id' => (int) $row['id'],
+                'ip_address' => $row['ip_address'],
+                'user_agent' => $row['user_agent'],
+                'created_at' => $row['created_at'],
+                'expires_at' => $row['expires_at'],
+                'revoked_at' => $row['revoked_at'],
+                'last_seen_at' => $row['last_seen_at'],
+                'current' => $currentHash !== null && hash_equals($currentHash, (string) $row['session_hash']),
+            ];
+        }
+        return ['sessions' => $sessions];
+    }
+
+    public function actionRevokeSession(string $id): array
+    {
+        $auth = new UserAuthenticator(Yii::$app->db);
+        $userId = $auth->userId();
+        $auth->enforceLocalSessionCsrfProtection();
+        if (!preg_match('/^[0-9]+$/', $id)) {
+            throw new BadRequestHttpException('Invalid session id');
+        }
+        try {
+            $count = Yii::$app->db->createCommand()->update('{{%user_sessions}}', [
+                'revoked_at' => gmdate('Y-m-d H:i:s'),
+            ], ['id' => (int) $id, 'user_id' => $userId, 'revoked_at' => null])->execute();
+        } catch (\Throwable $e) {
+            throw new ServerErrorHttpException('Could not revoke session');
+        }
+        return ['revoked' => $count === 1];
     }
 
     private function setSessionCookie(string $token): void

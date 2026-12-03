@@ -92,6 +92,8 @@ return [
                 'api/v1/auth/2fa/login-verify' => 'auth/two-factor-login-verify',
                 'POST api/v1/auth/session' => 'auth/session',
                 'POST api/v1/auth/logout' => 'auth/logout',
+                'GET api/v1/auth/sessions' => 'auth/sessions',
+                'DELETE api/v1/auth/sessions/<id:\d+>' => 'auth/revoke-session',
                 'GET api/v1/auth/csrf' => 'auth/csrf',
                 'GET api/v1/auth/oidc/start' => 'auth/oidc-start',
                 'GET api/v1/auth/oidc/callback' => 'auth/oidc-callback',

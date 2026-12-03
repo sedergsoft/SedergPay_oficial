@@ -64,6 +64,8 @@ REVOKE CREATE ON SCHEMA public FROM :"runtime_role";
 -- Migrator: owns DDL and can create objects in the schema.
 GRANT CONNECT ON DATABASE :"db_name" TO :"migrator_role";
 GRANT USAGE, CREATE ON SCHEMA public TO :"migrator_role";
+-- Required for FK migrations against tables not owned by migrator (legacy owner).
+GRANT REFERENCES ON ALL TABLES IN SCHEMA public TO :"migrator_role";
 
 -- Future objects created by the migrator inherit runtime DML grants.
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_role" IN SCHEMA public
