@@ -84,7 +84,7 @@
 
 1. Inspeccionar la red Docker real y configurar el CIDR mínimo de Caddy/proxy en `SEDERG_TRUSTED_PROXIES`. No copiar un CIDR amplio por comodidad.
 2. Añadir una prueba/diagnóstico interno que compare IP directa, IP reenviada y `Yii::$app->request->userIP`; nunca aceptar `X-Forwarded-For` de clientes no confiables.
-3. Habilitar rate limiting distribuido con Redis realmente integrado (`yiisoft/yii2-redis` o solución gestionada), clave por endpoint + IP y, después de autenticación, por usuario/cuenta.
+3. [~] Habilitar rate limiting distribuido con Redis realmente integrado (`yiisoft/yii2-redis` o solución gestionada), clave por endpoint + IP y, después de autenticación, por usuario/cuenta. *(Código aplicado en rama: `yiisoft/yii2-redis` instalado, `web.php` y `RateLimiter` soportan Redis atómico; pendiente configurar `SEDERG_REDIS_HOST`/runtime Redis en staging/prod y añadir clave por usuario tras autenticación.)*
 4. Probar concurrencia de login, 2FA, recuperación de contraseña, OIDC start, KYC y webhooks; comprobar que `Retry-After` y límites no sean compartidos por todos los usuarios detrás de Caddy.
 5. Mantener YooKassa en sandbox. Antes de activar `YOOKASSA_ENVIRONMENT=production`, validar CIDR desde el proxy, API refetch, reintentos, duplicados, importes/moneda y conciliación.
 
