@@ -110,7 +110,7 @@
 
 - [x] Limitar dimensiones/píxeles de imágenes **antes** de GD decode; limitar memoria, CPU y timeout del proceso de saneamiento. *(Código aplicado en rama: `KycDocumentSecurity` valida dimensiones/píxeles con `getimagesize` antes de `imagecreatefrom*`; pendiente staging/deploy y límites de proceso/runtime.)*
 - Sustituir la sanitización PDF basada en regex por parser/re-escritura mantenida; dejar escáner ClamAV como defensa adicional, no como sanitizador.
-- Ejecutar backend como usuario no-root; reemplazar `php yii serve` por PHP-FPM/runtime de producción; definir límites y healthchecks de proceso.
+- [~] Ejecutar backend como usuario no-root; reemplazar `php yii serve` por PHP-FPM/runtime de producción; definir límites y healthchecks de proceso. *(Código aplicado en rama: imagen crea `appuser` 10001, compose producción ejecuta backend/rate-updater como no-root y añade init para ownership del volumen privado. Sigue pendiente reemplazar `php yii serve` por PHP-FPM/Nginx y validar permisos en staging.)*
 - Fijar imágenes Docker a versiones/digests probados y actualizar mediante cambios revisables.
 - Revisar que simulator/sandbox no confirme operaciones reales por flag de entorno; mantenerlo deshabilitado en producción con fondos reales.
 
