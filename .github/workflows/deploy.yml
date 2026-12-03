@@ -31,8 +31,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  security-gate:
+    name: Security gate before deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Check public deployment auth defaults
+        run: bash scripts/check-deploy-security.sh
+
   backend:
     name: Desplegar backend en UpCloud
+    needs: security-gate
     if: ${{ vars.VM_DEPLOY == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40

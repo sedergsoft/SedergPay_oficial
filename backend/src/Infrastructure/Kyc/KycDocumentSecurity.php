@@ -171,6 +171,11 @@ final class KycDocumentSecurity
     {
         $qpdf = trim((string) @shell_exec('command -v qpdf 2>/dev/null'));
         if ($qpdf === '') {
+            $publicDeployment = getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1';
+            $requireQpdf = getenv('SEDERG_REQUIRE_QPDF') === '1';
+            if ($publicDeployment || $requireQpdf) {
+                throw new ServerErrorHttpException('PDF sanitizer unavailable: qpdf is required in public deployment');
+            }
             \Yii::warning('qpdf not available; falling back to regex-only PDF sanitization', __METHOD__);
             return;
         }

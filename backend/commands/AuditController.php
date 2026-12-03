@@ -28,7 +28,14 @@ final class AuditController extends Controller
      */
     public function actionVerifyChain(): int
     {
-        $report = (new AuditLog(Yii::$app->db))->inspectIntegrity($this->fromId);
+        $fromId = $this->fromId;
+        if ($fromId === null) {
+            $envBaseline = getenv('SEDERG_AUDIT_CHAIN_BASELINE_ID');
+            if (is_string($envBaseline) && preg_match('/^[0-9]+$/', $envBaseline)) {
+                $fromId = (int) $envBaseline;
+            }
+        }
+        $report = (new AuditLog(Yii::$app->db))->inspectIntegrity($fromId);
         $this->stdout('Audit log chain verification' . PHP_EOL);
         if ($report['from_id'] !== null) {
             $this->stdout('  from id:    ' . $report['from_id'] . PHP_EOL);
