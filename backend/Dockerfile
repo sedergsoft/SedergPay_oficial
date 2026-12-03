@@ -1,4 +1,4 @@
-FROM php:8.3-fpm
+FROM php:8.3-fpm@sha256:f4156d29d5d5926242b563ae311a493b2718154d3030335564a3078638a9793c
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends nginx libzip-dev unzip libpq-dev libpng-dev libjpeg62-turbo-dev libfreetype6-dev \
@@ -16,7 +16,7 @@ COPY docker/php-fpm-pool.conf /usr/local/etc/php-fpm.d/zzzz-sederg.conf
 COPY docker/entrypoint.sh /usr/local/bin/sederg-entrypoint.sh
 RUN chmod +x /usr/local/bin/sederg-entrypoint.sh
 
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+COPY --from=composer:2@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365 /usr/bin/composer /usr/bin/composer
 WORKDIR /app
 COPY composer.json composer.lock ./
 RUN composer install --no-interaction --no-progress --prefer-dist

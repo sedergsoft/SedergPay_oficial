@@ -86,8 +86,8 @@ final class KycController extends Controller
         if (!Yii::$app->request->isPost) {
             throw new ForbiddenHttpException('Only POST method is allowed for document upload');
         }
-        $this->throttle('kyc-upload', 20, 600);
         $userId = $this->userId();
+        $this->throttle('kyc-upload', 20, 600, $userId);
         $type = (string) Yii::$app->request->post('document_type', 'identity');
         if (!in_array($type, ['identity', 'address', 'selfie'], true)) {
             throw new UnprocessableEntityHttpException('Unsupported document type');
@@ -305,8 +305,8 @@ final class KycController extends Controller
 
     public function actionSubmit(): array
     {
-        $this->throttle('kyc-submit', 10, 600);
         $userId = $this->userId();
+        $this->throttle('kyc-submit', 10, 600, $userId);
         $db = Yii::$app->db;
         $tx = $db->beginTransaction();
         try {

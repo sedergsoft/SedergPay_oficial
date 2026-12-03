@@ -495,8 +495,8 @@ final class FundingController extends Controller
 
     public function actionCreateDeposit(string $publicId): array
     {
-        $this->throttle('deposit-create', 30, 600);
         $userId = $this->authenticatedUserId();
+        $this->throttle('deposit-create', 30, 600, $userId);
         $p = Yii::$app->request->bodyParams;
         $methodCode = (string) ($p['method_code'] ?? '');
         if ($methodCode === '') throw new BadRequestHttpException('method_code is required');
@@ -1008,8 +1008,8 @@ final class FundingController extends Controller
      */
     public function actionReportDeposit(string $publicId): array
     {
-        $this->throttle('deposit-report', 20, 600);
         $userId = $this->authenticatedUserId();
+        $this->throttle('deposit-report', 20, 600, $userId);
         $payload = Yii::$app->request->bodyParams;
         if (!is_array($payload)) {
             throw new BadRequestHttpException('JSON object is required');

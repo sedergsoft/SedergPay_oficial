@@ -49,8 +49,8 @@ final class ProfileController extends Controller
 
     public function actionUpdate(): array
     {
-        $this->throttle('profile-update', 20, 600);
         $userId = (new UserAuthenticator(Yii::$app->db))->userId();
+        $this->throttle('profile-update', 20, 600, $userId);
         $p = Yii::$app->request->bodyParams;
         if (!is_array($p)) {
             throw new BadRequestHttpException('JSON object body is required');

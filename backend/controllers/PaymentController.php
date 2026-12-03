@@ -37,8 +37,8 @@ final class PaymentController extends Controller
 
     public function actionCreateDeposit(string $publicId): array
     {
-        $this->throttle('sim-deposit-create', 30, 600);
         $userId = $this->authenticatedUserId();
+        $this->throttle('sim-deposit-create', 30, 600, $userId);
         $request = Yii::$app->request;
         $key = trim((string) $request->headers->get('Idempotency-Key', ''));
         if (!preg_match('/^[A-Za-z0-9._:-]{16,100}$/', $key)) {
@@ -155,11 +155,11 @@ final class PaymentController extends Controller
 
     public function actionSimulateConfirm(string $publicId): array
     {
-        $this->throttle('sim-deposit-confirm', 30, 600);
         if (getenv('SEDERG_AUTH_MODE') !== 'development') {
             throw new ForbiddenHttpException('Simulated payment confirmation is available only in development/sandbox.');
         }
         $userId = $this->authenticatedUserId();
+        $this->throttle('sim-deposit-confirm', 30, 600, $userId);
         $repository = new SimulatedPaymentRepository(Yii::$app->db);
         $deposit = $repository->findDeposit($publicId, $userId);
         if ($deposit === null) {

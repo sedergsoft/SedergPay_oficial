@@ -40,9 +40,9 @@ final class BeneficiaryController extends Controller
 
     public function actionCreate(): array
     {
-        $this->throttle('beneficiary-create', 30, 600);
         $request = Yii::$app->request;
         $userId = $this->authenticatedUserId();
+        $this->throttle('beneficiary-create', 30, 600, $userId);
         $idempotencyKey = trim((string) $request->headers->get('Idempotency-Key', ''));
         if (!preg_match('/^[A-Za-z0-9._:-]{16,100}$/', $idempotencyKey)) {
             throw new BadRequestHttpException('A valid Idempotency-Key is required');

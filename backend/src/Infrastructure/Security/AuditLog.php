@@ -45,8 +45,8 @@ final class AuditLog
                 'ip_address' => $ipAddress,
                 'user_agent' => $userAgent,
                 'correlation_id' => $correlationId,
-                'before_data' => $beforeData,
-                'after_data' => $afterData,
+                'before_data' => $this->canonicalize($beforeData),
+                'after_data' => $this->canonicalize($afterData),
                 'previous_hash' => $previousHash,
                 'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
             ];
@@ -120,8 +120,8 @@ final class AuditLog
                 continue;
             }
             $chainStarted = true;
-            $before = $this->normalizeJsonColumn($row['before_data'] ?? null);
-            $after = $this->normalizeJsonColumn($row['after_data'] ?? null);
+            $before = $this->canonicalize($this->normalizeJsonColumn($row['before_data'] ?? null));
+            $after = $this->canonicalize($this->normalizeJsonColumn($row['after_data'] ?? null));
             $payload = [
                 'action' => $row['action'],
                 'entity_type' => $row['entity_type'],
@@ -136,6 +136,13 @@ final class AuditLog
                 'created_at' => is_string($row['created_at']) ? $row['created_at'] : (string) $row['created_at'],
             ];
             $expectedHash = hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+            if ($row['hash_chain'] !== $expectedHash) {
+                // Backward compat: pre-canonicalization rows were hashed with raw jsonb-decoded arrays.
+                $legacyPayload = $payload;
+                $legacyPayload['before_data'] = $this->normalizeJsonColumn($row['before_data'] ?? null);
+                $legacyPayload['after_data'] = $this->normalizeJsonColumn($row['after_data'] ?? null);
+                $expectedHash = hash('sha256', json_encode($legacyPayload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+            }
 
             if ($row['previous_hash'] !== $expectedPrevious) {
                 return ['ok' => false, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => (int) $row['id'], 'reason' => 'previous_hash_mismatch'];
@@ -148,6 +155,28 @@ final class AuditLog
         }
 
         return ['ok' => true, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => null, 'reason' => null];
+    }
+
+    /** @return mixed */
+    private function canonicalize(mixed $value): mixed
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+        if ($value === []) {
+            return $value;
+        }
+        $isList = array_keys($value) === range(0, count($value) - 1);
+        if ($isList) {
+            return array_map(fn ($v) => $this->canonicalize($v), $value);
+        }
+        $keys = array_keys($value);
+        sort($keys);
+        $out = [];
+        foreach ($keys as $k) {
+            $out[$k] = $this->canonicalize($value[$k]);
+        }
+        return $out;
     }
 
     /** @return array<mixed> */
