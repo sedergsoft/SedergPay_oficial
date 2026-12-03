@@ -2790,13 +2790,9 @@ td,th { border-bottom:1px solid #E5EDF5; }
 }
 @media (max-width: 720px) {
   .auth-page { padding: 10px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); place-items: start center; }
-  .auth-shell { border-radius: 20px; min-height: auto; }
-  .auth-aside { padding: 24px 20px 20px; }
-  .auth-aside h1 { max-width: 100%; }
-  .auth-aside-lead { max-width: 100%; }
-  .auth-trust { grid-template-columns: 1fr; gap: 10px; }
-  .auth-trust li { flex-direction: row; text-align: left; padding: 0; background: transparent; font-size: .86rem; }
-  .auth-main { padding: 24px 20px 28px; }
+  .auth-shell { grid-template-columns: 1fr; border-radius: 20px; min-height: auto; max-width: 560px; }
+  .auth-aside { display: none; }
+  .auth-main { padding: 24px 20px 28px; overflow-y: visible; }
 }
 @media (max-width: 480px) {
   .auth-page { padding: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
