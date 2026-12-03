@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace app\Infrastructure\Auth;
 
+use Firebase\JWT\JWK;
+use Firebase\JWT\JWT;
+use Firebase\JWT\Key;
 use Yii;
 use yii\base\InvalidConfigException;
 use yii\db\Connection;
@@ -183,7 +186,7 @@ final class UserAuthenticator
     }
 
     /**
-     * @return array{sub: string, iss: string, aud: string|list<string>, exp: int}
+     * @return array{sub: string, iss: string, aud: string|list<string>, exp: int, iat: int}
      */
     public function verifyToken(string $token): array
     {
@@ -199,51 +202,72 @@ final class UserAuthenticator
         if (count($parts) !== 3) {
             throw new ForbiddenHttpException('OIDC token encoding is invalid');
         }
-        [$encodedHeader, $encodedPayload, $encodedSignature] = $parts;
-        $tokenHeader = $this->decodeJson($encodedHeader);
-        $claims = $this->decodeJson($encodedPayload);
-        $signature = $this->base64UrlDecode($encodedSignature);
-        $alg = $tokenHeader['alg'] ?? null;
-        if ($alg !== 'RS256'
-            || !isset($claims['sub'], $claims['iss'], $claims['aud'], $claims['exp'])
-            || !is_string($claims['sub'])
+        $header = $this->decodeJson($parts[0]);
+        $algorithm = $header['alg'] ?? null;
+        if (!in_array($algorithm, ['RS256', 'ES384'], true)) {
+            throw new ForbiddenHttpException('OIDC signing algorithm is not allowed');
+        }
+
+        try {
+            if ($jwksUri !== '') {
+                $keySet = $this->resolveJwksKeySet($jwksUri, $algorithm, false);
+                $kid = $header['kid'] ?? null;
+                if (!is_string($kid) || $kid === '') {
+                    throw new ForbiddenHttpException('OIDC token key identifier is missing');
+                }
+                if (!isset($keySet[$kid])) {
+                    // Refresh only for an unknown key id. Never amplify invalid
+                    // signatures into an outbound JWKS fetch on every request.
+                    $keySet = $this->resolveJwksKeySet($jwksUri, $algorithm, true);
+                }
+                if (!isset($keySet[$kid])) {
+                    throw new ForbiddenHttpException('OIDC signing key not found');
+                }
+                $decoded = JWT::decode($token, $keySet);
+            } else {
+                $decoded = JWT::decode($token, new Key($publicKey, $algorithm));
+            }
+        } catch (\Throwable $exception) {
+            throw new ForbiddenHttpException('OIDC token signature or time validation failed', 0, $exception);
+        }
+
+        $claims = (array) $decoded;
+        if (!isset($claims['sub'], $claims['iss'], $claims['aud'], $claims['exp'], $claims['iat'])
+            || !is_string($claims['sub']) || $claims['sub'] === ''
             || !is_string($claims['iss'])
-            || !is_int($claims['exp'])) {
+            || !is_int($claims['exp'])
+            || !is_int($claims['iat'])) {
             throw new ForbiddenHttpException('OIDC token claims are invalid');
         }
-        if (!hash_equals($issuer, $claims['iss'])
-            || $claims['exp'] <= time()
-            || !$this->audienceMatches($claims['aud'])) {
+        if (!hash_equals($issuer, $claims['iss']) || !$this->audienceMatches($claims['aud'])) {
             throw new ForbiddenHttpException('OIDC token validation failed');
         }
-        $keyMaterial = $publicKey;
-        if ($jwksUri !== '') {
-            $kid = isset($tokenHeader['kid']) && is_string($tokenHeader['kid']) ? $tokenHeader['kid'] : null;
-            $keyMaterial = $this->resolveJwksKey($jwksUri, $kid, false);
+        if (is_array($claims['aud']) && count($claims['aud']) > 1
+            && (!is_string($claims['azp'] ?? null) || !hash_equals($audience, $claims['azp']))) {
+            throw new ForbiddenHttpException('OIDC authorized-party claim is invalid');
         }
-        $verified = $this->verifySignature($encodedHeader . '.' . $encodedPayload, $signature, $keyMaterial);
-        if ($verified !== 1 && $jwksUri !== '') {
-            // Refresh JWKS once in case of key rotation.
-            $kid = isset($tokenHeader['kid']) && is_string($tokenHeader['kid']) ? $tokenHeader['kid'] : null;
-            $keyMaterial = $this->resolveJwksKey($jwksUri, $kid, true);
-            $verified = $this->verifySignature($encodedHeader . '.' . $encodedPayload, $signature, $keyMaterial);
+        if (isset($claims['azp']) && (!is_string($claims['azp']) || !hash_equals($audience, $claims['azp']))) {
+            throw new ForbiddenHttpException('OIDC authorized-party claim is invalid');
         }
-        if ($verified !== 1) {
-            throw new ForbiddenHttpException('OIDC token signature validation failed');
-        }
+
         return $claims;
     }
 
-    private function verifySignature(string $data, string $signature, string $keyMaterial): int
-    {
-        $result = @openssl_verify($data, $signature, $keyMaterial, OPENSSL_ALGO_SHA256);
-        return $result === 1 ? 1 : 0;
-    }
-
-    private function resolveJwksKey(string $jwksUri, ?string $kid, bool $forceRefresh): string
+    /** @return array<string, Key> */
+    private function resolveJwksKeySet(string $jwksUri, string $algorithm, bool $forceRefresh): array
     {
         $cacheKey = 'oidc:jwks:' . hash('sha256', $jwksUri);
         $jwks = null;
+        if ($forceRefresh && Yii::$app->has('cache')) {
+            $refreshGuardKey = $cacheKey . ':refresh-guard';
+            if (!Yii::$app->cache->add($refreshGuardKey, time(), 10)) {
+                $cached = Yii::$app->cache->get($cacheKey);
+                if (is_array($cached)) {
+                    return $this->parseJwksKeySet($cached, $algorithm);
+                }
+                throw new ForbiddenHttpException('OIDC signing key refresh is rate limited');
+            }
+        }
         if (!$forceRefresh && Yii::$app->has('cache')) {
             $cached = Yii::$app->cache->get($cacheKey);
             if (is_array($cached)) {
@@ -256,43 +280,40 @@ final class UserAuthenticator
                 Yii::$app->cache->set($cacheKey, $jwks, 300);
             }
         }
-        $keys = $jwks['keys'] ?? null;
-        if (!is_array($keys)) {
-            throw new ForbiddenHttpException('OIDC JWKS is invalid');
-        }
-        $selected = null;
-        foreach ($keys as $key) {
-            if (!is_array($key)) {
-                continue;
-            }
-            if (($key['kty'] ?? null) !== 'RSA') {
-                continue;
-            }
-            if (isset($key['use']) && $key['use'] !== 'sig') {
-                continue;
-            }
-            if ($kid !== null) {
-                if (($key['kid'] ?? null) === $kid) {
-                    $selected = $key;
-                    break;
+
+        return $this->parseJwksKeySet($jwks, $algorithm);
+    }
+
+    /** @return array<string, Key> */
+    private function parseJwksKeySet(array $jwks, string $algorithm): array
+    {
+        $expectedKeyType = $algorithm === 'ES384' ? 'EC' : 'RSA';
+        $keys = array_values(array_filter(
+            $jwks['keys'] ?? [],
+            static function (mixed $key) use ($algorithm, $expectedKeyType): bool {
+                if (!is_array($key) || ($key['kty'] ?? null) !== $expectedKeyType) {
+                    return false;
                 }
-            } elseif ($selected === null) {
-                $selected = $key;
+                if (isset($key['alg']) && $key['alg'] !== $algorithm) {
+                    return false;
+                }
+                if (isset($key['use']) && $key['use'] !== 'sig') {
+                    return false;
+                }
+                if (isset($key['key_ops']) && (!is_array($key['key_ops']) || !in_array('verify', $key['key_ops'], true))) {
+                    return false;
+                }
+                return true;
             }
+        ));
+        if ($keys === []) {
+            throw new ForbiddenHttpException('OIDC JWKS has no key for the allowed signing algorithm');
         }
-        if ($selected === null) {
-            throw new ForbiddenHttpException('OIDC signing key not found');
+        try {
+            return JWK::parseKeySet(['keys' => $keys], $algorithm);
+        } catch (\Throwable $exception) {
+            throw new ForbiddenHttpException('OIDC JWKS key set is invalid', 0, $exception);
         }
-        $n = $selected['n'] ?? null;
-        $e = $selected['e'] ?? null;
-        if (!is_string($n) || !is_string($e)) {
-            throw new ForbiddenHttpException('OIDC signing key is invalid');
-        }
-        $pem = $this->rsaJwkToPem($n, $e);
-        if ($pem === '') {
-            throw new ForbiddenHttpException('OIDC signing key could not be processed');
-        }
-        return $pem;
     }
 
     /**
@@ -322,56 +343,6 @@ final class UserAuthenticator
             throw new ForbiddenHttpException('OIDC JWKS is invalid');
         }
         return $decoded;
-    }
-
-    private function rsaJwkToPem(string $n, string $e): string
-    {
-        $modulus = $this->base64UrlDecode($n);
-        $exponent = $this->base64UrlDecode($e);
-        if ($modulus === '' || $exponent === '') {
-            return '';
-        }
-        $components = [
-            'modulus' => $this->derInteger($modulus),
-            'publicExponent' => $this->derInteger($exponent),
-        ];
-        $rsaPublicKey = $this->derSequence($components['modulus'] . $components['publicExponent']);
-        // rsaEncryption OID: 1.2.840.113549.1.1.1
-        $algorithm = $this->derSequence("\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01\x05\x00");
-        $bitString = "\x03" . $this->derLength(strlen($rsaPublicKey) + 1) . "\x00" . $rsaPublicKey;
-        $spki = $this->derSequence($algorithm . $bitString);
-        return "-----BEGIN PUBLIC KEY-----\n"
-            . chunk_split(base64_encode($spki), 64, "\n")
-            . "-----END PUBLIC KEY-----\n";
-    }
-
-    private function derInteger(string $value): string
-    {
-        if ($value === '') {
-            $value = "\x00";
-        }
-        if ((ord($value[0]) & 0x80) !== 0) {
-            $value = "\x00" . $value;
-        }
-        return "\x02" . $this->derLength(strlen($value)) . $value;
-    }
-
-    private function derSequence(string $value): string
-    {
-        return "\x30" . $this->derLength(strlen($value)) . $value;
-    }
-
-    private function derLength(int $length): string
-    {
-        if ($length <= 127) {
-            return chr($length);
-        }
-        $temp = '';
-        while ($length > 0) {
-            $temp = chr($length & 0xff) . $temp;
-            $length >>= 8;
-        }
-        return chr(0x80 | strlen($temp)) . $temp;
     }
 
     private function enforceCookieAuthCsrfProtection(): void

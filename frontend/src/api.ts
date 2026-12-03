@@ -1,3 +1,5 @@
+import { clearCsrfToken, getCsrfToken } from './security/csrf.mjs';
+
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 const authMode = import.meta.env.VITE_AUTH_MODE ?? 'development';
 export const isDevelopmentAuth = authMode === 'development';
@@ -537,18 +539,27 @@ export const isEmailVerificationRequired = (error: unknown): boolean => {
     || /verify your email/i.test(error.message || '');
 };
 
-function readCsrfToken(): string {
-  if (typeof document === 'undefined') return '';
-  const match = document.cookie.match(/(?:^|;\s*)sederg_csrf=([a-f0-9]{64})/i);
-  return match?.[1] ?? '';
-}
+
+const csrfExemptPaths = new Set([
+  '/api/v1/auth/login',
+  '/api/v1/auth/2fa/login-verify',
+  '/api/v1/auth/verify-email',
+  '/api/v1/auth/resend-verification',
+  '/api/v1/auth/forgot-password',
+  '/api/v1/auth/reset-password',
+  '/api/v1/auth/session',
+  '/api/v1/registrations',
+]);
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!isDevelopmentAuth && apiBase === '') {
     throw new Error('La API no está configurada. Define VITE_API_BASE_URL en el despliegue.');
   }
   const method = ((init.method ?? 'GET') as string).toUpperCase();
-  const csrf = ['GET', 'HEAD', 'OPTIONS'].includes(method) ? '' : readCsrfToken();
+  const isSafeMethod = ['GET', 'HEAD', 'OPTIONS'].includes(method);
+  const csrf = isDevelopmentAuth || isSafeMethod || csrfExemptPaths.has(path)
+    ? ''
+    : await getCsrfToken(apiBase);
   const response = await fetch(`${apiBase}${path}`, {
     credentials: 'include',
     ...init,
@@ -585,9 +596,13 @@ export const api = {
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}` },
   }),
-  logout: () => request<{ logged_out: boolean }>('/api/v1/auth/logout', {
-    method: 'POST',
-  }),
+  logout: async () => {
+    try {
+      return await request<{ logged_out: boolean }>('/api/v1/auth/logout', { method: 'POST' });
+    } finally {
+      clearCsrfToken();
+    }
+  },
   forgotPassword: (email: string) => request<{ sent: boolean; dev_reset_token?: string; dev_reset_url?: string; mail_warning?: string }>('/api/v1/auth/forgot-password', {
     method: 'POST',
     body: JSON.stringify({ email }),
@@ -622,7 +637,7 @@ export const api = {
     const form = new FormData();
     form.append('file', file);
     form.append('document_type', documentType);
-    const csrf = readCsrfToken();
+    const csrf = isDevelopmentAuth ? '' : await getCsrfToken(apiBase);
     const headers = { ...authHeaders(userId), ...(csrf ? { 'X-CSRF-Token': csrf } : {}) };
     const response = await fetch(`${apiBase}/api/v1/kyc/documents`, { method: 'POST', credentials: 'include', headers, body: form });
     const body = await response.json().catch(() => ({}));
