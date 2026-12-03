@@ -52,8 +52,9 @@ final class TotpService
         $plain = [];
         $hashed = [];
         for ($i = 0; $i < $count; $i++) {
-            $code = strtoupper(substr(bin2hex(random_bytes(5)), 0, 10));
-            $formatted = substr($code, 0, 5) . '-' . substr($code, 5, 5);
+            // 64 bits of entropy per code, grouped for readability.
+            $code = strtoupper(bin2hex(random_bytes(8)));
+            $formatted = implode('-', str_split($code, 4));
             $plain[] = $formatted;
             $hashed[] = hash('sha256', $formatted);
         }

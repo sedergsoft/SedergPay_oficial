@@ -46,7 +46,7 @@
 1. Añadir soporte JOSE mantenido para el algoritmo publicado por Logto (`ES384`/EC), o cambiar el algoritmo en Logto solo si el proveedor soporta explícitamente una alternativa compatible. No aceptar algoritmos dinámicamente sin allowlist.
 2. Validar firma, `iss`, `aud`, `azp` cuando aplique, `exp`, `iat`, `nbf`, `nonce`, `state` y PKCE. Confirmar que el token usado como credencial del API está destinado al API; preferir access token con audiencia de recurso/API sobre usar el ID token como bearer.
 3. Añadir pruebas unitarias con tokens ES384 válidos/alterados y pruebas negativas de issuer, audience, expiración, nonce, `kid` y rotación JWKS.
-4. Poner rate limit separado a `/auth/oidc/start` y `/auth/oidc/callback`; asegurar que state sea de un solo uso y que el almacén soporte todas las réplicas.
+4. [~] Poner rate limit separado a `/auth/oidc/start` y `/auth/oidc/callback`; asegurar que state sea de un solo uso y que el almacén soporte todas las réplicas. *(Rate limits aplicados en rama: 30/60s por acción, configurables por env `SEDERG_THROTTLE_OIDC_START_*`/`SEDERG_THROTTLE_OIDC_CALLBACK_*`; pendiente atomicidad estricta del state de un solo uso y almacén compartido Redis entre réplicas.)*
 5. Probar con una cuenta Logto cliente y otra de administración ya vinculadas, además de un usuario no provisionado. No inferir el `sub` a partir del correo ni elevar roles por claims de Google.
 6. Mantener el formulario tradicional; la opción OIDC se habilita mediante feature/config una vez que pase staging.
 
@@ -95,7 +95,7 @@
 **Riesgo:** medio-alto para cuentas con permisos administrativos.
 
 - [ ] Exigir MFA a `admin` y `remittance_manager`, con flujo de recuperación verificado y cuenta break-glass sellada/monitorizada.
-- [ ] Aumentar entropía de códigos de recuperación y proteger sus hashes con algoritmo/clave adecuados.
+- [~] Aumentar entropía de códigos de recuperación y proteger sus hashes con algoritmo/clave adecuados. *(Entropía subida a 64 bits por código en rama; SHA-256 se mantiene por ser suficiente para códigos aleatorios de alta entropía. Compatibilidad con códigos legacy probada; pendiente consumo atómico ante solicitudes concurrentes.)*
 - [ ] Consumir código de recuperación y desafío 2FA bajo bloqueo/transacción condicional; añadir prueba de dos solicitudes simultáneas con el mismo código.
 - [ ] Probar que una contraseña cambiada/revocación de usuario invalida sesiones existentes o fuerza rotación.
 - [ ] Registrar auditoría de cambios de rol, suspensión, pagos, descargas KYC y configuración con actor/resultado; no registrar secretos ni contenido completo de documentos.

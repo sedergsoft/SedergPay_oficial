@@ -580,6 +580,7 @@ final class AuthController extends Controller
 
     public function actionOidcStart(): void
     {
+        $this->throttle('oidc_start', 30, 60);
         if (!in_array(getenv('SEDERG_AUTH_MODE'), ['production', 'hybrid'], true)) {
             throw new ForbiddenHttpException('OIDC BFF flow is only available in production or hybrid mode');
         }
@@ -624,6 +625,7 @@ final class AuthController extends Controller
 
     public function actionOidcCallback(): void
     {
+        $this->throttle('oidc_callback', 30, 60);
         if (!in_array(getenv('SEDERG_AUTH_MODE'), ['production', 'hybrid'], true)) {
             throw new ForbiddenHttpException('OIDC BFF flow is only available in production or hybrid mode');
         }
