@@ -40,6 +40,7 @@ if ($redisHost !== '' && class_exists('\\yii\\redis\\Cache')) {
     $cacheConfig = [
         'class' => 'yii\\redis\\Cache',
         'redis' => [
+            'class' => 'yii\\redis\\Connection',
             'hostname' => $redisHost,
             'port' => (int) (getenv('SEDERG_REDIS_PORT') ?: 6379),
             'database' => (int) (getenv('SEDERG_REDIS_DB') ?: 0),
