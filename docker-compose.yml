@@ -75,7 +75,7 @@ services:
       - sederg_private_data:/var/lib/sederg-private
     command: ["php","yii","serve","0.0.0.0:8080","--docroot=web"]
   clamav:
-    image: clamav/clamav:stable
+    image: clamav/clamav:stable@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
     restart: unless-stopped
     volumes: [clamav_database:/var/lib/clamav]
     healthcheck:
@@ -95,7 +95,7 @@ services:
     command: ["sh","-c","while true; do php yii rates/update || echo 'Exchange-rate refresh failed' >&2; sleep 21600; done"]
     restart: unless-stopped
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     restart: unless-stopped
     environment:
       POSTGRES_DB: sederg_pay
@@ -110,7 +110,7 @@ services:
       timeout: 5s
       retries: 20
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     ports: ["6379:6379"]
     volumes: [sederg_redis_data:/data]
 volumes:

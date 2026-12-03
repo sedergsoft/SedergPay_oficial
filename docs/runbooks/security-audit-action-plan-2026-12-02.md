@@ -102,7 +102,7 @@
 - [x] Aumentar entropía de códigos de recuperación y proteger sus hashes con algoritmo/clave adecuados. *(64 bits por código, SHA-256 suficiente para alta entropía; compatibilidad con códigos legacy probada.)*
 - [~] Consumir código de recuperación y desafío 2FA bajo bloqueo/transacción condicional; añadir prueba de dos solicitudes simultáneas con el mismo código. *(Código aplicado en rama: desafío 2FA es single-use atómico; consumo de recovery code re-lee la fila del usuario con `FOR UPDATE` dentro de la transacción y revalida antes de actualizar. Pendiente prueba de concurrencia real en staging/Postgres.)*
 - [~] Probar que una contraseña cambiada/revocación de usuario invalida sesiones existentes o fuerza rotación. *(Código aplicado en rama: `auth_version` en `users`, incluido en cookie de sesión local y validado en `UserAuthenticator`; se incrementa en reset/cambio de contraseña, suspensión y cambio de rol. Pendiente migración en prod/staging y prueba E2E.)*
-- [ ] Registrar auditoría de cambios de rol, suspensión, pagos, descargas KYC y configuración con actor/resultado; no registrar secretos ni contenido completo de documentos.
+- [~] Registrar auditoría de cambios de rol, suspensión, pagos, descargas KYC y configuración con actor/resultado; no registrar secretos ni contenido completo de documentos. *(Aplicado en rama: auditoría existente en rol/config/KYC descargas; añadido `admin.user.status_changed`, `payment.deposit_created`, `payment.deposit_confirmed_simulated`, `payment.webhook.yookassa`. Pendiente revisar cobertura en todos los flujos de pago/remesa y verificar en staging.)*
 
 ## Fase 6 — KYC, pagos y contenedores
 
@@ -111,7 +111,7 @@
 - [x] Limitar dimensiones/píxeles de imágenes **antes** de GD decode; limitar memoria, CPU y timeout del proceso de saneamiento. *(Código aplicado en rama: `KycDocumentSecurity` valida dimensiones/píxeles con `getimagesize` antes de `imagecreatefrom*`; pendiente staging/deploy y límites de proceso/runtime.)*
 - Sustituir la sanitización PDF basada en regex por parser/re-escritura mantenida; dejar escáner ClamAV como defensa adicional, no como sanitizador.
 - [~] Ejecutar backend como usuario no-root; reemplazar `php yii serve` por PHP-FPM/runtime de producción; definir límites y healthchecks de proceso. *(Código aplicado en rama: imagen `php:8.3-fpm`+nginx, entrypoint, pool/conf nginx non-root, compose producción ejecuta backend/rate-updater como UID 10001 y comando php-fpm+nginx; dev conserva `php yii serve` por bind-mount. Pendiente validar build/deploy en staging y ajustar límites de workers/proceso según carga.)*
-- Fijar imágenes Docker a versiones/digests probados y actualizar mediante cambios revisables.
+- [~] Fijar imágenes Docker a versiones/digests probados y actualizar mediante cambios revisables. *(Compose fijado por digest para postgres/redis/caddy/clamav; pendiente fijar digests de bases Dockerfile php-fpm/composer y política de actualización.)*
 - Revisar que simulator/sandbox no confirme operaciones reales por flag de entorno; mantenerlo deshabilitado en producción con fondos reales.
 
 ## Fase 7 — Auditoría, CI y despliegues

@@ -9,6 +9,7 @@ use app\Infrastructure\Payment\YooKassa\YooKassaConfig;
 use app\Infrastructure\Payment\YooKassa\YooKassaIpAllowlist;
 use app\Infrastructure\Payment\YooKassa\YooKassaTransientException;
 use app\Infrastructure\Payment\YooKassaWebhookProcessor;
+use app\Infrastructure\Security\AuditLog;
 use app\Infrastructure\Security\RateLimiter;
 use DomainException;
 use Yii;
@@ -101,6 +102,18 @@ final class WebhookController extends Controller
         if (in_array($result['outcome'], ['rejected'], true)) {
             Yii::warning('YooKassa webhook rejected: ' . $result['outcome'], __METHOD__);
         }
+
+        $eventType = is_string($event['event'] ?? null) ? $event['event'] : 'unknown';
+        $objectId = is_array($event['object'] ?? null) && is_string($event['object']['id'] ?? null) ? $event['object']['id'] : null;
+        (new AuditLog(Yii::$app->db))->insert(
+            action: 'payment.webhook.yookassa',
+            entityType: 'payment_webhook',
+            actorUserId: null,
+            entityId: $objectId,
+            ipAddress: Yii::$app->request->userIP,
+            userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+            afterData: ['outcome' => $result['outcome'], 'event' => $eventType],
+        );
 
         return [
             'status' => 'ok',

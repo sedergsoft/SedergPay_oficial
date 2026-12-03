@@ -533,6 +533,7 @@ final class AdminController extends Controller
     public function actionUserToggle(string $publicId): array
     {
         $auth = new UserAuthenticator(Yii::$app->db);
+        $actorId = $auth->userId();
         $auth->requireRole('admin');
         if (!preg_match('/^[0-9a-f-]{36}$/i', $publicId)) {
             throw new BadRequestHttpException('Invalid user identifier');
@@ -549,13 +550,24 @@ final class AdminController extends Controller
             throw new ForbiddenHttpException('Cannot change the status of an administrator account');
         }
 
-        $newStatus = ($user['status'] === 'active') ? 'suspended' : 'active';
+        $before = (string) ($user['status'] ?? 'active');
+        $newStatus = $before === 'active' ? 'suspended' : 'active';
         Yii::$app->db->createCommand()
             ->update('{{%users}}', [
                 'status' => $newStatus,
                 'auth_version' => new \yii\db\Expression('COALESCE(auth_version, 1) + 1'),
             ], ['public_id' => $publicId])
             ->execute();
+        (new AuditLog(Yii::$app->db))->insert(
+            action: 'admin.user.status_changed',
+            entityType: 'user',
+            actorUserId: $actorId,
+            entityId: $publicId,
+            ipAddress: Yii::$app->request->userIP,
+            userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+            beforeData: ['status' => $before],
+            afterData: ['status' => $newStatus],
+        );
 
         return ['public_id' => $publicId, 'status' => $newStatus];
     }

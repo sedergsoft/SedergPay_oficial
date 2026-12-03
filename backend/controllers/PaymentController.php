@@ -6,6 +6,7 @@ namespace app\controllers;
 
 use app\Infrastructure\Payment\SimulatedPaymentRepository;
 use app\Infrastructure\Auth\UserAuthenticator;
+use app\Infrastructure\Security\AuditLog;
 use Yii;
 use yii\filters\ContentNegotiator;
 use yii\web\BadRequestHttpException;
@@ -88,6 +89,15 @@ final class PaymentController extends Controller
             }
             throw $exception;
         }
+        (new AuditLog(Yii::$app->db))->insert(
+            action: 'payment.deposit_created',
+            entityType: 'deposit_request',
+            actorUserId: $userId,
+            entityId: $depositId,
+            ipAddress: Yii::$app->request->userIP,
+            userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+            afterData: ['remittance_public_id' => $publicId, 'provider' => 'simulator', 'status' => 'pending'],
+        );
         Yii::$app->response->statusCode = 201;
         return $response;
     }
@@ -180,6 +190,15 @@ final class PaymentController extends Controller
         } catch (\Throwable $exception) {
             Yii::warning('Deposit confirmed notification failed: ' . $exception->getMessage(), __METHOD__);
         }
+        (new AuditLog(Yii::$app->db))->insert(
+            action: 'payment.deposit_confirmed_simulated',
+            entityType: 'deposit_request',
+            actorUserId: $userId,
+            entityId: $publicId,
+            ipAddress: Yii::$app->request->userIP,
+            userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+            afterData: ['status' => 'confirmed', 'remittance_status' => 'compliance_review', 'simulated' => true],
+        );
         return ['public_id' => $publicId, 'status' => 'confirmed', 'remittance_status' => 'compliance_review'];
     }
 
