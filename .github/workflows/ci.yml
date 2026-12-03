@@ -29,6 +29,9 @@ jobs:
       - name: Install PHP dependencies
         working-directory: backend
         run: composer install --no-interaction --prefer-dist
+      - name: Audit PHP dependencies
+        working-directory: backend
+        run: composer audit --no-interaction
       - name: PHP syntax check
         run: |
           find backend -path backend/vendor -prune -o -name '*.php' -type f -print0 | xargs -0 -n1 php -l
@@ -160,6 +163,9 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+      - name: Audit frontend dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev
       - name: Run frontend unit tests
         working-directory: frontend
         run: npm test
