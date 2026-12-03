@@ -76,6 +76,8 @@
 4. Ensayar migraciones, creación de usuario, pagos sandbox, tareas programadas, callbacks y rollback con el nuevo rol.
 5. En producción, crear rol runtime sin borrar el anterior; cambiar `SEDERG_DB_USER/PASSWORD`, desplegar, verificar métricas y mantener rollback temporal protegido. Revocar privilegios del rol anterior solo tras ventana estable.
 
+**Artefacto en rama:** `deploy/postgres-least-privilege.sql` (plantilla idempotente para crear `sederg_runtime`/`sederg_migrator`, DML runtime, `CREATE` solo migrador y default privileges). **No ejecutada**; requiere backup, staging y rollback antes de usarla en producción.
+
 **Criterio de aceptación:** consulta de roles confirma runtime no superuser; suite de endpoints y migraciones pasa con roles separados; restauración/rollback probado.
 
 ## Fase 4 — IP de cliente, rate limits y webhooks
