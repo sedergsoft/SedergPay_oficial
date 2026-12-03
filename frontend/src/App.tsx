@@ -628,7 +628,7 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
       <aside className="auth-aside" aria-label="SEDERG_PAY">
         <div className="auth-aside-top">
           <div className="auth-brand" aria-label="SEDERG_PAY">
-            <Logo variant="full" theme="auto" size={44} />
+            <Logo variant="full" theme="auto" size={57} />
           </div>
           <h1>{text('auth.heroTitle')} <span className="accent">{text('auth.heroAccent')}</span></h1>
           <p className="auth-aside-lead">{text('auth.heroLead')}</p>
