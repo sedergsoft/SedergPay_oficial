@@ -620,20 +620,68 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
     finally { setLocalBusy(false); }
   };
 
-  return <main className="shell narrow"><ToastHost /><Header language={language} onLanguageChange={onLanguageChange} theme={theme} onThemeChange={onThemeChange} /><RateTicker /><section className="auth-card card">
-    <button className="back-link" type="button" onClick={onBack}>{text('common.backHome')}</button>
-    <div className="eyebrow">{text('auth.secure')}</div>
-    <h1>{authMode === 'forgot' ? text('auth.forgotPasswordTitle') : authMode === 'reset' ? text('auth.resetPasswordTitle') : authMode === 'register' ? text('auth.create') : text('auth.welcome')}</h1>
-    <p className="muted">{authMode === 'forgot' ? text('auth.forgotPasswordHint') : authMode === 'reset' ? text('auth.resetPasswordHint') : isDevelopmentAuth ? text('auth.description') : text('auth.oidcDescription')}</p>
-    {showTraditionalAuth && (authMode === 'login' || authMode === 'register') && !twoFactor && <div className="tabs"><button className={authMode === 'login' ? 'tab active' : 'tab'} onClick={() => { setAuthMode('login'); setMode('login'); setLocalMessage(''); }}>{text('common.login')}</button><button className={authMode === 'register' ? 'tab active' : 'tab'} onClick={() => { setAuthMode('register'); setMode('register'); setLocalMessage(''); }}>{text('common.register')}</button></div>}
-    {(isOidcMode || isHybridAuth) && authMode !== 'reset' && <div className="notice-box notice-info" role="status">
-      <Icon name="shield" />
-      <div>
-        <strong>Inicio de sesión seguro</strong>
-        <p className="muted" style={{ margin: '4px 0 0' }}>Usa Logto para entrar con tu cuenta, correo/contraseña de Logto o Google.</p>
-      </div>
-      <button type="button" style={{ marginTop: 12 }} onClick={() => { const base = getApiBase(); window.location.href = `${base}/api/v1/auth/oidc/start`; }}>Continuar con Logto / Google</button>
-    </div>}
+  const authTitle = authMode === 'forgot' ? text('auth.forgotPasswordTitle') : authMode === 'reset' ? text('auth.resetPasswordTitle') : authMode === 'register' ? text('auth.create') : text('auth.welcome');
+  const authLead = authMode === 'forgot' ? text('auth.forgotPasswordHint') : authMode === 'reset' ? text('auth.resetPasswordHint') : (isDevelopmentAuth ? text('auth.description') : text('auth.oidcDescription'));
+
+  return <main className="auth-page"><ToastHost />
+    <div className="auth-shell">
+      <aside className="auth-aside" aria-label="SEDERG_PAY">
+        <div className="auth-aside-top">
+          <div className="auth-brand" aria-label="SEDERG_PAY">
+            <div className="auth-brand-mark">S</div>
+            <div className="auth-brand-name">SEDERG<span>_PAY</span></div>
+          </div>
+          <h1>{text('auth.heroTitle')} <span className="accent">{text('auth.heroAccent')}</span></h1>
+          <p className="auth-aside-lead">{text('auth.heroLead')}</p>
+          <ul className="auth-trust">
+            <li><span className="auth-trust-icon"><Icon name="shield" /></span><span>{text('auth.trustSecurity')}</span></li>
+            <li><span className="auth-trust-icon"><Icon name="check" /></span><span>{text('auth.trustTraceable')}</span></li>
+            <li><span className="auth-trust-icon"><Icon name="lock" /></span><span>{text('auth.trustSupport')}</span></li>
+          </ul>
+        </div>
+        <div className="auth-aside-bottom">
+          <div className="auth-aside-stat"><strong>{text('auth.secureConnection')}</strong><span>TLS / CSRF / OIDC</span></div>
+        </div>
+      </aside>
+
+      <section className="auth-main">
+        <div className="auth-main-top">
+          <button className="back-link" type="button" onClick={onBack}>{text('common.backHome')}</button>
+          <div className="auth-top-actions">
+            <select className="auth-lang-select" value={language} onChange={(e) => onLanguageChange(e.target.value as Language)} aria-label={text('common.language')}>
+              <option value="es">ES</option>
+              <option value="ru">RU</option>
+            </select>
+            <button type="button" className="auth-theme-btn" onClick={() => onThemeChange(toggleMode(theme))} aria-label={text('common.themeToggle')} title={text('common.themeToggle')}>
+              <span aria-hidden="true" style={{ fontSize: '1rem', lineHeight: 1 }}>{themeById(theme).mode === 'dark' ? '☀' : '☾'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="auth-form-wrap">
+          <div className="auth-form-header">
+            <div className="eyebrow"><Icon name="shield" /> {text('auth.secure')}</div>
+            <h2>{authTitle}</h2>
+            <p>{authLead}</p>
+          </div>
+
+          {showTraditionalAuth && (authMode === 'login' || authMode === 'register') && !twoFactor && <div className="tabs"><button className={authMode === 'login' ? 'tab active' : 'tab'} onClick={() => { setAuthMode('login'); setMode('login'); setLocalMessage(''); }}>{text('common.login')}</button><button className={authMode === 'register' ? 'tab active' : 'tab'} onClick={() => { setAuthMode('register'); setMode('register'); setLocalMessage(''); }}>{text('common.register')}</button></div>}
+
+          {(isOidcMode || isHybridAuth) && authMode !== 'reset' && !twoFactor && <div className="auth-oidc">
+            <div className="auth-oidc-head">
+              <div className="auth-oidc-icon"><Icon name="shield" /></div>
+              <div>
+                <strong>{text('auth.continueWithLogto')}</strong>
+                <p>{text('auth.oidcDescription')}</p>
+              </div>
+            </div>
+            <button type="button" className="auth-oidc-btn" onClick={() => { const base = getApiBase(); window.location.href = `${base}/api/v1/auth/oidc/start`; }}>
+              <span className="oidc-dot" aria-hidden="true" />
+              {text('auth.continueWithLogto')}
+            </button>
+          </div>}
+
+          {(isOidcMode || isHybridAuth) && showTraditionalAuth && authMode !== 'reset' && !twoFactor && (authMode === 'login' || authMode === 'register') && <div className="auth-divider">{text('auth.orContinueWith')}</div>}
     {activationState === 'activating' && <div className="activation-panel"><span className="activation-spinner" /><strong>{text('auth.activating')}</strong><p>{text('auth.verifyingLink')}</p></div>}
     {activationState === 'error' && <div className="notice-box notice-error" role="alert"><Icon name="alert-circle"/><strong>{text('auth.invalidLink')}</strong></div>}
     {verificationEmail && activationState === 'idle' && <div className="verification-panel"><div className="notice-box notice-info" role="status">{notification || <>{text('auth.verificationSent')} <strong>{verificationEmail}</strong>. {text('auth.checkInbox')}</>}</div><p className="muted">{text('auth.openActivationLink')}</p><button type="button" className="secondary" disabled={effectiveBusy} onClick={() => void run(async () => { await api.resendVerification(verificationEmail); setNotification(text('auth.resent')); })}>{text('auth.resendLink')}</button></div>}
@@ -702,6 +750,11 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
 
     {notification && !verificationEmail && activationState !== 'success' && <div className="notice-box notice-success" role="status"><Icon name="check"/><strong style={{ wordBreak: 'break-word' }}>{notification}</strong></div>}
     {showMessage && <Alert text={showMessage} />}
+          <div className="auth-secure-note"><Icon name="lock" /> {text('auth.secureConnection')}</div>
+        </div>
+      </section>
+    </div>
+
     {verifyPrompt && <div className="details-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { setVerifyPrompt(null); setVerifyNotice(''); } }}>
       <section className="details-modal card" role="dialog" aria-modal="true" aria-labelledby="verify-required-title">
         <div className="section-heading details-modal-heading">
@@ -732,7 +785,7 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
         {verifyNotice && <div className="notice-box notice-success" role="status"><Icon name="check"/><strong style={{ wordBreak: 'break-word' }}>{verifyNotice}</strong></div>}
       </section>
     </div>}
-  </section></main>;
+  </main>;
 }
 
 function ProfilePanel({userId,run}:{userId:string;run:(action:()=>Promise<void>)=>Promise<void>}){
