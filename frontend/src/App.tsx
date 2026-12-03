@@ -647,10 +647,7 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
         <div className="auth-main-top">
           <button className="back-link" type="button" onClick={onBack}>{text('common.backHome')}</button>
           <div className="auth-top-actions">
-            <div className="auth-lang-switch" role="group" aria-label={text('common.language')}>
-              <button type="button" className={language === 'es' ? 'active' : ''} onClick={() => onLanguageChange('es')}>ES</button>
-              <button type="button" className={language === 'ru' ? 'active' : ''} onClick={() => onLanguageChange('ru')}>RU</button>
-            </div>
+            <LanguageSwitch language={language} onChange={onLanguageChange} />
             <button type="button" className="auth-theme-btn" onClick={() => onThemeChange(toggleMode(theme))} aria-label={text('common.themeToggle')} title={text('common.themeToggle')}>
               <span aria-hidden="true" style={{ fontSize: '1rem', lineHeight: 1 }}>{themeById(theme).mode === 'dark' ? '☀' : '☾'}</span>
             </button>
@@ -666,21 +663,6 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
 
           {showTraditionalAuth && (authMode === 'login' || authMode === 'register') && !twoFactor && <div className="tabs"><button className={authMode === 'login' ? 'tab active' : 'tab'} onClick={() => { setAuthMode('login'); setMode('login'); setLocalMessage(''); }}>{text('common.login')}</button><button className={authMode === 'register' ? 'tab active' : 'tab'} onClick={() => { setAuthMode('register'); setMode('register'); setLocalMessage(''); }}>{text('common.register')}</button></div>}
 
-          {(isOidcMode || isHybridAuth) && authMode !== 'reset' && !twoFactor && <div className="auth-oidc">
-            <div className="auth-oidc-head">
-              <div className="auth-oidc-icon"><Icon name="shield" /></div>
-              <div>
-                <strong>{text('auth.continueWithLogto')}</strong>
-                <p>{text('auth.oidcDescription')}</p>
-              </div>
-            </div>
-            <button type="button" className="auth-oidc-btn" onClick={() => { const base = getApiBase(); window.location.href = `${base}/api/v1/auth/oidc/start`; }}>
-              <span className="oidc-dot" aria-hidden="true" />
-              {text('auth.continueWithLogto')}
-            </button>
-          </div>}
-
-          {(isOidcMode || isHybridAuth) && showTraditionalAuth && authMode !== 'reset' && !twoFactor && (authMode === 'login' || authMode === 'register') && <div className="auth-divider">{text('auth.orContinueWith')}</div>}
     {activationState === 'activating' && <div className="activation-panel"><span className="activation-spinner" /><strong>{text('auth.activating')}</strong><p>{text('auth.verifyingLink')}</p></div>}
     {activationState === 'error' && <div className="notice-box notice-error" role="alert"><Icon name="alert-circle"/><strong>{text('auth.invalidLink')}</strong></div>}
     {verificationEmail && activationState === 'idle' && <div className="verification-panel"><div className="notice-box notice-info" role="status">{notification || <>{text('auth.verificationSent')} <strong>{verificationEmail}</strong>. {text('auth.checkInbox')}</>}</div><p className="muted">{text('auth.openActivationLink')}</p><button type="button" className="secondary" disabled={effectiveBusy} onClick={() => void run(async () => { await api.resendVerification(verificationEmail); setNotification(text('auth.resent')); })}>{text('auth.resendLink')}</button></div>}
