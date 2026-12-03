@@ -551,7 +551,10 @@ final class AdminController extends Controller
 
         $newStatus = ($user['status'] === 'active') ? 'suspended' : 'active';
         Yii::$app->db->createCommand()
-            ->update('{{%users}}', ['status' => $newStatus], ['public_id' => $publicId])
+            ->update('{{%users}}', [
+                'status' => $newStatus,
+                'auth_version' => new \yii\db\Expression('COALESCE(auth_version, 1) + 1'),
+            ], ['public_id' => $publicId])
             ->execute();
 
         return ['public_id' => $publicId, 'status' => $newStatus];
@@ -588,7 +591,10 @@ final class AdminController extends Controller
 
         $before = (string) $user['role'];
         Yii::$app->db->createCommand()
-            ->update('{{%users}}', ['role' => $role], ['public_id' => $publicId])
+            ->update('{{%users}}', [
+                'role' => $role,
+                'auth_version' => new \yii\db\Expression('COALESCE(auth_version, 1) + 1'),
+            ], ['public_id' => $publicId])
             ->execute();
         (new AuditLog(Yii::$app->db))->insert(
             action: 'admin.user.role_changed',

@@ -101,7 +101,7 @@
 - [~] Exigir MFA a `admin` y `remittance_manager`, con flujo de recuperación verificado y cuenta break-glass sellada/monitorizada. *(Código aplicado en rama: `UserAuthenticator::requireAnyRole` rechaza cuentas privilegiadas sin 2FA confirmada cuando `SEDERG_REQUIRE_ADMIN_MFA=1`; passthrough en compose/env examples. Flag en 0 por defecto para evitar lockout; pendiente enrolar admins/gestores, crear cuenta break-glass sellada y activar el flag en prod.)*
 - [x] Aumentar entropía de códigos de recuperación y proteger sus hashes con algoritmo/clave adecuados. *(64 bits por código, SHA-256 suficiente para alta entropía; compatibilidad con códigos legacy probada.)*
 - [~] Consumir código de recuperación y desafío 2FA bajo bloqueo/transacción condicional; añadir prueba de dos solicitudes simultáneas con el mismo código. *(Código aplicado en rama: desafío 2FA es single-use atómico; consumo de recovery code re-lee la fila del usuario con `FOR UPDATE` dentro de la transacción y revalida antes de actualizar. Pendiente prueba de concurrencia real en staging/Postgres.)*
-- [ ] Probar que una contraseña cambiada/revocación de usuario invalida sesiones existentes o fuerza rotación.
+- [~] Probar que una contraseña cambiada/revocación de usuario invalida sesiones existentes o fuerza rotación. *(Código aplicado en rama: `auth_version` en `users`, incluido en cookie de sesión local y validado en `UserAuthenticator`; se incrementa en reset/cambio de contraseña, suspensión y cambio de rol. Pendiente migración en prod/staging y prueba E2E.)*
 - [ ] Registrar auditoría de cambios de rol, suspensión, pagos, descargas KYC y configuración con actor/resultado; no registrar secretos ni contenido completo de documentos.
 
 ## Fase 6 — KYC, pagos y contenedores

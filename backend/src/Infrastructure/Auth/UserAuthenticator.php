@@ -41,9 +41,9 @@ final class UserAuthenticator
         }
 
         if ($authMode === 'hybrid') {
-            $localPublicId = $this->localSessionPublicId();
-            if ($localPublicId !== null) {
-                $id = $this->findByPublicId($localPublicId);
+            $localSession = $this->localSessionPublicId();
+            if ($localSession !== null) {
+                $id = $this->findByPublicId($localSession['public_id'], $localSession['av']);
                 if ($id === null) {
                     throw new ForbiddenHttpException('Authenticated local user was not found');
                 }
@@ -122,7 +122,8 @@ final class UserAuthenticator
         }
     }
 
-    private function localSessionPublicId(): ?string
+    /** @return array{public_id:string,av:int}|null */
+    private function localSessionPublicId(): ?array
     {
         $encoded = trim((string) Yii::$app->request->cookies->getValue('sederg_local_session'));
         if ($encoded === '') {
@@ -151,7 +152,8 @@ final class UserAuthenticator
         if ($iat < time() - 7 * 24 * 3600) {
             return null;
         }
-        return $data['public_id'];
+        $av = is_int($data['av'] ?? null) ? $data['av'] : 1;
+        return ['public_id' => $data['public_id'], 'av' => $av];
     }
 
     public function enforceLocalSessionCsrfProtection(): void
@@ -182,15 +184,21 @@ final class UserAuthenticator
         }
     }
 
-    private function findByPublicId(string $publicId): ?int
+    private function findByPublicId(string $publicId, ?int $expectedAuthVersion = null): ?int
     {
-        $id = $this->db->createCommand(
-            'SELECT id FROM {{%users}}
+        $row = $this->db->createCommand(
+            'SELECT id, COALESCE(auth_version, 1) AS auth_version FROM {{%users}}
              WHERE public_id = :public_id AND status = :status
                AND email_verified_at IS NOT NULL AND deleted_at IS NULL LIMIT 1',
             [':public_id' => $publicId, ':status' => 'active']
-        )->queryScalar();
-        return $id === false ? null : (int) $id;
+        )->queryOne();
+        if ($row === false) {
+            return null;
+        }
+        if ($expectedAuthVersion !== null && (int) ($row['auth_version'] ?? 1) !== $expectedAuthVersion) {
+            return null;
+        }
+        return (int) $row['id'];
     }
 
     /**

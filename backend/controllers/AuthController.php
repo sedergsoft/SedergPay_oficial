@@ -49,7 +49,7 @@ final class AuthController extends Controller
         $email = strtolower(trim($payload['email']));
         $user = Yii::$app->db->createCommand(
             'SELECT u.id, u.public_id, u.email, u.password_hash, u.role, u.status, u.email_verified_at,
-                    u.two_factor_enabled, u.two_factor_confirmed_at,
+                    u.two_factor_enabled, u.two_factor_confirmed_at, COALESCE(u.auth_version, 1) AS auth_version,
                     p.first_name, p.last_name
              FROM {{%users}} u
              LEFT JOIN {{%user_profiles}} p ON p.user_id = u.id
@@ -92,7 +92,7 @@ final class AuthController extends Controller
         }
 
         $this->completeLogin((int) $user['id']);
-        $this->setLocalSessionCookie((string) $user['public_id']);
+        $this->setLocalSessionCookie((string) $user['public_id'], (int) ($user['auth_version'] ?? 1));
         return $this->publicUser($user);
     }
 
@@ -113,7 +113,7 @@ final class AuthController extends Controller
 
         $row = Yii::$app->db->createCommand(
             "SELECT c.id, c.user_id, u.public_id, u.email, u.role, u.status, u.two_factor_secret, u.two_factor_recovery_codes,
-                    u.email_verified_at, p.first_name, p.last_name
+                    u.email_verified_at, COALESCE(u.auth_version, 1) AS auth_version, p.first_name, p.last_name
              FROM {{%user_auth_challenges}} c
              INNER JOIN {{%users}} u ON u.id = c.user_id
              LEFT JOIN {{%user_profiles}} p ON p.user_id = u.id
@@ -175,7 +175,7 @@ final class AuthController extends Controller
             throw $e;
         }
 
-        $this->setLocalSessionCookie((string) $row['public_id']);
+        $this->setLocalSessionCookie((string) $row['public_id'], (int) ($row['auth_version'] ?? 1));
         return $this->publicUser($row);
     }
 
@@ -357,6 +357,7 @@ final class AuthController extends Controller
             Yii::$app->db->createCommand()->update('{{%password_reset_tokens}}', ['consumed_at' => $now], ['id' => $token['id']])->execute();
             Yii::$app->db->createCommand()->update('{{%users}}', [
                 'password_hash' => Yii::$app->security->generatePasswordHash($payload['password']),
+                'auth_version' => new \yii\db\Expression('COALESCE(auth_version, 1) + 1'),
             ], ['id' => $user['id']])->execute();
             $transaction->commit();
         } catch (\Throwable $e) {
@@ -528,13 +529,20 @@ final class AuthController extends Controller
         Yii::$app->response->headers->add('Set-Cookie', implode('; ', $parts));
     }
 
-    private function setLocalSessionCookie(string $publicId): void
+    private function setLocalSessionCookie(string $publicId, ?int $authVersion = null): void
     {
         $mode = (string) getenv('SEDERG_AUTH_MODE');
         if (!in_array($mode, ['development', 'hybrid'], true)) {
             return;
         }
-        $payload = json_encode(['public_id' => $publicId, 'iat' => time()], JSON_UNESCAPED_SLASHES);
+        if ($authVersion === null) {
+            $av = Yii::$app->db->createCommand(
+                'SELECT COALESCE(auth_version, 1) FROM {{%users}} WHERE public_id = :pid AND deleted_at IS NULL LIMIT 1',
+                [':pid' => $publicId]
+            )->queryScalar();
+            $authVersion = $av !== false ? (int) $av : 1;
+        }
+        $payload = json_encode(['public_id' => $publicId, 'iat' => time(), 'av' => $authVersion], JSON_UNESCAPED_SLASHES);
         $payload = is_string($payload) ? $payload : '{}';
         $signature = hash_hmac('sha256', $payload, (string) (getenv('SEDERG_COOKIE_KEY') ?: 'local-development-only'));
         $value = rtrim(strtr(base64_encode($payload . '.' . $signature), '+/', '-_'), '=');
@@ -552,7 +560,8 @@ final class AuthController extends Controller
         $this->ensureCsrfCookie($secure);
     }
 
-    private function localSessionPublicId(): ?string
+    /** @return array{public_id:string,av:int}|null */
+    private function localSessionPublicId(): ?array
     {
         $mode = (string) getenv('SEDERG_AUTH_MODE');
         if (!in_array($mode, ['development', 'hybrid'], true)) {
@@ -585,7 +594,8 @@ final class AuthController extends Controller
         if ($iat < time() - 7 * 24 * 3600) {
             return null;
         }
-        return $data['public_id'];
+        $av = is_int($data['av'] ?? null) ? $data['av'] : 1;
+        return ['public_id' => $data['public_id'], 'av' => $av];
     }
 
     public function actionOidcStart(): void
@@ -822,9 +832,9 @@ final class AuthController extends Controller
 
     public function actionMe(): array
     {
-        $localPublicId = $this->localSessionPublicId();
-        $userId = $localPublicId !== null
-            ? $this->findLocalUserIdByPublicId($localPublicId)
+        $localSession = $this->localSessionPublicId();
+        $userId = $localSession !== null
+            ? $this->findLocalUserIdByPublicId($localSession['public_id'], $localSession['av'])
             : (new UserAuthenticator(Yii::$app->db))->userId();
 
         $user = Yii::$app->db->createCommand(
@@ -844,17 +854,17 @@ final class AuthController extends Controller
         return $this->publicUser($user);
     }
 
-    private function findLocalUserIdByPublicId(string $publicId): int
+    private function findLocalUserIdByPublicId(string $publicId, int $expectedAuthVersion): int
     {
-        $id = Yii::$app->db->createCommand(
-            'SELECT id FROM {{%users}} WHERE public_id = :public_id AND status = :status
+        $row = Yii::$app->db->createCommand(
+            'SELECT id, COALESCE(auth_version, 1) AS auth_version FROM {{%users}} WHERE public_id = :public_id AND status = :status
                AND email_verified_at IS NOT NULL AND deleted_at IS NULL LIMIT 1',
             [':public_id' => $publicId, ':status' => 'active']
-        )->queryScalar();
-        if ($id === false) {
+        )->queryOne();
+        if ($row === false || (int) ($row['auth_version'] ?? 1) !== $expectedAuthVersion) {
             throw new ForbiddenHttpException('Authenticated local user was not found');
         }
-        return (int) $id;
+        return (int) $row['id'];
     }
 
     private function completeLogin(int $userId): void

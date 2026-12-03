@@ -81,6 +81,7 @@ final class SecurityController extends Controller
 
         Yii::$app->db->createCommand()->update('{{%users}}', [
             'password_hash' => Yii::$app->security->generatePasswordHash($payload['new_password']),
+            'auth_version' => new \yii\db\Expression('COALESCE(auth_version, 1) + 1'),
         ], ['id' => $userId])->execute();
 
         return ['changed' => true];
