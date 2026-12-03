@@ -648,9 +648,7 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
           <button className="back-link" type="button" onClick={onBack}>{text('common.backHome')}</button>
           <div className="auth-top-actions">
             <LanguageSwitch language={language} onChange={onLanguageChange} />
-            <button type="button" className="auth-theme-btn" onClick={() => onThemeChange(toggleMode(theme))} aria-label={text('common.themeToggle')} title={text('common.themeToggle')}>
-              <span aria-hidden="true" style={{ fontSize: '1rem', lineHeight: 1 }}>{themeById(theme).mode === 'dark' ? '☀' : '☾'}</span>
-            </button>
+            <ThemeToggle theme={theme} onChange={onThemeChange} />
           </div>
         </div>
 
