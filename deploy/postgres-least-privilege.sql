@@ -73,6 +73,15 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_role" IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_role" IN SCHEMA public
     GRANT EXECUTE ON FUNCTIONS TO :"runtime_role";
 
+-- Yii2 migration history table must be writable by the migrator role.
+-- Safe to run repeatedly.
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.migration TO %I', :'migrator_role')
+WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'migration')
+\gexec
+SELECT format('ALTER TABLE public.migration OWNER TO %I', :'migrator_role')
+WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'migration')
+\gexec
+
 -- NOTE: existing tables remain owned by the current role. Future migrations
 -- that ALTER those tables must run as the owner (or ownership must be
 -- transferred in a planned maintenance window). Ownership transfer is
