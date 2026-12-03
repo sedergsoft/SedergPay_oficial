@@ -640,8 +640,12 @@ final class AuthController extends Controller
         }
 
         $cache = Yii::$app->has('cache') ? Yii::$app->cache : null;
-        $data = $cache ? $cache->get('oidc_bff:' . $state) : false;
-        if ($cache) {
+        $data = false;
+        if ($cache !== null) {
+            // Atomic single-use guard: only the first callback for a state may
+            // proceed, even under concurrent replay attempts.
+            $fresh = $cache->add('oidc_bff_used:' . $state, 1, 600);
+            $data = $fresh ? $cache->get('oidc_bff:' . $state) : false;
             $cache->delete('oidc_bff:' . $state);
         }
         if (!is_array($data) || !isset($data['nonce'], $data['verifier'])) {
