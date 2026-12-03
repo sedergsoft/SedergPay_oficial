@@ -89,6 +89,15 @@ final class AuditLog
      */
     public function verifyIntegrity(): bool
     {
+        $report = $this->inspectIntegrity();
+        return $report['ok'] === true;
+    }
+
+    /**
+     * @return array{ok:bool,total:int,chained:int,legacy:int,first_bad_id:?int,reason:?string}
+     */
+    public function inspectIntegrity(): array
+    {
         $rows = $this->db->createCommand(
             'SELECT id, previous_hash, hash_chain, action, entity_type, entity_id,
                     actor_user_id, ip_address, user_agent, correlation_id,
@@ -98,32 +107,63 @@ final class AuditLog
         )->queryAll();
 
         $expectedPrevious = null;
+        $chained = 0;
+        $legacy = 0;
+        $chainStarted = false;
         foreach ($rows as $row) {
+            $hasChain = is_string($row['hash_chain']) && $row['hash_chain'] !== '';
+            if (!$hasChain) {
+                if ($chainStarted) {
+                    return ['ok' => false, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => (int) $row['id'], 'reason' => 'legacy_row_after_chain_started'];
+                }
+                $legacy++;
+                continue;
+            }
+            $chainStarted = true;
+            $before = $this->normalizeJsonColumn($row['before_data'] ?? null);
+            $after = $this->normalizeJsonColumn($row['after_data'] ?? null);
             $payload = [
                 'action' => $row['action'],
                 'entity_type' => $row['entity_type'],
-                'actor_user_id' => $row['actor_user_id'],
+                'actor_user_id' => $row['actor_user_id'] === null ? null : (int) $row['actor_user_id'],
                 'entity_id' => $row['entity_id'],
                 'ip_address' => $row['ip_address'],
                 'user_agent' => $row['user_agent'],
                 'correlation_id' => $row['correlation_id'],
-                'before_data' => $row['before_data'] === null ? [] : $row['before_data'],
-                'after_data' => $row['after_data'] === null ? [] : $row['after_data'],
+                'before_data' => $before,
+                'after_data' => $after,
                 'previous_hash' => $row['previous_hash'],
-                'created_at' => $row['created_at'],
+                'created_at' => is_string($row['created_at']) ? $row['created_at'] : (string) $row['created_at'],
             ];
             $expectedHash = hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
 
             if ($row['previous_hash'] !== $expectedPrevious) {
-                return false;
+                return ['ok' => false, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => (int) $row['id'], 'reason' => 'previous_hash_mismatch'];
             }
             if ($row['hash_chain'] !== $expectedHash) {
-                return false;
+                return ['ok' => false, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => (int) $row['id'], 'reason' => 'hash_mismatch'];
             }
             $expectedPrevious = $row['hash_chain'];
+            $chained++;
         }
 
-        return true;
+        return ['ok' => true, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => null, 'reason' => null];
+    }
+
+    /** @return array<mixed> */
+    private function normalizeJsonColumn(mixed $value): array
+    {
+        if ($value === null || $value === '' || $value === []) {
+            return [];
+        }
+        if (is_array($value)) {
+            return $value;
+        }
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            return is_array($decoded) ? $decoded : [];
+        }
+        return [];
     }
 
     private function acquireChainLock(): void
