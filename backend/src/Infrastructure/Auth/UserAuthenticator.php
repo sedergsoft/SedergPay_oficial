@@ -43,7 +43,7 @@ final class UserAuthenticator
         if ($authMode === 'hybrid') {
             $localSession = $this->localSessionPublicId();
             if ($localSession !== null) {
-                $id = $this->findByPublicId($localSession['public_id'], $localSession['av']);
+                $id = $this->findByPublicId($localSession['public_id'], $localSession['av'], $localSession['sid'] ?? null);
                 if ($id === null) {
                     throw new ForbiddenHttpException('Authenticated local user was not found');
                 }
@@ -122,7 +122,7 @@ final class UserAuthenticator
         }
     }
 
-    /** @return array{public_id:string,av:int}|null */
+    /** @return array{public_id:string,av:int,sid:?string}|null */
     private function localSessionPublicId(): ?array
     {
         $encoded = trim((string) Yii::$app->request->cookies->getValue('sederg_local_session'));
@@ -153,7 +153,8 @@ final class UserAuthenticator
             return null;
         }
         $av = is_int($data['av'] ?? null) ? $data['av'] : 1;
-        return ['public_id' => $data['public_id'], 'av' => $av];
+        $sid = is_string($data['sid'] ?? null) && preg_match('/^[a-f0-9]{64}$/', $data['sid']) ? $data['sid'] : null;
+        return ['public_id' => $data['public_id'], 'av' => $av, 'sid' => $sid];
     }
 
     public function enforceLocalSessionCsrfProtection(): void
@@ -184,7 +185,7 @@ final class UserAuthenticator
         }
     }
 
-    private function findByPublicId(string $publicId, ?int $expectedAuthVersion = null): ?int
+    private function findByPublicId(string $publicId, ?int $expectedAuthVersion = null, ?string $sid = null): ?int
     {
         $row = $this->db->createCommand(
             'SELECT id, COALESCE(auth_version, 1) AS auth_version FROM {{%users}}
@@ -198,7 +199,32 @@ final class UserAuthenticator
         if ($expectedAuthVersion !== null && (int) ($row['auth_version'] ?? 1) !== $expectedAuthVersion) {
             return null;
         }
-        return (int) $row['id'];
+        $userId = (int) $row['id'];
+        if ($sid !== null) {
+            $this->assertLocalSessionActive($userId, $sid);
+        }
+        return $userId;
+    }
+
+    private function assertLocalSessionActive(int $userId, string $sid): void
+    {
+        try {
+            $session = $this->db->createCommand(
+                'SELECT id, revoked_at, expires_at FROM {{%user_sessions}}
+                 WHERE user_id = :uid AND session_hash = :hash LIMIT 1',
+                [':uid' => $userId, ':hash' => hash('sha256', $sid)]
+            )->queryOne();
+        } catch (\Throwable $e) {
+            return; // backward compat during rollout
+        }
+        if ($session === false || $session['revoked_at'] !== null) {
+            throw new ForbiddenHttpException('Session has been revoked');
+        }
+        $expiresAt = strtotime((string) $session['expires_at']);
+        if ($expiresAt !== false && $expiresAt < time()) {
+            throw new ForbiddenHttpException('Session has expired');
+        }
+        $this->db->createCommand()->update('{{%user_sessions}}', ['last_seen_at' => gmdate('Y-m-d H:i:s')], ['id' => $session['id']])->execute();
     }
 
     /**

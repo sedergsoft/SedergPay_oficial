@@ -64,7 +64,7 @@
 4. Reducir el uso de `SameSite=None` migrando frontend/API a un dominio propio bajo el mismo sitio registrable (por ejemplo `app.<dominio>` y `api.<dominio>`, o proxy/BFF same-origin). No asumir que `SameSite=None` evita el bloqueo de cookies de terceros en Safari/Firefox/Chrome.
 5. Mantener `Secure`, `HttpOnly` en la cookie de sesión, CSRF double-submit y comprobación estricta de `Origin`/`Referer`.
 6. Eliminar emisión duplicada de `Set-Cookie` (cabecera manual y cookie de Yii) cuando se haya validado un único formato consistente en todos los navegadores.
-7. Introducir sesiones revocables/rotables (identificador aleatorio server-side) como evolución; la sesión actual basada en HMAC del `public_id` no tiene revocación por dispositivo y sobrevive a cambios de contraseña hasta expirar.
+7. [~] Introducir sesiones revocables/rotables (identificador aleatorio server-side) como evolución; la sesión actual basada en HMAC del `public_id` no tiene revocación por dispositivo y sobrevive a cambios de contraseña hasta expirar. *(Código aplicado en rama: tabla `user_sessions`, cookie local incluye `sid` aleatorio, validación server-side con revocación/expiración; logout revoca sesión actual; `auth_version` invalida globalmente. Pendiente desplegar migración, UI de sesiones activas y pruebas E2E.)*
 
 **Criterio de aceptación:** con cookies habilitadas, login y lectura funcionan; mutaciones válidas funcionan con CSRF; sin token, con token ajeno o con origen no permitido devuelven 403; sin soporte de cookies de terceros hay fallback de dominio same-site.
 

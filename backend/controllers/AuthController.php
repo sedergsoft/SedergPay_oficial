@@ -92,7 +92,7 @@ final class AuthController extends Controller
         }
 
         $this->completeLogin((int) $user['id']);
-        $this->setLocalSessionCookie((string) $user['public_id'], (int) ($user['auth_version'] ?? 1));
+        $this->setLocalSessionCookie((string) $user['public_id'], (int) ($user['auth_version'] ?? 1), (int) $user['id']);
         return $this->publicUser($user);
     }
 
@@ -175,7 +175,7 @@ final class AuthController extends Controller
             throw $e;
         }
 
-        $this->setLocalSessionCookie((string) $row['public_id'], (int) ($row['auth_version'] ?? 1));
+        $this->setLocalSessionCookie((string) $row['public_id'], (int) ($row['auth_version'] ?? 1), (int) $row['user_id']);
         return $this->publicUser($row);
     }
 
@@ -411,6 +411,16 @@ final class AuthController extends Controller
         if (in_array($authMode, ['development', 'hybrid', 'production'], true)) {
             (new UserAuthenticator(Yii::$app->db))->enforceLocalSessionCsrfProtection();
         }
+        $localSession = $this->localSessionPublicId();
+        if ($localSession !== null && $localSession['sid'] !== null) {
+            try {
+                Yii::$app->db->createCommand()->update('{{%user_sessions}}', [
+                    'revoked_at' => gmdate('Y-m-d H:i:s'),
+                ], ['session_hash' => hash('sha256', $localSession['sid']), 'revoked_at' => null])->execute();
+            } catch (\Throwable $e) {
+                Yii::warning('Could not revoke user session: ' . $e->getMessage(), __METHOD__);
+            }
+        }
         $this->clearSessionCookie();
         $secure = $this->isSecureRequest() || (string) getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1';
         $sameSite = $this->crossSiteCookieSameSite();
@@ -529,20 +539,48 @@ final class AuthController extends Controller
         Yii::$app->response->headers->add('Set-Cookie', implode('; ', $parts));
     }
 
-    private function setLocalSessionCookie(string $publicId, ?int $authVersion = null): void
+    private function setLocalSessionCookie(string $publicId, ?int $authVersion = null, ?int $userId = null): void
     {
         $mode = (string) getenv('SEDERG_AUTH_MODE');
         if (!in_array($mode, ['development', 'hybrid'], true)) {
             return;
         }
-        if ($authVersion === null) {
-            $av = Yii::$app->db->createCommand(
-                'SELECT COALESCE(auth_version, 1) FROM {{%users}} WHERE public_id = :pid AND deleted_at IS NULL LIMIT 1',
+        if ($authVersion === null || $userId === null) {
+            $row = Yii::$app->db->createCommand(
+                'SELECT id, COALESCE(auth_version, 1) AS auth_version FROM {{%users}} WHERE public_id = :pid AND deleted_at IS NULL LIMIT 1',
                 [':pid' => $publicId]
-            )->queryScalar();
-            $authVersion = $av !== false ? (int) $av : 1;
+            )->queryOne();
+            if (is_array($row)) {
+                $userId ??= (int) $row['id'];
+                $authVersion ??= (int) $row['auth_version'];
+            }
         }
-        $payload = json_encode(['public_id' => $publicId, 'iat' => time(), 'av' => $authVersion], JSON_UNESCAPED_SLASHES);
+        $authVersion ??= 1;
+        $sid = null;
+        if ($userId !== null) {
+            $sid = bin2hex(random_bytes(32));
+            $now = gmdate('Y-m-d H:i:s');
+            $expires = gmdate('Y-m-d H:i:s', time() + 7 * 24 * 3600);
+            try {
+                Yii::$app->db->createCommand()->insert('{{%user_sessions}}', [
+                    'user_id' => $userId,
+                    'session_hash' => hash('sha256', $sid),
+                    'ip_address' => substr((string) (Yii::$app->request->userIP ?? ''), 0, 45) ?: null,
+                    'user_agent' => substr((string) (Yii::$app->request->userAgent ?? ''), 0, 500) ?: null,
+                    'created_at' => $now,
+                    'expires_at' => $expires,
+                    'last_seen_at' => $now,
+                ])->execute();
+            } catch (\Throwable $e) {
+                Yii::warning('Could not create user session row: ' . $e->getMessage(), __METHOD__);
+                $sid = null; // backward compat if table missing
+            }
+        }
+        $payloadData = ['public_id' => $publicId, 'iat' => time(), 'av' => $authVersion];
+        if ($sid !== null) {
+            $payloadData['sid'] = $sid;
+        }
+        $payload = json_encode($payloadData, JSON_UNESCAPED_SLASHES);
         $payload = is_string($payload) ? $payload : '{}';
         $signature = hash_hmac('sha256', $payload, (string) (getenv('SEDERG_COOKIE_KEY') ?: 'local-development-only'));
         $value = rtrim(strtr(base64_encode($payload . '.' . $signature), '+/', '-_'), '=');
@@ -560,7 +598,7 @@ final class AuthController extends Controller
         $this->ensureCsrfCookie($secure);
     }
 
-    /** @return array{public_id:string,av:int}|null */
+    /** @return array{public_id:string,av:int,sid:?string}|null */
     private function localSessionPublicId(): ?array
     {
         $mode = (string) getenv('SEDERG_AUTH_MODE');
@@ -595,7 +633,8 @@ final class AuthController extends Controller
             return null;
         }
         $av = is_int($data['av'] ?? null) ? $data['av'] : 1;
-        return ['public_id' => $data['public_id'], 'av' => $av];
+        $sid = is_string($data['sid'] ?? null) && preg_match('/^[a-f0-9]{64}$/', $data['sid']) ? $data['sid'] : null;
+        return ['public_id' => $data['public_id'], 'av' => $av, 'sid' => $sid];
     }
 
     public function actionOidcStart(): void
@@ -834,7 +873,7 @@ final class AuthController extends Controller
     {
         $localSession = $this->localSessionPublicId();
         $userId = $localSession !== null
-            ? $this->findLocalUserIdByPublicId($localSession['public_id'], $localSession['av'])
+            ? $this->findLocalUserIdByPublicId($localSession['public_id'], $localSession['av'], $localSession['sid'] ?? null)
             : (new UserAuthenticator(Yii::$app->db))->userId();
 
         $user = Yii::$app->db->createCommand(
@@ -854,7 +893,7 @@ final class AuthController extends Controller
         return $this->publicUser($user);
     }
 
-    private function findLocalUserIdByPublicId(string $publicId, int $expectedAuthVersion): int
+    private function findLocalUserIdByPublicId(string $publicId, int $expectedAuthVersion, ?string $sid = null): int
     {
         $row = Yii::$app->db->createCommand(
             'SELECT id, COALESCE(auth_version, 1) AS auth_version FROM {{%users}} WHERE public_id = :public_id AND status = :status
@@ -864,7 +903,33 @@ final class AuthController extends Controller
         if ($row === false || (int) ($row['auth_version'] ?? 1) !== $expectedAuthVersion) {
             throw new ForbiddenHttpException('Authenticated local user was not found');
         }
-        return (int) $row['id'];
+        $userId = (int) $row['id'];
+        if ($sid !== null) {
+            $this->assertLocalSessionActive($userId, $sid);
+        }
+        return $userId;
+    }
+
+    private function assertLocalSessionActive(int $userId, string $sid): void
+    {
+        try {
+            $session = Yii::$app->db->createCommand(
+                'SELECT id, revoked_at, expires_at FROM {{%user_sessions}}
+                 WHERE user_id = :uid AND session_hash = :hash LIMIT 1',
+                [':uid' => $userId, ':hash' => hash('sha256', $sid)]
+            )->queryOne();
+        } catch (\Throwable $e) {
+            // Backward compat if table missing during rollout.
+            return;
+        }
+        if ($session === false || $session['revoked_at'] !== null) {
+            throw new ForbiddenHttpException('Session has been revoked');
+        }
+        $expiresAt = strtotime((string) $session['expires_at']);
+        if ($expiresAt !== false && $expiresAt < time()) {
+            throw new ForbiddenHttpException('Session has expired');
+        }
+        Yii::$app->db->createCommand()->update('{{%user_sessions}}', ['last_seen_at' => gmdate('Y-m-d H:i:s')], ['id' => $session['id']])->execute();
     }
 
     private function completeLogin(int $userId): void
