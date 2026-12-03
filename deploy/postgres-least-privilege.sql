@@ -24,23 +24,33 @@
 
 -- Create roles without administrative attributes. Idempotent: rerunning only
 -- updates the password and re-asserts the safe attributes.
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'runtime_role') THEN
-        EXECUTE format('CREATE ROLE %I LOGIN PASSWORD %L', :'runtime_role', :'runtime_password');
-    ELSE
-        EXECUTE format('ALTER ROLE %I LOGIN PASSWORD %L', :'runtime_role', :'runtime_password');
-    END IF;
-    EXECUTE format('ALTER ROLE %I NOSUPERUSER NOCREATEDB NOCREATEROLE', :'runtime_role');
+SELECT format(
+  'CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE',
+  :'runtime_role', :'runtime_password'
+)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'runtime_role')
+\gexec
 
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'migrator_role') THEN
-        EXECUTE format('CREATE ROLE %I LOGIN PASSWORD %L', :'migrator_role', :'migrator_password');
-    ELSE
-        EXECUTE format('ALTER ROLE %I LOGIN PASSWORD %L', :'migrator_role', :'migrator_password');
-    END IF;
-    EXECUTE format('ALTER ROLE %I NOSUPERUSER NOCREATEDB NOCREATEROLE', :'migrator_role');
-END
-$$;
+SELECT format(
+  'ALTER ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE',
+  :'runtime_role', :'runtime_password'
+)
+WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'runtime_role')
+\gexec
+
+SELECT format(
+  'CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE',
+  :'migrator_role', :'migrator_password'
+)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'migrator_role')
+\gexec
+
+SELECT format(
+  'ALTER ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE',
+  :'migrator_role', :'migrator_password'
+)
+WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'migrator_role')
+\gexec
 
 -- Runtime: connect, read/write data, use sequences and call functions.
 -- It deliberately receives no CREATE on the schema, so it cannot run DDL.

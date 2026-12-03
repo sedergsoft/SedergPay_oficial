@@ -129,20 +129,16 @@ final class AuthController extends Controller
 
         $code = (string) $payload['code'];
         $totp = new TotpService();
-        $verified = false;
-        $recoveryCodes = $this->decodeRecoveryCodes($row['two_factor_recovery_codes'] ?? null);
-        $updatedRecovery = null;
+        $usedRecoveryCode = false;
         if (is_string($row['two_factor_secret']) && $row['two_factor_secret'] !== '' && $totp->verify($row['two_factor_secret'], $code)) {
-            $verified = true;
-        } elseif ($recoveryCodes !== []) {
-            $remaining = $totp->consumeRecoveryCode($code, $recoveryCodes);
-            if ($remaining !== null) {
-                $verified = true;
-                $updatedRecovery = $remaining;
+            // TOTP verified
+        } else {
+            $recoveryCodes = $this->decodeRecoveryCodes($row['two_factor_recovery_codes'] ?? null);
+            $remaining = $recoveryCodes !== [] ? $totp->consumeRecoveryCode($code, $recoveryCodes) : null;
+            if ($remaining === null) {
+                throw new ForbiddenHttpException('Invalid 2FA code');
             }
-        }
-        if (!$verified) {
-            throw new ForbiddenHttpException('Invalid 2FA code');
+            $usedRecoveryCode = true;
         }
 
         $now = gmdate('Y-m-d H:i:s');
@@ -157,8 +153,18 @@ final class AuthController extends Controller
                 throw new ForbiddenHttpException('2FA challenge was already consumed');
             }
             $userUpdates = ['last_login_at' => $now];
-            if ($updatedRecovery !== null) {
-                $userUpdates['two_factor_recovery_codes'] = json_encode(array_values($updatedRecovery), JSON_UNESCAPED_UNICODE);
+            if ($usedRecoveryCode) {
+                // Lock user row and re-consume against fresh state to prevent concurrent reuse.
+                $fresh = Yii::$app->db->createCommand(
+                    'SELECT two_factor_recovery_codes FROM {{%users}} WHERE id = :id FOR UPDATE',
+                    [':id' => $row['user_id']]
+                )->queryOne();
+                $freshCodes = $this->decodeRecoveryCodes(is_array($fresh) ? ($fresh['two_factor_recovery_codes'] ?? null) : null);
+                $freshRemaining = $totp->consumeRecoveryCode($code, $freshCodes);
+                if ($freshRemaining === null) {
+                    throw new ForbiddenHttpException('Invalid 2FA code');
+                }
+                $userUpdates['two_factor_recovery_codes'] = json_encode(array_values($freshRemaining), JSON_UNESCAPED_UNICODE);
             }
             Yii::$app->db->createCommand()->update('{{%users}}', $userUpdates, ['id' => $row['user_id']])->execute();
             $transaction->commit();
