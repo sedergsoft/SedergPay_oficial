@@ -97,6 +97,18 @@ echo
 echo "4) Estado actual"
 echo "  SEDERG_AUTH_MODE=$(env_get SEDERG_AUTH_MODE) (el corte lo cambia a 'production')"
 echo "  SEDERG_ALLOW_DEV_HEADER_AUTH=$(env_get SEDERG_ALLOW_DEV_HEADER_AUTH) (el corte lo cambia a '0')"
+proxies=$(env_get SEDERG_TRUSTED_PROXIES)
+if [ -n "$proxies" ]; then
+  ok "SEDERG_TRUSTED_PROXIES configurado"
+else
+  warn "SEDERG_TRUSTED_PROXIES vacio: IP de cliente detras de Caddy no sera confiable para rate limits/webhooks"
+fi
+redis_host=$(env_get SEDERG_REDIS_HOST)
+if [ -n "$redis_host" ]; then
+  ok "SEDERG_REDIS_HOST configurado (rate limit distribuido)"
+else
+  warn "SEDERG_REDIS_HOST vacio: rate limiter usa FileCache no compartido entre replicas"
+fi
 
 echo
 if [ "$fail" -ne 0 ]; then
