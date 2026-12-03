@@ -78,7 +78,7 @@
 4. Ensayar migraciones, creación de usuario, pagos sandbox, tareas programadas, callbacks y rollback con el nuevo rol.
 5. En producción, crear rol runtime sin borrar el anterior; cambiar `SEDERG_DB_USER/PASSWORD`, desplegar, verificar métricas y mantener rollback temporal protegido. Revocar privilegios del rol anterior solo tras ventana estable.
 
-**Artefacto en rama:** `deploy/postgres-least-privilege.sql` (plantilla idempotente para crear `sederg_runtime`/`sederg_migrator`, DML runtime, `CREATE` solo migrador y default privileges). **Prod (2026-12-03):** roles creados y `sederg_runtime` activado como `SEDERG_DB_USER` en prod tras backup; health/smoke 8/8 OK. `sederg_app` antiguo conserva superuser para rollback/migraciones hasta ventana controlada. Pendiente: ejecutar migraciones con rol migrador dedicado, ensayo de rollback formal y revocación de privilegios del rol anterior.
+**Artefacto en rama:** `deploy/postgres-least-privilege.sql` (plantilla idempotente para crear `sederg_runtime`/`sederg_migrator`, DML runtime, `CREATE` solo migrador y default privileges; fix psql `\gexec` aplicado). **Prod (2026-12-03):** roles creados y `sederg_runtime` activado como `SEDERG_DB_USER` en prod tras backup; health/smoke 8/8 OK. `sederg_app` es el usuario bootstrap del contenedor Postgres Docker: no puede quitarse su propio `SUPERUSER` desde sí mismo y no existe otro rol superuser en el cluster; riesgo mitigado porque la app ya no usa `sederg_app`. Pendiente: ejecutar migraciones con rol migrador dedicado, rotar/guardar credenciales de `sederg_app` solo para administración controlada y, si se requiere eliminación total, recrear cluster/usar superuser del proveedor en ventana con backup restaurado.
 
 **Criterio de aceptación:** consulta de roles confirma runtime no superuser; suite de endpoints y migraciones pasa con roles separados; restauración/rollback probado.
 
@@ -98,9 +98,9 @@
 
 **Riesgo:** medio-alto para cuentas con permisos administrativos.
 
-- [ ] Exigir MFA a `admin` y `remittance_manager`, con flujo de recuperación verificado y cuenta break-glass sellada/monitorizada.
-- [~] Aumentar entropía de códigos de recuperación y proteger sus hashes con algoritmo/clave adecuados. *(Entropía subida a 64 bits por código en rama; SHA-256 se mantiene por ser suficiente para códigos aleatorios de alta entropía. Compatibilidad con códigos legacy probada; pendiente consumo atómico ante solicitudes concurrentes.)*
-- [ ] Consumir código de recuperación y desafío 2FA bajo bloqueo/transacción condicional; añadir prueba de dos solicitudes simultáneas con el mismo código.
+- [~] Exigir MFA a `admin` y `remittance_manager`, con flujo de recuperación verificado y cuenta break-glass sellada/monitorizada. *(Código aplicado en rama: `UserAuthenticator::requireAnyRole` rechaza cuentas privilegiadas sin 2FA confirmada cuando `SEDERG_REQUIRE_ADMIN_MFA=1`; passthrough en compose/env examples. Flag en 0 por defecto para evitar lockout; pendiente enrolar admins/gestores, crear cuenta break-glass sellada y activar el flag en prod.)*
+- [x] Aumentar entropía de códigos de recuperación y proteger sus hashes con algoritmo/clave adecuados. *(64 bits por código, SHA-256 suficiente para alta entropía; compatibilidad con códigos legacy probada.)*
+- [~] Consumir código de recuperación y desafío 2FA bajo bloqueo/transacción condicional; añadir prueba de dos solicitudes simultáneas con el mismo código. *(Código aplicado en rama: desafío 2FA es single-use atómico; consumo de recovery code re-lee la fila del usuario con `FOR UPDATE` dentro de la transacción y revalida antes de actualizar. Pendiente prueba de concurrencia real en staging/Postgres.)*
 - [ ] Probar que una contraseña cambiada/revocación de usuario invalida sesiones existentes o fuerza rotación.
 - [ ] Registrar auditoría de cambios de rol, suspensión, pagos, descargas KYC y configuración con actor/resultado; no registrar secretos ni contenido completo de documentos.
 
@@ -110,7 +110,7 @@
 
 - [x] Limitar dimensiones/píxeles de imágenes **antes** de GD decode; limitar memoria, CPU y timeout del proceso de saneamiento. *(Código aplicado en rama: `KycDocumentSecurity` valida dimensiones/píxeles con `getimagesize` antes de `imagecreatefrom*`; pendiente staging/deploy y límites de proceso/runtime.)*
 - Sustituir la sanitización PDF basada en regex por parser/re-escritura mantenida; dejar escáner ClamAV como defensa adicional, no como sanitizador.
-- [~] Ejecutar backend como usuario no-root; reemplazar `php yii serve` por PHP-FPM/runtime de producción; definir límites y healthchecks de proceso. *(Código aplicado en rama: imagen crea `appuser` 10001, compose producción ejecuta backend/rate-updater como no-root y añade init para ownership del volumen privado. Sigue pendiente reemplazar `php yii serve` por PHP-FPM/Nginx y validar permisos en staging.)*
+- [~] Ejecutar backend como usuario no-root; reemplazar `php yii serve` por PHP-FPM/runtime de producción; definir límites y healthchecks de proceso. *(Código aplicado en rama: imagen `php:8.3-fpm`+nginx, entrypoint, pool/conf nginx non-root, compose producción ejecuta backend/rate-updater como UID 10001 y comando php-fpm+nginx; dev conserva `php yii serve` por bind-mount. Pendiente validar build/deploy en staging y ajustar límites de workers/proceso según carga.)*
 - Fijar imágenes Docker a versiones/digests probados y actualizar mediante cambios revisables.
 - Revisar que simulator/sandbox no confirme operaciones reales por flag de entorno; mantenerlo deshabilitado en producción con fondos reales.
 
@@ -120,7 +120,7 @@
 
 1. [~] Ejecutar CI también en `push` a `main`, requerir sus checks mediante branch protection y hacer que el workflow de deploy dependa de tests/build/security. *(Código aplicado en rama: `.github/workflows/ci.yml` incluye `push` a `main`; `deploy-pages.yml` ejecuta `check-deploy-security.sh` y tests frontend antes del build. Pendiente branch protection y gate formal de deploy dependiente de CI en GitHub.)*
 2. Definir aprobación del environment de producción; pin de Actions a SHA y de herramientas de despliegue (p. ej. Wrangler) a versiones fijadas.
-3. [x] Centralizar inserciones de `audit_logs`; serializar la actualización de hash-chain o mover auditoría a almacenamiento externo append-only. Verificar que la cadena cubra todos los tipos de registro. *(Código aplicado en rama: todas las inserciones pasan por `AuditLog`, que serializa la cadena con `pg_advisory_xact_lock`; pendiente backfill/verificación de filas históricas previas a la cadena y auditoría de cobertura por tipo de registro en staging.)*
+3. [~] Centralizar inserciones de `audit_logs`; serializar la actualización de hash-chain o mover auditoría a almacenamiento externo append-only. Verificar que la cadena cubra todos los tipos de registro. *(Código aplicado en rama: todas las inserciones pasan por `AuditLog`, que serializa la cadena con `pg_advisory_xact_lock`; añadido `AuditLog::inspectIntegrity()` y comando `php yii audit/verify-chain` para verificación read-only. Pendiente ejecutar verificación en prod/staging, definir tratamiento de filas legacy pre-cadena y auditoría de cobertura por tipo de registro.)*
 4. Mantener el artefacto/imágen anterior y el `.env` cifrado para rollback; evitar migraciones destructivas en el mismo release que introduce cambios de sesión.
 5. [x] Actualizar `oidc-cutover.md`: ahora exige RS256, mientras el tenant actual anuncia ES384. No usar ese runbook como criterio hasta corregir y probar el algoritmo real. *(Runbook y preflight actualizados en rama: allowlist RS256/ES384, nota de transición híbrida y warning de algoritmo. La validación real de ES384 en staging sigue siendo prerrequisito para el corte.)*
 

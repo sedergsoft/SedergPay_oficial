@@ -6,6 +6,7 @@ services:
       SEDERG_AUTH_MODE: ${SEDERG_AUTH_MODE:-production}
       SEDERG_ALLOW_DEV_HEADER_AUTH: ${SEDERG_ALLOW_DEV_HEADER_AUTH:-0}
       SEDERG_EXPOSE_AUTH_STATE: ${SEDERG_EXPOSE_AUTH_STATE:-0}
+      SEDERG_REQUIRE_ADMIN_MFA: ${SEDERG_REQUIRE_ADMIN_MFA:-0}
       SEDERG_CLAMD_HOST: clamav
       SEDERG_CLAMD_PORT: 3310
       SEDERG_PII_KEY: ${SEDERG_PII_KEY:?SEDERG_PII_KEY is required in production}
@@ -16,6 +17,7 @@ services:
       SEDERG_REDIS_PORT: ${SEDERG_REDIS_PORT:-6379}
       SEDERG_REDIS_DB: ${SEDERG_REDIS_DB:-0}
       SEDERG_REDIS_PASSWORD: ${SEDERG_REDIS_PASSWORD:-}
+    command: ["sh","-c","php-fpm -D && exec nginx -g 'daemon off;'"]
     depends_on: !override
       postgres:
         condition: service_healthy
