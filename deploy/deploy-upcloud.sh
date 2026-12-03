@@ -126,7 +126,14 @@ log "Levantando infraestructura (PostgreSQL + ClamAV)"
 
 if [[ "${SKIP_MIGRATIONS}" != "true" ]]; then
   log "Aplicando migraciones"
-  "${COMPOSE[@]}" run --rm backend php yii migrate --migrationPath=@app/migrations --interactive=0
+  MIGRATOR_USER="$(grep -E '^SEDERG_MIGRATOR_DB_USER=' .env | cut -d= -f2- | tr -d '"' || true)"
+  MIGRATOR_PASS="$(grep -E '^SEDERG_MIGRATOR_DB_PASSWORD=' .env | cut -d= -f2- | tr -d '"' || true)"
+  if [[ -n "${MIGRATOR_USER}" && -n "${MIGRATOR_PASS}" ]]; then
+    "${COMPOSE[@]}" run --rm -e SEDERG_DB_USER="${MIGRATOR_USER}" -e SEDERG_DB_PASSWORD="${MIGRATOR_PASS}" backend php yii migrate --migrationPath=@app/migrations --interactive=0
+  else
+    warn "SEDERG_MIGRATOR_DB_USER/PASSWORD no configurados; ejecutando migraciones con el usuario de runtime."
+    "${COMPOSE[@]}" run --rm backend php yii migrate --migrationPath=@app/migrations --interactive=0
+  fi
 else
   warn "Migraciones omitidas por parámetros del workflow."
 fi

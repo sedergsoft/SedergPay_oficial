@@ -1,7 +1,7 @@
 FROM php:8.3-fpm@sha256:f4156d29d5d5926242b563ae311a493b2718154d3030335564a3078638a9793c
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends nginx libzip-dev unzip libpq-dev libpng-dev libjpeg62-turbo-dev libfreetype6-dev \
+    && apt-get install -y --no-install-recommends nginx qpdf libzip-dev unzip libpq-dev libpng-dev libjpeg62-turbo-dev libfreetype6-dev \
     && docker-php-ext-configure gd --with-jpeg --with-freetype \
     && docker-php-ext-configure zip \
     && docker-php-ext-install bcmath gd pdo_pgsql zip \

@@ -146,6 +146,8 @@ final class KycDocumentSecurity
 
     private static function sanitizePdf(string $path): void
     {
+        self::rewritePdfWithQpdf($path);
+
         $content = file_get_contents($path);
         if ($content === false) {
             throw new ServerErrorHttpException('Cannot read PDF document for sanitization');
@@ -162,6 +164,33 @@ final class KycDocumentSecurity
             if ($written === false || $written !== strlen($sanitized)) {
                 throw new ServerErrorHttpException('Cannot write sanitized PDF document');
             }
+        }
+    }
+
+    private static function rewritePdfWithQpdf(string $path): void
+    {
+        $qpdf = trim((string) @shell_exec('command -v qpdf 2>/dev/null'));
+        if ($qpdf === '') {
+            \Yii::warning('qpdf not available; falling back to regex-only PDF sanitization', __METHOD__);
+            return;
+        }
+
+        $tmp = $path . '.qpdf';
+        $cmd = sprintf(
+            'qpdf --warning-exit-0 --linearize --object-streams=disable %s %s 2>&1',
+            escapeshellarg($path),
+            escapeshellarg($tmp)
+        );
+        $output = [];
+        $exit = 1;
+        @exec($cmd, $output, $exit);
+        if ($exit !== 0 || !is_file($tmp) || filesize($tmp) === 0) {
+            @unlink($tmp);
+            throw new ServerErrorHttpException('PDF parser/rewrite sanitization failed');
+        }
+        if (!@rename($tmp, $path)) {
+            @unlink($tmp);
+            throw new ServerErrorHttpException('Cannot replace PDF document after sanitization');
         }
     }
 
