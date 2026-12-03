@@ -12,6 +12,7 @@ use app\Infrastructure\Payment\FundingPaymentProviderFactory;
 use app\Infrastructure\Payment\YooKassa\YooKassaConfig;
 use app\Infrastructure\Payment\YooKassa\YooKassaProductionGate;
 use app\Infrastructure\Remittance\RemittanceExpiryService;
+use app\Infrastructure\Security\AuditLog;
 use DomainException;
 use Yii;
 use yii\filters\ContentNegotiator;
@@ -1089,20 +1090,20 @@ final class FundingController extends Controller
                 'sender_reported_by_user_id' => $userId,
                 'sender_reported_at' => $now,
             ], ['id' => $row['id']])->execute();
-            $db->createCommand()->insert('{{%audit_logs}}', [
-                'actor_user_id' => $userId,
-                'action' => 'deposit.sender_reported',
-                'entity_type' => 'deposit',
-                'entity_id' => $publicId,
-                'ip_address' => Yii::$app->request->userIP,
-                'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
-                'after_data' => new JsonExpression([
+            (new AuditLog($db))->insert(
+                action: 'deposit.sender_reported',
+                entityType: 'deposit',
+                actorUserId: $userId,
+                entityId: $publicId,
+                ipAddress: Yii::$app->request->userIP,
+                userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+                afterData: [
                     'transfer_number' => $transferNumber,
                     'amount' => $amount,
                     'transfer_date' => $transferDate,
                     'status' => 'sender_reported',
-                ]),
-            ])->execute();
+                ],
+            );
             $transaction->commit();
         } catch (\Throwable $exception) {
             if ($transaction->getIsActive()) {
@@ -1166,12 +1167,15 @@ final class FundingController extends Controller
 
     private function audit(int $userId, string $action, string $type, string $id, array $data): void
     {
-        Yii::$app->db->createCommand()->insert('{{%audit_logs}}', [
-            'actor_user_id' => $userId, 'action' => $action, 'entity_type' => $type, 'entity_id' => $id,
-            'ip_address' => Yii::$app->request->userIP,
-            'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
-            'after_data' => new JsonExpression($data),
-        ])->execute();
+        (new AuditLog(Yii::$app->db))->insert(
+            action: $action,
+            entityType: $type,
+            actorUserId: $userId,
+            entityId: $id,
+            ipAddress: Yii::$app->request->userIP,
+            userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+            afterData: $data,
+        );
     }
 
     private function uuid(): string

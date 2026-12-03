@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace app\Infrastructure\Kyc;
 
 use app\Infrastructure\Kyc\Provider\KycProviderInterface;
+use app\Infrastructure\Security\AuditLog;
 use yii\db\Connection;
-use yii\db\JsonExpression;
 use yii\web\ForbiddenHttpException;
 use yii\web\UnprocessableEntityHttpException;
 
@@ -209,15 +209,15 @@ final class KycSessionService
         ?string $ipAddress,
         ?string $userAgent,
     ): void {
-        $this->db->createCommand()->insert('{{%audit_logs}}', [
-            'actor_user_id' => $userId,
-            'action' => $action,
-            'entity_type' => 'kyc_case',
-            'entity_id' => $casePublicId,
-            'ip_address' => $ipAddress,
-            'user_agent' => $userAgent === null ? null : substr($userAgent, 0, 500),
-            'after_data' => new JsonExpression($afterData),
-        ])->execute();
+        (new AuditLog($this->db))->insert(
+            action: $action,
+            entityType: 'kyc_case',
+            actorUserId: $userId,
+            entityId: $casePublicId,
+            ipAddress: $ipAddress,
+            userAgent: $userAgent === null ? null : substr($userAgent, 0, 500),
+            afterData: $afterData,
+        );
     }
 
     private function uuid(): string

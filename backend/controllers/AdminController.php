@@ -18,7 +18,6 @@ use yii\web\ForbiddenHttpException;
 use yii\web\NotFoundHttpException;
 use yii\web\UnprocessableEntityHttpException;
 use yii\web\Response;
-use yii\db\JsonExpression;
 
 final class AdminController extends Controller
 {
@@ -512,15 +511,15 @@ final class AdminController extends Controller
             throw new \yii\web\ServerErrorHttpException('KYC document integrity or decryption check failed');
         }
 
-        Yii::$app->db->createCommand()->insert('{{%audit_logs}}', [
-            'actor_user_id' => $reviewerId,
-            'action' => 'kyc.document.downloaded',
-            'entity_type' => 'kyc_document',
-            'entity_id' => $publicId,
-            'ip_address' => Yii::$app->request->userIP,
-            'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
-            'after_data' => new JsonExpression(['case_public_id' => $doc['case_public_id']]),
-        ])->execute();
+        (new AuditLog(Yii::$app->db))->insert(
+            action: 'kyc.document.downloaded',
+            entityType: 'kyc_document',
+            actorUserId: $reviewerId,
+            entityId: $publicId,
+            ipAddress: Yii::$app->request->userIP,
+            userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+            afterData: ['case_public_id' => $doc['case_public_id']],
+        );
 
         Yii::$app->response->headers->set('X-Content-Type-Options', 'nosniff');
         Yii::$app->response->headers->set('Cache-Control', 'no-store, private');
@@ -591,16 +590,16 @@ final class AdminController extends Controller
         Yii::$app->db->createCommand()
             ->update('{{%users}}', ['role' => $role], ['public_id' => $publicId])
             ->execute();
-        Yii::$app->db->createCommand()->insert('{{%audit_logs}}', [
-            'actor_user_id' => $actorId,
-            'action' => 'admin.user.role_changed',
-            'entity_type' => 'user',
-            'entity_id' => $publicId,
-            'ip_address' => Yii::$app->request->userIP,
-            'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
-            'before_data' => new JsonExpression(['role' => $before]),
-            'after_data' => new JsonExpression(['role' => $role]),
-        ])->execute();
+        (new AuditLog(Yii::$app->db))->insert(
+            action: 'admin.user.role_changed',
+            entityType: 'user',
+            actorUserId: $actorId,
+            entityId: $publicId,
+            ipAddress: Yii::$app->request->userIP,
+            userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+            beforeData: ['role' => $before],
+            afterData: ['role' => $role],
+        );
 
         return ['public_id' => $publicId, 'role' => $role];
     }

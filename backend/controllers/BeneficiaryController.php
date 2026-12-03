@@ -220,18 +220,18 @@ final class BeneficiaryController extends Controller
         $tx = Yii::$app->db->beginTransaction();
         try {
             $repository->softDeleteForUser($publicId, $userId);
-            Yii::$app->db->createCommand()->insert('{{%audit_logs}}', [
-                'actor_user_id' => $userId,
-                'action' => 'beneficiary.deleted',
-                'entity_type' => 'beneficiary',
-                'entity_id' => $publicId,
-                'ip_address' => Yii::$app->request->userIP,
-                'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
-                'after_data' => new \yii\db\JsonExpression([
+            (new AuditLog(Yii::$app->db))->insert(
+                action: 'beneficiary.deleted',
+                entityType: 'beneficiary',
+                actorUserId: $userId,
+                entityId: $publicId,
+                ipAddress: Yii::$app->request->userIP,
+                userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+                afterData: [
                     'first_name' => $current['first_name'] ?? null,
                     'last_name' => $current['last_name'] ?? null,
-                ]),
-            ])->execute();
+                ],
+            );
             $tx->commit();
         } catch (\Throwable $exception) {
             if ($tx->getIsActive()) {

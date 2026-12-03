@@ -7,10 +7,10 @@ namespace app\Infrastructure\Accounting;
 use app\Domain\Accounting\DepositPolicy;
 use app\Domain\Accounting\RemittanceAccountingPolicy;
 use app\Domain\Ledger\DoubleEntryValidator;
+use app\Infrastructure\Security\AuditLog;
 use RuntimeException;
 use Yii;
 use yii\db\Connection;
-use yii\db\JsonExpression;
 use yii\db\Transaction;
 
 /**
@@ -82,20 +82,20 @@ final class AccountingRepository
                 'currency_code' => $currency,
                 'description' => $description !== '' ? $description : null,
             ])->execute();
-            $this->db->createCommand()->insert('{{%audit_logs}}', [
-                'actor_user_id' => $actorUserId,
-                'action' => 'accounting.deposit.created',
-                'entity_type' => 'account',
-                'entity_id' => $accountCode,
-                'ip_address' => Yii::$app->request->userIP,
-                'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
-                'after_data' => new JsonExpression([
+            (new AuditLog($this->db))->insert(
+                action: 'accounting.deposit.created',
+                entityType: 'account',
+                actorUserId: $actorUserId,
+                entityId: $accountCode,
+                ipAddress: Yii::$app->request->userIP,
+                userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+                afterData: [
                     'public_id' => $publicId,
                     'amount' => $normalized,
                     'currency' => $currency,
                     'description' => $description !== '' ? $description : null,
-                ]),
-            ])->execute();
+                ],
+            );
 
             $ledgerTransactionId = (int) $this->db->createCommand(
                 'SELECT ledger_transaction_id FROM {{%accounting_postings}} WHERE id = :id',
@@ -392,15 +392,15 @@ final class AccountingRepository
                 'SELECT public_id FROM {{%remittances}} WHERE id = :id',
                 [':id' => $remittanceId]
             )->queryScalar();
-            $this->db->createCommand()->insert('{{%audit_logs}}', [
-                'actor_user_id' => $authorUserId,
-                'action' => 'accounting.audit_note.added',
-                'entity_type' => 'remittance',
-                'entity_id' => is_string($publicId) ? $publicId : null,
-                'ip_address' => Yii::$app->request->userIP,
-                'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
-                'after_data' => new JsonExpression(['note' => $note]),
-            ])->execute();
+            (new AuditLog($this->db))->insert(
+                action: 'accounting.audit_note.added',
+                entityType: 'remittance',
+                actorUserId: $authorUserId,
+                entityId: is_string($publicId) ? $publicId : null,
+                ipAddress: Yii::$app->request->userIP,
+                userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+                afterData: ['note' => $note],
+            );
             $transaction->commit();
 
             return $noteId;
@@ -438,15 +438,15 @@ final class AccountingRepository
             'SELECT public_id FROM {{%remittances}} WHERE id = :id',
             [':id' => $remittanceId]
         )->queryScalar();
-        $this->db->createCommand()->insert('{{%audit_logs}}', [
-            'actor_user_id' => $actorUserId,
-            'action' => $action,
-            'entity_type' => 'remittance',
-            'entity_id' => is_string($publicId) ? $publicId : null,
-            'ip_address' => Yii::$app->request->userIP,
-            'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
-            'after_data' => new JsonExpression($after),
-        ])->execute();
+        (new AuditLog($this->db))->insert(
+            action: $action,
+            entityType: 'remittance',
+            actorUserId: $actorUserId,
+            entityId: is_string($publicId) ? $publicId : null,
+            ipAddress: Yii::$app->request->userIP,
+            userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+            afterData: $after,
+        );
     }
 
     private function postEvent(int $remittanceId, string $event, Transaction $transaction): void

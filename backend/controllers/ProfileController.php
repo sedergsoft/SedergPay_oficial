@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace app\controllers;
 
 use app\Infrastructure\Auth\UserAuthenticator;
+use app\Infrastructure\Security\AuditLog;
 use Yii;
 use yii\filters\ContentNegotiator;
 use yii\web\BadRequestHttpException;
@@ -159,17 +160,17 @@ final class ProfileController extends Controller
             ];
             $db->createCommand()->upsert('{{%user_profiles}}', $profileValues, $profileValues)->execute();
 
-            $db->createCommand()->insert('{{%audit_logs}}', [
-                'actor_user_id' => $userId,
-                'action' => 'user.profile.updated',
-                'entity_type' => 'user_profile',
-                'entity_id' => (string) $userId,
-                'ip_address' => Yii::$app->request->userIP,
-                'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
-                'after_data' => new \yii\db\JsonExpression([
+            (new AuditLog($db))->insert(
+                action: 'user.profile.updated',
+                entityType: 'user_profile',
+                actorUserId: $userId,
+                entityId: (string) $userId,
+                ipAddress: Yii::$app->request->userIP,
+                userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+                afterData: [
                     'changed_fields' => array_values(array_intersect(array_keys($p), $allowed)),
-                ]),
-            ])->execute();
+                ],
+            );
             $tx->commit();
         } catch (\Throwable $exception) {
             if ($tx->getIsActive()) {

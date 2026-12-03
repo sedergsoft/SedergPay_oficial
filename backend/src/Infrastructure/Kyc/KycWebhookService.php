@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace app\Infrastructure\Kyc;
 
 use app\Infrastructure\Kyc\Provider\BallerineStatusMapper;
+use app\Infrastructure\Security\AuditLog;
 use yii\db\Connection;
-use yii\db\JsonExpression;
 
 /**
  * Persists authenticated provider observations exactly once and applies only
@@ -150,12 +150,12 @@ final class KycWebhookService
             $finalOutcome = $outcome === 'quarantined' ? 'quarantined' : ($statusChanged ? 'applied' : 'observed');
             $this->finishEvent($event['event_id'], $finalOutcome, $internalStatus);
 
-            $this->db->createCommand()->insert('{{%audit_logs}}', [
-                'actor_user_id' => null,
-                'action' => 'kyc.provider.event_processed',
-                'entity_type' => 'kyc_case',
-                'entity_id' => (string) $case['public_id'],
-                'after_data' => new JsonExpression([
+            (new AuditLog($this->db))->insert(
+                action: 'kyc.provider.event_processed',
+                entityType: 'kyc_case',
+                actorUserId: null,
+                entityId: (string) $case['public_id'],
+                afterData: [
                     'provider' => $this->providerName,
                     'event_id' => $event['event_id'],
                     'event_type' => $event['event_type'],
@@ -163,8 +163,8 @@ final class KycWebhookService
                     'internal_status' => $internalStatus,
                     'status_changed' => $statusChanged,
                     'outcome' => $finalOutcome,
-                ]),
-            ])->execute();
+                ],
+            );
 
             $transaction->commit();
 

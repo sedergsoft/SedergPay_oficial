@@ -9,6 +9,7 @@ use app\Domain\Remittance\RemittanceStateMachine;
 use app\Infrastructure\Accounting\AccountingRepository;
 use app\Infrastructure\Auth\UserAuthenticator;
 use app\Infrastructure\Notification\NotificationService;
+use app\Infrastructure\Security\AuditLog;
 use DomainException;
 use Yii;
 use yii\filters\ContentNegotiator;
@@ -280,15 +281,15 @@ final class AccountingController extends Controller
                 'actor_user_id' => $auth->userId(),
                 'reason' => 'Transferencia TransferMóvil confirmada por gestor; datos coinciden con reporte del remitente',
             ])->execute();
-            $db->createCommand()->insert('{{%audit_logs}}', [
-                'actor_user_id' => $auth->userId(),
-                'action' => 'accounting.transfer_received',
-                'entity_type' => 'deposit',
-                'entity_id' => $publicId,
-                'ip_address' => Yii::$app->request->userIP,
-                'user_agent' => substr((string) Yii::$app->request->userAgent, 0, 500),
-                'after_data' => new \yii\db\JsonExpression($result),
-            ])->execute();
+            (new AuditLog($db))->insert(
+                action: 'accounting.transfer_received',
+                entityType: 'deposit',
+                actorUserId: $auth->userId(),
+                entityId: $publicId,
+                ipAddress: Yii::$app->request->userIP,
+                userAgent: substr((string) Yii::$app->request->userAgent, 0, 500),
+                afterData: $result,
+            );
             (new AccountingRepository($db))->postFundsReceived((int) $row['remittance_id'], $transaction);
             $transaction->commit();
         } catch (\Throwable $exception) {
