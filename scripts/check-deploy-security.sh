@@ -47,6 +47,22 @@ if grep -q '^VITE_AUTH_MODE=development' cloudflare/pages/README.md 2>/dev/null;
   fail=1
 fi
 
+# Production compose must not run backend as root
+if ! grep -q 'user: "10001:10001"' docker-compose.production.yml; then
+  echo "ERROR: docker-compose.production.yml must run backend services as non-root user 10001:10001"
+  fail=1
+fi
+
+# UpCloud env example should document trusted proxies and public deployment flags
+if ! grep -q '^SEDERG_TRUSTED_PROXIES=' deploy/upcloud.env.example; then
+  echo "ERROR: deploy/upcloud.env.example missing SEDERG_TRUSTED_PROXIES"
+  fail=1
+fi
+if ! grep -q '^SEDERG_PUBLIC_DEPLOYMENT=' deploy/upcloud.env.example; then
+  echo "ERROR: deploy/upcloud.env.example missing SEDERG_PUBLIC_DEPLOYMENT"
+  fail=1
+fi
+
 if [ "$fail" -ne 0 ]; then
   echo "Deploy security check failed."
   exit 1
