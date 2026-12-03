@@ -67,12 +67,18 @@ jobs:
       - name: Install PHP dependencies
         working-directory: backend
         run: composer install --no-interaction --prefer-dist
-      - name: Apply all Yii migrations against PostgreSQL 17
+      - name: Create least-privilege DB roles
+        env:
+          PGPASSWORD: root
+        run: |
+          psql -h 127.0.0.1 -U sederg_app -d sederg_pay -v db_name=sederg_pay -v runtime_role=sederg_runtime -v migrator_role=sederg_migrator -v runtime_password=runtime_ci_pw -v migrator_password=migrator_ci_pw -f deploy/postgres-least-privilege.sql
+
+      - name: Apply all Yii migrations against PostgreSQL 17 (migrator role)
         working-directory: backend
         env:
           SEDERG_DB_DSN: pgsql:host=127.0.0.1;port=5432;dbname=sederg_pay
-          SEDERG_DB_USER: sederg_app
-          SEDERG_DB_PASSWORD: root
+          SEDERG_DB_USER: sederg_migrator
+          SEDERG_DB_PASSWORD: migrator_ci_pw
         run: |
           php yii migrate --interactive=0
           php yii migrate/down 1 --interactive=0

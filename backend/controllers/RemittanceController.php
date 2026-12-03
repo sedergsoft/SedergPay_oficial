@@ -42,12 +42,12 @@ final class RemittanceController extends Controller
 
     public function actionCreate(): array
     {
-        $this->throttle('remittance-create', 30, 600);
         if (!PlatformSettings::getBool(Yii::$app->db, 'operations.transfers_enabled')) {
             throw new ForbiddenHttpException('Transfers are temporarily disabled by the administrator');
         }
         $request = Yii::$app->request;
         $userId = $this->authenticatedUserId();
+        $this->throttle('remittance-create', 30, 600, $userId);
         if (getenv('SEDERG_KYC_REQUIRED') === '1' || getenv('SEDERG_AUTH_MODE') !== 'development') {
             $kycStatus = Yii::$app->db->createCommand('SELECT status FROM {{%kyc_cases}} WHERE user_id = :user_id LIMIT 1', [':user_id' => $userId])->queryScalar();
             if ($kycStatus !== 'approved') {

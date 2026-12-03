@@ -44,7 +44,6 @@ final class QuoteController extends Controller
 
     public function actionCreate(): array
     {
-        $this->throttle('quote-create', 40, 600);
         if (!PlatformSettings::getBool(Yii::$app->db, 'operations.transfers_enabled')) {
             throw new ForbiddenHttpException('Transfers are temporarily disabled by the administrator');
         }
@@ -65,6 +64,7 @@ final class QuoteController extends Controller
 
         $repository = new QuoteRepository(Yii::$app->db);
         $userId = (new UserAuthenticator(Yii::$app->db))->userId();
+        $this->throttle('quote-create', 40, 600, $userId);
 
         $scope = "quote:create:user:{$userId}";
         $requestHash = hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));

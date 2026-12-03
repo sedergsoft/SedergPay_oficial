@@ -53,11 +53,11 @@ final class SecurityController extends Controller
 
     public function actionChangePassword(): array
     {
-        $this->throttle('change-password', 10, 600);
         if (!in_array(getenv('SEDERG_AUTH_MODE'), ['development', 'hybrid'], true)) {
             throw new ForbiddenHttpException('Password is managed by the configured OIDC provider');
         }
         $userId = (new UserAuthenticator(Yii::$app->db))->userId();
+        $this->throttle('change-password', 10, 600, $userId);
         $payload = Yii::$app->request->bodyParams;
         if (!is_array($payload)
             || !is_string($payload['current_password'] ?? null)
@@ -116,8 +116,8 @@ final class SecurityController extends Controller
 
     public function actionTwoFactorConfirm(): array
     {
-        $this->throttle('2fa-confirm', 10, 600);
         $userId = (new UserAuthenticator(Yii::$app->db))->userId();
+        $this->throttle('2fa-confirm', 10, 600, $userId);
         $payload = Yii::$app->request->bodyParams;
         $code = is_array($payload) && is_string($payload['code'] ?? null) ? $payload['code'] : '';
         $user = Yii::$app->db->createCommand(
@@ -149,8 +149,8 @@ final class SecurityController extends Controller
 
     public function actionTwoFactorDisable(): array
     {
-        $this->throttle('2fa-disable', 10, 600);
         $userId = (new UserAuthenticator(Yii::$app->db))->userId();
+        $this->throttle('2fa-disable', 10, 600, $userId);
         $payload = Yii::$app->request->bodyParams;
         if (!is_array($payload) || !is_string($payload['password'] ?? null)) {
             throw new UnprocessableEntityHttpException('Password is required');
