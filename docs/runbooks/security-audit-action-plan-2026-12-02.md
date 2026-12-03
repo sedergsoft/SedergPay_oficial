@@ -4,6 +4,8 @@
 **Alcance:** SEDERG_PAY (frontend GitHub Pages, API UpCloud, PostgreSQL, Logto/OIDC, pagos y KYC).  
 **Objetivo:** cerrar hallazgos sin interrumpir servicio, perder datos ni retirar el acceso tradicional antes de validar el reemplazo.
 
+**Checklist operativo de esta ola:** `docs/runbooks/staging-validation-checklist-2026-12-03.md` (criterios de aceptación, orden de despliegue y rollback).
+
 ## Principios de estabilidad
 
 1. No cambiar autenticación, permisos de BD, pagos reales ni almacenamiento privado directamente en producción sin ensayar primero en un staging aislado.
