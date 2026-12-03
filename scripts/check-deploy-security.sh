@@ -62,6 +62,10 @@ if ! grep -q '^SEDERG_PUBLIC_DEPLOYMENT=' deploy/upcloud.env.example; then
   echo "ERROR: deploy/upcloud.env.example missing SEDERG_PUBLIC_DEPLOYMENT"
   fail=1
 fi
+if ! grep -q '^SEDERG_REDIS_HOST=' deploy/upcloud.env.example; then
+  echo "ERROR: deploy/upcloud.env.example missing SEDERG_REDIS_HOST"
+  fail=1
+fi
 
 if [ "$fail" -ne 0 ]; then
   echo "Deploy security check failed."
