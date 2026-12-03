@@ -46,6 +46,17 @@ cd ../../frontend && npm audit --omit=dev && npm test && npm run build
 | CORS preflight con `X-CSRF-Token` | `Access-Control-Allow-Credentials: true`, origen exacto reflejado, `Vary: Origin` |
 | Origen no permitido | sin `Access-Control-Allow-Origin` |
 
+**Smoke automatizado de solo lectura** (no inicia sesión ni envía mutaciones):
+
+```bash
+API_BASE=https://<api-staging> \
+FRONTEND_ORIGIN=https://<frontend-staging> \
+ISSUER=https://<tenant-oidc>/oidc \
+bash scripts/staging-smoke.sh
+```
+
+Debe terminar con `0 FAIL`. Valida health, `/auth/csrf`, CORS/preflight, discovery ES384, `/oidc/start` con PKCE y rechazo de `X-User-Public-Id`.
+
 ## 3. Autenticación híbrida
 
 ### Login tradicional
