@@ -4,11 +4,13 @@
 Migrar autenticación de desarrollo (`X-User-Public-Id`) a OIDC/JWT Bearer en `SEDERG_AUTH_MODE=production` sin pérdida de acceso y con rollback definido.
 
 ## Prerrequisitos (obligatorios)
-- IdP configurado (cliente SPA con Authorization Code + PKCE y audiencia de API). Token JWT RS256 con `iss`, `aud`, `sub`, `exp`.
+- IdP configurado (cliente SPA con Authorization Code + PKCE y audiencia de API). Token JWT con `iss`, `aud`, `sub`, `exp`, `iat` y firma **RS256 o ES384** (allowlist estricta, sin aceptar algoritmos dinámicos). El tenant Logto actual publica `ES384` en discovery/JWKS; verificar el algoritmo real antes del corte.
 - Valores conocidos y validados en staging: `SEDERG_OIDC_ISSUER`, `SEDERG_OIDC_AUDIENCE`, y `SEDERG_OIDC_PUBLIC_KEY` (PEM) o `SEDERG_OIDC_JWKS_URI` (recomendado por rotación).
 - **Mapeo de identidades:** cada usuario activo/verificado/no borrado (incluido al menos un admin) con `users.oidc_subject = <sub del token>`.
 - Frontend construido/desplegado en modo producción (`VITE_AUTH_MODE!=development`) enviando `Authorization: Bearer <token>` y orígenes CORS alineados.
 - Backups verificados (BD y `.env`), imagen/commit conocido, ventana de cambio y responsables.
+
+> **Transición actual:** mientras se validan OIDC/ES384 y CSRF cross-site, el despliegue público debe permanecer en `SEDERG_AUTH_MODE=hybrid` con el login tradicional disponible. Este runbook describe el corte final a `production` (OIDC exclusivo); no ejecutarlo como parte de la remediación parcial ni retirar el formulario tradicional antes de aprobar staging.
 
 ## Inventario y mapeo de `oidc_subject` (previo)
 1. Exportar usuarios candidatos:

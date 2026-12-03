@@ -59,6 +59,7 @@ elif [ -n "$pubkey" ]; then
 else
   bad "Falta SEDERG_OIDC_JWKS_URI o SEDERG_OIDC_PUBLIC_KEY"
 fi
+warn "Confirmar el algoritmo publicado por el IdP: el verificador permite RS256/ES384 (Logto actual: ES384)"
 
 echo
 echo "2) Mapeo de identidades (users.oidc_subject)"
@@ -87,6 +88,7 @@ echo "3) Frontend"
 frontend_mode=$(env_get VITE_AUTH_MODE)
 case "$frontend_mode" in
   production|oidc) ok "VITE_AUTH_MODE=$frontend_mode" ;;
+  hybrid) warn "VITE_AUTH_MODE=hybrid: modo de transición; el corte final aun no esta completo" ;;
   '') warn "VITE_AUTH_MODE sin definir (el compose usa 'development')" ;;
   *)  bad "VITE_AUTH_MODE=$frontend_mode; el build de producción debe usar 'production'" ;;
 esac

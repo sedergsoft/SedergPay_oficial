@@ -120,7 +120,7 @@
 2. Definir aprobación del environment de producción; pin de Actions a SHA y de herramientas de despliegue (p. ej. Wrangler) a versiones fijadas.
 3. [x] Centralizar inserciones de `audit_logs`; serializar la actualización de hash-chain o mover auditoría a almacenamiento externo append-only. Verificar que la cadena cubra todos los tipos de registro. *(Código aplicado en rama: todas las inserciones pasan por `AuditLog`, que serializa la cadena con `pg_advisory_xact_lock`; pendiente backfill/verificación de filas históricas previas a la cadena y auditoría de cobertura por tipo de registro en staging.)*
 4. Mantener el artefacto/imágen anterior y el `.env` cifrado para rollback; evitar migraciones destructivas en el mismo release que introduce cambios de sesión.
-5. Actualizar `oidc-cutover.md`: ahora exige RS256, mientras el tenant actual anuncia ES384. No usar ese runbook como criterio hasta corregir y probar el algoritmo real.
+5. [x] Actualizar `oidc-cutover.md`: ahora exige RS256, mientras el tenant actual anuncia ES384. No usar ese runbook como criterio hasta corregir y probar el algoritmo real. *(Runbook y preflight actualizados en rama: allowlist RS256/ES384, nota de transición híbrida y warning de algoritmo. La validación real de ES384 en staging sigue siendo prerrequisito para el corte.)*
 
 ## Fase 8 — Despliegue gradual y criterios de no-regresión
 
