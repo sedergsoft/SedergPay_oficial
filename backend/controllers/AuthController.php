@@ -28,9 +28,9 @@ final class AuthController extends Controller
         ]];
     }
 
-    private function throttle(string $action, int $limit, int $windowSeconds): void
+    private function throttle(string $action, int $limit, int $windowSeconds, ?int $userId = null): void
     {
-        \app\Infrastructure\Security\RateLimiter::enforce($action, $limit, $windowSeconds);
+        \app\Infrastructure\Security\RateLimiter::enforce($action, $limit, $windowSeconds, $userId);
     }
 
     public function actionLogin(): array

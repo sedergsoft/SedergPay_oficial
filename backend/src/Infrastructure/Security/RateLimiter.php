@@ -9,7 +9,7 @@ use yii\web\TooManyRequestsHttpException;
 
 final class RateLimiter
 {
-    public static function enforce(string $action, int $defaultLimit, int $defaultWindowSeconds): void
+    public static function enforce(string $action, int $defaultLimit, int $defaultWindowSeconds, ?int $userId = null): void
     {
         $enabled = getenv('SEDERG_THROTTLE_ENABLED');
         if ($enabled === '0' || $enabled === 'false') {
@@ -18,14 +18,23 @@ final class RateLimiter
         $limit = self::envInt('SEDERG_THROTTLE_' . strtoupper(str_replace(['-', ':', '.'], '_', $action)) . '_LIMIT', $defaultLimit);
         $windowSeconds = self::envInt('SEDERG_THROTTLE_' . strtoupper(str_replace(['-', ':', '.'], '_', $action)) . '_WINDOW', $defaultWindowSeconds);
         $ip = (string) (Yii::$app->request->userIP ?? 'unknown');
-        $key = 'throttle:' . $action . ':' . hash('sha256', $ip);
         $cache = Yii::$app->has('cache') ? Yii::$app->cache : null;
         if ($cache === null) {
             return;
         }
+
+        self::enforceKey($cache, 'throttle:' . $action . ':ip:' . hash('sha256', $ip), $limit, $windowSeconds, $action, ['ip' => $ip]);
+        if ($userId !== null && $userId > 0) {
+            self::enforceKey($cache, 'throttle:' . $action . ':user:' . $userId, $limit, $windowSeconds, $action, ['ip' => $ip, 'user_id' => $userId]);
+        }
+    }
+
+    /** @param array<string,mixed> $context */
+    private static function enforceKey(\yii\caching\CacheInterface $cache, string $key, int $limit, int $windowSeconds, string $action, array $context): void
+    {
         [$count, $ttl] = self::increment($cache, $key, $windowSeconds);
         if ($count > $limit) {
-            Yii::warning(['throttle_exceeded' => $action, 'ip' => $ip], 'security');
+            Yii::warning(array_merge(['throttle_exceeded' => $action], $context), 'security');
             $retryAfter = min(300, max(1, $ttl));
             if (Yii::$app->has('response')) {
                 Yii::$app->response->headers->set('Retry-After', (string) $retryAfter);
