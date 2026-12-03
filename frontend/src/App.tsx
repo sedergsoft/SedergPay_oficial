@@ -628,8 +628,7 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
       <aside className="auth-aside" aria-label="SEDERG_PAY">
         <div className="auth-aside-top">
           <div className="auth-brand" aria-label="SEDERG_PAY">
-            <div className="auth-brand-mark">S</div>
-            <div className="auth-brand-name">SEDERG<span>_PAY</span></div>
+            <Logo variant="full" theme="auto" size={44} />
           </div>
           <h1>{text('auth.heroTitle')} <span className="accent">{text('auth.heroAccent')}</span></h1>
           <p className="auth-aside-lead">{text('auth.heroLead')}</p>
@@ -648,10 +647,10 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
         <div className="auth-main-top">
           <button className="back-link" type="button" onClick={onBack}>{text('common.backHome')}</button>
           <div className="auth-top-actions">
-            <select className="auth-lang-select" value={language} onChange={(e) => onLanguageChange(e.target.value as Language)} aria-label={text('common.language')}>
-              <option value="es">ES</option>
-              <option value="ru">RU</option>
-            </select>
+            <div className="auth-lang-switch" role="group" aria-label={text('common.language')}>
+              <button type="button" className={language === 'es' ? 'active' : ''} onClick={() => onLanguageChange('es')}>ES</button>
+              <button type="button" className={language === 'ru' ? 'active' : ''} onClick={() => onLanguageChange('ru')}>RU</button>
+            </div>
             <button type="button" className="auth-theme-btn" onClick={() => onThemeChange(toggleMode(theme))} aria-label={text('common.themeToggle')} title={text('common.themeToggle')}>
               <span aria-hidden="true" style={{ fontSize: '1rem', lineHeight: 1 }}>{themeById(theme).mode === 'dark' ? '☀' : '☾'}</span>
             </button>
@@ -747,6 +746,21 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
         setAuthMode('login'); setMode('login'); setResetToken('');
       });
     }}><input type="hidden" name="token" value={resetToken} /><Field name="email" label={text('field.email')} type="email" defaultValue={resetEmail} /><Field name="password" label={text('auth.newPassword')} type="password" /><div className="form-actions"><button type="button" className="secondary" onClick={() => { setAuthMode('login'); setMode('login'); window.history.replaceState({}, '', '/?access=login'); }}>{text('auth.backToLogin')}</button><button disabled={effectiveBusy}>{text('auth.resetPassword')}</button></div></form>}
+
+          {(isOidcMode || isHybridAuth) && showTraditionalAuth && authMode !== 'reset' && !twoFactor && (authMode === 'login' || authMode === 'register') && <div className="auth-divider">{text('auth.orContinueWith')}</div>}
+          {(isOidcMode || isHybridAuth) && authMode !== 'reset' && !twoFactor && <div className="auth-oidc">
+            <div className="auth-oidc-head">
+              <div className="auth-oidc-icon"><Icon name="shield" /></div>
+              <div>
+                <strong>{text('auth.continueWithLogto')}</strong>
+                <p>{text('auth.oidcDescription')}</p>
+              </div>
+            </div>
+            <button type="button" className="auth-oidc-btn" onClick={() => { const base = getApiBase(); window.location.href = `${base}/api/v1/auth/oidc/start`; }}>
+              <span className="oidc-dot" aria-hidden="true" />
+              {text('auth.continueWithLogto')}
+            </button>
+          </div>}
 
     {notification && !verificationEmail && activationState !== 'success' && <div className="notice-box notice-success" role="status"><Icon name="check"/><strong style={{ wordBreak: 'break-word' }}>{notification}</strong></div>}
     {showMessage && <Alert text={showMessage} />}
