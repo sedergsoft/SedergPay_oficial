@@ -4,7 +4,9 @@ COPY package*.json ./
 RUN npm ci --include=optional
 COPY . .
 ARG VITE_AUTH_MODE=development
+ARG VITE_API_BASE_URL=
 ENV VITE_AUTH_MODE=${VITE_AUTH_MODE}
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN npm run build
 
 FROM nginx:1.27-alpine
