@@ -94,17 +94,21 @@ final class AuditLog
     }
 
     /**
-     * @return array{ok:bool,total:int,chained:int,legacy:int,first_bad_id:?int,reason:?string}
+     * @return array{ok:bool,total:int,chained:int,legacy:int,first_bad_id:?int,reason:?string,from_id:?int}
      */
-    public function inspectIntegrity(): array
+    public function inspectIntegrity(?int $fromId = null): array
     {
-        $rows = $this->db->createCommand(
-            'SELECT id, previous_hash, hash_chain, action, entity_type, entity_id,
+        $sql = 'SELECT id, previous_hash, hash_chain, action, entity_type, entity_id,
                     actor_user_id, ip_address, user_agent, correlation_id,
                     before_data, after_data, created_at
-             FROM {{%audit_logs}}
-             ORDER BY id ASC'
-        )->queryAll();
+             FROM {{%audit_logs}}';
+        $params = [];
+        if ($fromId !== null) {
+            $sql .= ' WHERE id >= :fromId';
+            $params[':fromId'] = $fromId;
+        }
+        $sql .= ' ORDER BY id ASC';
+        $rows = $this->db->createCommand($sql, $params)->queryAll();
 
         $expectedPrevious = null;
         $chained = 0;
@@ -114,7 +118,7 @@ final class AuditLog
             $hasChain = is_string($row['hash_chain']) && $row['hash_chain'] !== '';
             if (!$hasChain) {
                 if ($chainStarted) {
-                    return ['ok' => false, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => (int) $row['id'], 'reason' => 'legacy_row_after_chain_started'];
+                    return ['ok' => false, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => (int) $row['id'], 'reason' => 'legacy_row_after_chain_started', 'from_id' => $fromId];
                 }
                 $legacy++;
                 continue;
@@ -145,16 +149,16 @@ final class AuditLog
             }
 
             if ($row['previous_hash'] !== $expectedPrevious) {
-                return ['ok' => false, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => (int) $row['id'], 'reason' => 'previous_hash_mismatch'];
+                return ['ok' => false, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => (int) $row['id'], 'reason' => 'previous_hash_mismatch', 'from_id' => $fromId];
             }
             if ($row['hash_chain'] !== $expectedHash) {
-                return ['ok' => false, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => (int) $row['id'], 'reason' => 'hash_mismatch'];
+                return ['ok' => false, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => (int) $row['id'], 'reason' => 'hash_mismatch', 'from_id' => $fromId];
             }
             $expectedPrevious = $row['hash_chain'];
             $chained++;
         }
 
-        return ['ok' => true, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => null, 'reason' => null];
+        return ['ok' => true, 'total' => count($rows), 'chained' => $chained, 'legacy' => $legacy, 'first_bad_id' => null, 'reason' => null, 'from_id' => $fromId];
     }
 
     /** @return mixed */
