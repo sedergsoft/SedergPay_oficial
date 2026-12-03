@@ -35,6 +35,9 @@ final class KycDocumentSecurity
         '/\/S\s*\/Launch/i',
     ];
 
+    private const MAX_IMAGE_DIMENSION = 10000;
+    private const MAX_IMAGE_PIXELS = 25_000_000;
+
     public static function validateAndScan(string $path, string $expectedMime): void
     {
         $size = filesize($path);
@@ -167,9 +170,22 @@ final class KycDocumentSecurity
         if (!extension_loaded('gd')) {
             throw new ServerErrorHttpException('Image sanitization requires the GD PHP extension');
         }
+        $info = @getimagesize($path);
+        if (!is_array($info) || !isset($info[0], $info[1])) {
+            throw new UnprocessableEntityHttpException('Cannot read image dimensions');
+        }
+        $width = (int) $info[0];
+        $height = (int) $info[1];
+        if ($width < 1 || $height < 1) {
+            throw new UnprocessableEntityHttpException('Invalid image dimensions');
+        }
+        if ($width > self::MAX_IMAGE_DIMENSION || $height > self::MAX_IMAGE_DIMENSION || ($width * $height) > self::MAX_IMAGE_PIXELS) {
+            throw new UnprocessableEntityHttpException('Image dimensions exceed the maximum allowed for KYC documents');
+        }
+
         $src = match ($expectedMime) {
-            'image/jpeg' => imagecreatefromjpeg($path),
-            'image/png' => imagecreatefrompng($path),
+            'image/jpeg' => @imagecreatefromjpeg($path),
+            'image/png' => @imagecreatefrompng($path),
             default => null,
         };
         if ($src === false || $src === null) {

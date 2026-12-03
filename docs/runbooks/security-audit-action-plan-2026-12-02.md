@@ -104,7 +104,7 @@
 
 **Riesgo:** medio; ejecutar en staging con fixtures seguros.
 
-- Limitar dimensiones/píxeles de imágenes **antes** de GD decode; limitar memoria, CPU y timeout del proceso de saneamiento.
+- [x] Limitar dimensiones/píxeles de imágenes **antes** de GD decode; limitar memoria, CPU y timeout del proceso de saneamiento. *(Código aplicado en rama: `KycDocumentSecurity` valida dimensiones/píxeles con `getimagesize` antes de `imagecreatefrom*`; pendiente staging/deploy y límites de proceso/runtime.)*
 - Sustituir la sanitización PDF basada en regex por parser/re-escritura mantenida; dejar escáner ClamAV como defensa adicional, no como sanitizador.
 - Ejecutar backend como usuario no-root; reemplazar `php yii serve` por PHP-FPM/runtime de producción; definir límites y healthchecks de proceso.
 - Fijar imágenes Docker a versiones/digests probados y actualizar mediante cambios revisables.
@@ -114,7 +114,7 @@
 
 **Riesgo:** bajo en código; impacto operacional alto si no se controla el corte.
 
-1. Ejecutar CI también en `push` a `main`, requerir sus checks mediante branch protection y hacer que el workflow de deploy dependa de tests/build/security.
+1. [x] Ejecutar CI también en `push` a `main`, requerir sus checks mediante branch protection y hacer que el workflow de deploy dependa de tests/build/security. *(Código aplicado en rama: `.github/workflows/ci.yml` ahora incluye `push` a `main`; pendiente branch protection y gate de deploy en GitHub.)*
 2. Definir aprobación del environment de producción; pin de Actions a SHA y de herramientas de despliegue (p. ej. Wrangler) a versiones fijadas.
 3. Centralizar inserciones de `audit_logs`; serializar la actualización de hash-chain o mover auditoría a almacenamiento externo append-only. Verificar que la cadena cubra todos los tipos de registro.
 4. Mantener el artefacto/imágen anterior y el `.env` cifrado para rollback; evitar migraciones destructivas en el mismo release que introduce cambios de sesión.

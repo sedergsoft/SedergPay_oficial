@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, feature/postgresql-migration]
   push:
-    branches: [feature/postgresql-migration]
+    branches: [main, feature/postgresql-migration]
   workflow_dispatch:
 
 permissions:

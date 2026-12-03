@@ -72,4 +72,57 @@ final class KycDocumentSecurityTest extends TestCase
         $this->expectException(ServerErrorHttpException::class);
         KycDocumentSecurity::validateAndScan($this->temporaryFile, 'application/pdf');
     }
+
+    public function testRejectsImageWithExcessiveDimensionsBeforeDecode(): void
+    {
+        if (!extension_loaded('gd')) {
+            $this->markTestSkipped('GD extension is required for image sanitization tests.');
+        }
+        $image = imagecreatetruecolor(1, 1);
+        self::assertNotFalse($image);
+        imagepng($image, $this->temporaryFile);
+        imagedestroy($image);
+
+        $bytes = file_get_contents($this->temporaryFile);
+        self::assertIsString($bytes);
+        // Tamper PNG IHDR width to exceed the KYC image dimension limit.
+        $bytes[16] = chr(0);
+        $bytes[17] = chr(0);
+        $bytes[18] = chr(39);
+        $bytes[19] = chr(17); // 10001
+        file_put_contents($this->temporaryFile, $bytes);
+
+        $method = new \ReflectionMethod(KycDocumentSecurity::class, 'sanitizeImage');
+        $method->setAccessible(true);
+
+        $this->expectException(UnprocessableEntityHttpException::class);
+        $this->expectExceptionMessage('Image dimensions exceed the maximum allowed for KYC documents');
+        $method->invoke(null, $this->temporaryFile, 'image/png');
+    }
+
+    public function testRejectsImageWithExcessivePixelCountBeforeDecode(): void
+    {
+        if (!extension_loaded('gd')) {
+            $this->markTestSkipped('GD extension is required for image sanitization tests.');
+        }
+        $image = imagecreatetruecolor(1, 1);
+        self::assertNotFalse($image);
+        imagepng($image, $this->temporaryFile);
+        imagedestroy($image);
+
+        $bytes = file_get_contents($this->temporaryFile);
+        self::assertIsString($bytes);
+        // 6000x5000 = 30,000,000 pixels, above the 25,000,000 limit.
+        foreach ([16 => 0, 17 => 0, 18 => 23, 19 => 112, 20 => 0, 21 => 0, 22 => 19, 23 => 136] as $offset => $value) {
+            $bytes[$offset] = chr($value);
+        }
+        file_put_contents($this->temporaryFile, $bytes);
+
+        $method = new \ReflectionMethod(KycDocumentSecurity::class, 'sanitizeImage');
+        $method->setAccessible(true);
+
+        $this->expectException(UnprocessableEntityHttpException::class);
+        $this->expectExceptionMessage('Image dimensions exceed the maximum allowed for KYC documents');
+        $method->invoke(null, $this->temporaryFile, 'image/png');
+    }
 }
