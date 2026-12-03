@@ -32,36 +32,55 @@ final class AuditLog
         array $beforeData = [],
         array $afterData = [],
     ): void {
-        $previousHash = $this->getLastHash();
-        $payload = [
-            'action' => $action,
-            'entity_type' => $entityType,
-            'actor_user_id' => $actorUserId,
-            'entity_id' => $entityId,
-            'ip_address' => $ipAddress,
-            'user_agent' => $userAgent,
-            'correlation_id' => $correlationId,
-            'before_data' => $beforeData,
-            'after_data' => $afterData,
-            'previous_hash' => $previousHash,
-            'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
-        ];
-        $payload['hash_chain'] = hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $write = function () use (
+            $action, $entityType, $actorUserId, $entityId, $ipAddress, $userAgent, $correlationId, $beforeData, $afterData
+        ): void {
+            $this->acquireChainLock();
+            $previousHash = $this->getLastHash();
+            $payload = [
+                'action' => $action,
+                'entity_type' => $entityType,
+                'actor_user_id' => $actorUserId,
+                'entity_id' => $entityId,
+                'ip_address' => $ipAddress,
+                'user_agent' => $userAgent,
+                'correlation_id' => $correlationId,
+                'before_data' => $beforeData,
+                'after_data' => $afterData,
+                'previous_hash' => $previousHash,
+                'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+            ];
+            $payload['hash_chain'] = hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
 
-        $this->db->createCommand()->insert('{{%audit_logs}}', [
-            'actor_user_id' => $actorUserId,
-            'action' => $action,
-            'entity_type' => $entityType,
-            'entity_id' => $entityId,
-            'ip_address' => $ipAddress,
-            'user_agent' => $userAgent,
-            'correlation_id' => $correlationId,
-            'before_data' => !empty($beforeData) ? new JsonExpression($beforeData) : null,
-            'after_data' => !empty($afterData) ? new JsonExpression($afterData) : null,
-            'previous_hash' => $previousHash,
-            'hash_chain' => $payload['hash_chain'],
-            'created_at' => $payload['created_at'],
-        ])->execute();
+            $this->db->createCommand()->insert('{{%audit_logs}}', [
+                'actor_user_id' => $actorUserId,
+                'action' => $action,
+                'entity_type' => $entityType,
+                'entity_id' => $entityId,
+                'ip_address' => $ipAddress,
+                'user_agent' => $userAgent,
+                'correlation_id' => $correlationId,
+                'before_data' => !empty($beforeData) ? new JsonExpression($beforeData) : null,
+                'after_data' => !empty($afterData) ? new JsonExpression($afterData) : null,
+                'previous_hash' => $previousHash,
+                'hash_chain' => $payload['hash_chain'],
+                'created_at' => $payload['created_at'],
+            ])->execute();
+        };
+
+        if ($this->db->getTransaction() !== null) {
+            $write();
+            return;
+        }
+
+        $transaction = $this->db->beginTransaction();
+        try {
+            $write();
+            $transaction->commit();
+        } catch (\Throwable $e) {
+            $transaction->rollBack();
+            throw $e;
+        }
     }
 
     /**
@@ -105,6 +124,16 @@ final class AuditLog
         }
 
         return true;
+    }
+
+    private function acquireChainLock(): void
+    {
+        if ($this->db->getDriverName() !== 'pgsql') {
+            return;
+        }
+        $this->db->createCommand(
+            "SELECT pg_advisory_xact_lock(hashtext('sederg_audit_logs_chain'))"
+        )->execute();
     }
 
     private function getLastHash(): ?string

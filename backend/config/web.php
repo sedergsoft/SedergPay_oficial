@@ -27,6 +27,9 @@ $cookieKey = trim((string) (getenv('SEDERG_COOKIE_KEY') ?: ''));
 if (in_array($authMode, ['hybrid', 'production'], true) && ($cookieKey === '' || $cookieKey === 'local-development-only')) {
     throw new \RuntimeException('SEDERG_COOKIE_KEY must be configured with a strong secret when SEDERG_AUTH_MODE=production');
 }
+if ($trustedProxies === [] && (string) getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1') {
+    error_log('[SEDERG_PAY] WARNING: SEDERG_TRUSTED_PROXIES is empty in public deployment; reverse-proxy client IP headers will not be trusted.');
+}
 
 $redisHost = trim((string) (getenv('SEDERG_REDIS_HOST') ?: ''));
 $cacheConfig = [

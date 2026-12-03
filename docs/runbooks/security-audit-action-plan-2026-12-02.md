@@ -114,9 +114,9 @@
 
 **Riesgo:** bajo en código; impacto operacional alto si no se controla el corte.
 
-1. [x] Ejecutar CI también en `push` a `main`, requerir sus checks mediante branch protection y hacer que el workflow de deploy dependa de tests/build/security. *(Código aplicado en rama: `.github/workflows/ci.yml` ahora incluye `push` a `main`; pendiente branch protection y gate de deploy en GitHub.)*
+1. [~] Ejecutar CI también en `push` a `main`, requerir sus checks mediante branch protection y hacer que el workflow de deploy dependa de tests/build/security. *(Código aplicado en rama: `.github/workflows/ci.yml` incluye `push` a `main`; `deploy-pages.yml` ejecuta `check-deploy-security.sh` y tests frontend antes del build. Pendiente branch protection y gate formal de deploy dependiente de CI en GitHub.)*
 2. Definir aprobación del environment de producción; pin de Actions a SHA y de herramientas de despliegue (p. ej. Wrangler) a versiones fijadas.
-3. Centralizar inserciones de `audit_logs`; serializar la actualización de hash-chain o mover auditoría a almacenamiento externo append-only. Verificar que la cadena cubra todos los tipos de registro.
+3. [~] Centralizar inserciones de `audit_logs`; serializar la actualización de hash-chain o mover auditoría a almacenamiento externo append-only. Verificar que la cadena cubra todos los tipos de registro. *(Código aplicado en rama: `AuditLog` usa lock transaccional `pg_advisory_xact_lock` para serializar la cadena hash; aún quedan inserciones raw en `audit_logs` fuera del servicio central y falta verificación de cobertura completa.)*
 4. Mantener el artefacto/imágen anterior y el `.env` cifrado para rollback; evitar migraciones destructivas en el mismo release que introduce cambios de sesión.
 5. Actualizar `oidc-cutover.md`: ahora exige RS256, mientras el tenant actual anuncia ES384. No usar ese runbook como criterio hasta corregir y probar el algoritmo real.
 
