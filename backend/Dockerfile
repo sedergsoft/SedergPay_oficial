@@ -18,7 +18,10 @@ RUN composer install --no-interaction --no-progress --prefer-dist
 COPY . .
 # runtime/ y web/assets son excluidos por .dockerignore; Yii los necesita en
 # tiempo de ejecucion (logs, cache, assets publicados) tambien fuera de Compose.
-# Nota de hardening: ejecutar como usuario no-root requiere alinear permisos de volúmenes
-# (runtime, web/assets, almacenamiento privado). Validar en staging antes de forzar USER.
-RUN mkdir -p runtime/logs runtime/debug runtime/cache
+RUN mkdir -p runtime/logs runtime/debug runtime/cache web/assets /var/lib/sederg-private \
+    && groupadd --system --gid 10001 appuser \
+    && useradd --system --uid 10001 --gid appuser --home-dir /app --no-create-home appuser \
+    && chown -R appuser:appuser /app /var/lib/sederg-private
+# USER se aplica en docker-compose.production.yml; en dev el bind mount de /app
+# requiere root o mapeo de UID del host.
 CMD ["sh","-c","php yii serve 0.0.0.0:${PORT:-8080} --docroot=web"]
