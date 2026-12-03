@@ -1,6 +1,6 @@
 import { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, Suspense, createContext, useContext, useEffect, lazy, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { api, AdminDashboard, AdminOperation, AdminRate, AdminSummary, AdminUser, AppNotification, ApiError, Beneficiary, ExchangeRate, ExchangeRateHistoryPoint, FundingAccount, FundingMethod, PlatformSetting, Quote, Remittance, RemittanceDetail, User, isDevelopmentAuth, isOidcMode, isHybridAuth, showTraditionalAuth, paymentMethods, isLoginChallenge, isEmailVerificationRequired, SecurityStatus, TwoFactorSetup, clearAccessToken, getApiBase } from './api';
+import { api, AdminDashboard, AdminOperation, AdminRate, AdminSummary, AdminUser, AppNotification, ApiError, Beneficiary, ExchangeRate, ExchangeRateHistoryPoint, FundingAccount, FundingMethod, PlatformSetting, Quote, Remittance, RemittanceDetail, User, UserSession, isDevelopmentAuth, isOidcMode, isHybridAuth, showTraditionalAuth, paymentMethods, isLoginChallenge, isEmailVerificationRequired, SecurityStatus, TwoFactorSetup, clearAccessToken, getApiBase } from './api';
 import { getInitialLanguage, Language, languageLabels, translate } from './i18n';
 import { Icon } from './icons';
 import { ToastHost } from './ToastHost';
@@ -802,6 +802,7 @@ function ProfilePanel({userId,run}:{userId:string;run:(action:()=>Promise<void>)
 function SecurityPanel({ userId, run }: { userId: string; run: (action: () => Promise<void>) => Promise<void> }) {
   const t = useT();
   const [status, setStatus] = useState<SecurityStatus | null>(null);
+  const [sessions, setSessions] = useState<UserSession[]>([]);
   const [notice, setNotice] = useState('');
   const [noticeType, setNoticeType] = useState<'success' | 'error' | 'info'>('info');
   const [busy, setBusy] = useState(false);
@@ -811,7 +812,8 @@ function SecurityPanel({ userId, run }: { userId: string; run: (action: () => Pr
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [showDisable, setShowDisable] = useState(false);
 
-  const refresh = () => run(async () => setStatus(await api.securityStatus(userId)));
+  const refreshSessions = async () => { try { const r = await api.sessions(userId); setSessions(r.sessions); } catch { setSessions([]); } };
+  const refresh = () => run(async () => { const [s] = await Promise.all([api.securityStatus(userId), refreshSessions()]); setStatus(s); });
   useEffect(() => { void refresh(); }, [userId]);
   useEffect(() => {
     if (!setup?.otpauth_uri) { setQrDataUrl(''); return; }
@@ -853,6 +855,27 @@ function SecurityPanel({ userId, run }: { userId: string; run: (action: () => Pr
             void act(async () => { await api.twoFactorDisable(userId, password, code); setShowDisable(false); setNotice(t('security.twoFactorDisabled')); setNoticeType('success'); await refresh(); });
           }}><p className="muted">{t('security.disableHint')}</p><div className="form-grid"><Field name="password" label={t('security.currentPassword')} type="password" /><Field name="code" label={t('auth.twoFactorCode')} inputMode="text" placeholder="123456 / XXXXX-XXXXX" /></div><div className="form-actions"><button type="button" className="secondary" onClick={() => setShowDisable(false)}>{t('common.cancel')}</button><button disabled={busy}>{t('security.disable2fa')}</button></div></form>}
       </>}
+    </section>
+
+    <section className="card">
+      <div className="section-heading"><div><span className="eyebrow">{t('security.sessions')}</span><h3>{t('security.sessions')}</h3></div><span className="section-icon"><Icon name="shield" /></span></div>
+      <p className="muted">{t('security.sessionsHint')}</p>
+      {sessions.length === 0 ? <p className="muted">{t('security.noSessions')}</p> : <div className="document-list" style={{ marginTop: 12 }}>
+        {sessions.map((s) => <div className="document-item" key={s.id} style={{ alignItems: 'flex-start' }}>
+          <span className="document-icon"><Icon name="lock" /></span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <strong style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.user_agent || 'Unknown device'}</span>
+              {s.current && <span className="status-pill status-success">{t('security.currentSession')}</span>}
+              {s.revoked_at && <span className="status-pill status-warning">{t('security.revoked')}</span>}
+            </strong>
+            <small style={{ display: 'block', color: 'var(--text-muted, #64748b)' }}>
+              {[s.ip_address, s.last_seen_at ? `last seen ${s.last_seen_at}` : null, s.created_at ? `created ${s.created_at}` : null].filter(Boolean).join(' · ')}
+            </small>
+          </div>
+          {!s.revoked_at && !s.current && <button type="button" className="secondary" disabled={busy} onClick={() => void act(async () => { await api.revokeSession(userId, s.id); setNotice(t('security.sessionRevoked')); setNoticeType('success'); await refreshSessions(); })}>{t('security.revokeSession')}</button>}
+        </div>)}
+      </div>}
     </section>
   </div>;
 }

@@ -244,6 +244,7 @@ export type LoginResult = User | LoginChallenge;
 export const isLoginChallenge = (value: LoginResult): value is LoginChallenge => (value as LoginChallenge).requires_2fa === true;
 
 export type SecurityStatus = { public_id: string; email: string; two_factor_enabled: boolean; password_change_available: boolean };
+export type UserSession = { id: number; ip_address: string | null; user_agent: string | null; created_at: string; expires_at: string; revoked_at: string | null; last_seen_at: string | null; current: boolean };
 export type TwoFactorSetup = { secret: string; otpauth_uri: string };
 export type TwoFactorConfirmResult = { enabled: boolean; recovery_codes: string[] };
 
@@ -855,5 +856,9 @@ export const api = {
   }),
   twoFactorDisable: (userId: string, password: string, code: string) => request<{ enabled: boolean }>('/api/v1/account/security/2fa/disable', {
     method: 'POST', headers: authHeaders(userId), body: JSON.stringify({ password, code }),
+  }),
+  sessions: (userId: string) => request<{ sessions: UserSession[] }>('/api/v1/auth/sessions', { headers: authHeaders(userId) }),
+  revokeSession: (userId: string, sessionId: number) => request<{ revoked: boolean }>(`/api/v1/auth/sessions/${sessionId}`, {
+    method: 'DELETE', headers: authHeaders(userId),
   }),
 };

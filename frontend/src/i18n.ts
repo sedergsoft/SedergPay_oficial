@@ -151,6 +151,13 @@ const messages: Record<Language, Record<string, string>> = {
     'security.recoveryCodesHint': 'Guarda estos códigos en un lugar seguro. Cada uno puede usarse una sola vez si pierdes acceso a tu autenticador.',
     'security.disableHint': 'Para desactivar 2FA, confirma tu contraseña y un código de verificación.',
     'security.oidcPasswordNote': 'La contraseña se gestiona mediante el proveedor de identidad configurado.',
+    'security.sessions': 'Sesiones activas',
+    'security.sessionsHint': 'Revisa los dispositivos con acceso a tu cuenta y revoca los que no reconozcas.',
+    'security.currentSession': 'Sesión actual',
+    'security.revokeSession': 'Revocar',
+    'security.revoked': 'Revocada',
+    'security.noSessions': 'No hay sesiones activas registradas.',
+    'security.sessionRevoked': 'Sesión revocada correctamente.',
   },
   ru: {
     'brand.slogan': 'Tu remesa, más cerca.',
@@ -1247,6 +1254,13 @@ const extendedMessages: Record<Language, Record<string, string>> = {
     'security.recoveryCodesHint': 'Сохраните эти коды в надёжном месте. Каждый код можно использовать только один раз.',
     'security.disableHint': 'Чтобы выключить 2FA, подтвердите пароль и код проверки.',
     'security.oidcPasswordNote': 'Пароль управляется настроенным поставщиком удостоверений.',
+    'security.sessions': 'Активные сессии',
+    'security.sessionsHint': 'Проверьте устройства с доступом к аккаунту и отзовите неизвестные.',
+    'security.currentSession': 'Текущая сессия',
+    'security.revokeSession': 'Отозвать',
+    'security.revoked': 'Отозвана',
+    'security.noSessions': 'Активных сессий не найдено.',
+    'security.sessionRevoked': 'Сессия успешно отозвана.',
 
     // Темы платформы
     'admin.appearance': 'Оформление',
