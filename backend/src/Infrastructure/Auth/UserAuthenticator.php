@@ -83,8 +83,42 @@ final class UserAuthenticator
 
     public function requireRole(string $requiredRole): void
     {
-        if ($this->role() !== $requiredRole) {
-            throw new \yii\web\ForbiddenHttpException('Administrator access is required');
+        $this->requireAnyRole([$requiredRole]);
+    }
+
+    /**
+     * @param list<string> $roles
+     */
+    public function requireAnyRole(array $roles, string $denyMessage = 'Access denied for this role'): string
+    {
+        $userId = $this->userId();
+        $user = $this->db->createCommand(
+            'SELECT role, two_factor_enabled, two_factor_confirmed_at
+             FROM {{%users}} WHERE id = :id AND deleted_at IS NULL LIMIT 1',
+            [':id' => $userId]
+        )->queryOne();
+        $role = is_array($user) && is_string($user['role'] ?? null) ? $user['role'] : 'customer';
+        if (!in_array($role, $roles, true)) {
+            throw new ForbiddenHttpException($denyMessage);
+        }
+        $this->enforcePrivilegedMfa($role, $user);
+        return $role;
+    }
+
+    /** @param array<string,mixed>|false $user */
+    private function enforcePrivilegedMfa(string $role, array|false $user): void
+    {
+        if (getenv('SEDERG_REQUIRE_ADMIN_MFA') !== '1') {
+            return;
+        }
+        if (!in_array($role, ['admin', 'remittance_manager'], true)) {
+            return;
+        }
+        $enabled = is_array($user)
+            && !empty($user['two_factor_enabled'])
+            && ($user['two_factor_confirmed_at'] ?? null) !== null;
+        if (!$enabled) {
+            throw new ForbiddenHttpException('Two-factor authentication is required for privileged accounts');
         }
     }
 

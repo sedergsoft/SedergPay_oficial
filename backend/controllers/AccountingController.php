@@ -477,10 +477,10 @@ final class AccountingController extends Controller
     private function requireAccountingAccess(): UserAuthenticator
     {
         $auth = new UserAuthenticator(Yii::$app->db);
-        $role = $auth->role();
-        if (!in_array($role, ['admin', 'remittance_manager'], true)) {
-            throw new ForbiddenHttpException('Este módulo solo está disponible para administradores y gestores de remesas');
-        }
+        $auth->requireAnyRole(
+            ['admin', 'remittance_manager'],
+            'Este módulo solo está disponible para administradores y gestores de remesas'
+        );
 
         return $auth;
     }

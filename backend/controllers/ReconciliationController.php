@@ -93,10 +93,10 @@ final class ReconciliationController extends Controller
     {
         if (getenv('SEDERG_AUTH_MODE') !== 'development') {
             $auth = new UserAuthenticator(Yii::$app->db);
-            $role = $auth->role();
-            if (!in_array($role, ['admin', 'remittance_manager'], true)) {
-                throw new ForbiddenHttpException('Este módulo solo está disponible para administradores y gestores de remesas');
-            }
+            $auth->requireAnyRole(
+                ['admin', 'remittance_manager'],
+                'Este módulo solo está disponible para administradores y gestores de remesas'
+            );
         }
     }
 }

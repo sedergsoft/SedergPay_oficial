@@ -270,14 +270,10 @@ final class PayoutController extends Controller
     private function requireBackOfficeAccess(): void
     {
         if (getenv('SEDERG_AUTH_MODE') !== 'development') {
-            $userId = $this->authenticatedUserId();
-            $role = Yii::$app->db->createCommand(
-                'SELECT role FROM {{%users}} WHERE id=:id AND deleted_at IS NULL LIMIT 1',
-                [':id' => $userId]
-            )->queryScalar();
-            if (!in_array($role, ['admin', 'remittance_manager'], true)) {
-                throw new ForbiddenHttpException('Back office access is required');
-            }
+            (new UserAuthenticator(Yii::$app->db))->requireAnyRole(
+                ['admin', 'remittance_manager'],
+                'Back office access is required'
+            );
         }
     }
 
