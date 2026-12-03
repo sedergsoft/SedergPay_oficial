@@ -120,7 +120,7 @@ final class UserAuthenticator
         return $data['public_id'];
     }
 
-    private function enforceLocalSessionCsrfProtection(): void
+    public function enforceLocalSessionCsrfProtection(): void
     {
         $method = strtoupper((string) Yii::$app->request->method);
         if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {

@@ -400,6 +400,10 @@ final class AuthController extends Controller
 
     public function actionLogout(): array
     {
+        $authMode = (string) getenv('SEDERG_AUTH_MODE');
+        if (in_array($authMode, ['development', 'hybrid', 'production'], true)) {
+            (new UserAuthenticator(Yii::$app->db))->enforceLocalSessionCsrfProtection();
+        }
         $this->clearSessionCookie();
         $secure = $this->isSecureRequest() || (string) getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1';
         $sameSite = $this->crossSiteCookieSameSite();
