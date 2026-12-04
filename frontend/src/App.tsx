@@ -1954,14 +1954,18 @@ function AdminOperations({ userId, run }: { userId: string; run: (action: () => 
     await refreshBothRates().catch(() => undefined);
   });
   const executeDelivery = (item: AdminOperation) => void run(async () => {
-    const payout = await api.payout(userId, item.public_id);
-    if (item.payout_method_code === 'cash_pickup' || payout.delivery_confirmation_required) {
-      notifySuccess(t('remittances.deliveryExecutedPickup'));
-    } else {
-      await api.completePayout(userId, payout.public_id);
-      notifySuccess(t('remittances.deliveryExecuted'));
+    try {
+      const payout = await api.payout(userId, item.public_id);
+      if (item.payout_method_code === 'cash_pickup' || payout.delivery_confirmation_required) {
+        notifySuccess(t('remittances.deliveryExecutedPickup'));
+      } else {
+        await api.completePayout(userId, payout.public_id);
+        notifySuccess(t('remittances.deliveryExecuted'));
+      }
+    } finally {
+      // Refresca siempre: el payout pudo crearse aunque falle el paso siguiente.
+      setItems(await api.adminOperations(userId).catch(() => items));
     }
-    setItems(await api.adminOperations(userId));
   });
 
   return <><AdminTabs active={adminTab} onChange={selectAdminTab} items={adminTabItems} label={t('admin.sections')} />
