@@ -25,6 +25,22 @@
   --amber-500: #F2A93B;
   --amber-100: #FBF0DA;
 
+  /* Identidad oficial SEDERG_PAY (Manual de Identidad Visual / rebranding v1.0) */
+  --brand-navy:  #102A56;   /* Azul SEDERG: base de confianza */
+  --brand-blue:  #2569D8;   /* Azul flujo: acciones/interactivo */
+  --brand-red:   #D93645;   /* Rojo PAY: acento; NO es "error" automático */
+  --brand-white: #FFFFFF;
+  --brand-gray:  #667085;   /* Gris texto secundario */
+  --brand-soft:  #EFF4FA;   /* Fondo suave de tarjetas */
+  --font-brand:  "Montserrat","Inter",system-ui,sans-serif; /* wordmark */
+
+  /* Semántica (distinta del rojo de marca --coral / --brand-red) */
+  --color-error:   #B4232A;
+  --color-success: #0B8A63;
+  --color-warning: #8a5a00;
+  --color-info:    #1F46D6;
+  --field-required-color: var(--color-error);
+
   /* Superficies */
   --surface-0: #FFFFFF;
   --surface-1: #F7F6F2;
@@ -59,7 +75,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     color-scheme: dark;
     --ink-900:   #E8EDF7;
     --ink-600:   #A7B0C3;
@@ -447,7 +463,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .row .badge { color: var(--indigo-600); background: var(--indigo-100); text-transform: capitalize; }
 
 /* ---------- Alertas ---------- */
-.alert { margin: 16px 0 0; padding: 12px 14px; border: 1px solid #f6c8c3; border-radius: var(--radius-s); color: var(--coral-600); background: var(--coral-100); font-size: .86rem; }
+.alert { margin: 16px 0 0; padding: 12px 14px; border: 1px solid #f6c8c3; border-radius: var(--radius-s); color: var(--color-error, #B4232A); background: var(--coral-100); font-size: .86rem; }
 .success-alert { margin: 16px 0; padding: 13px 14px; border: 1px solid #b7e6d0; border-radius: var(--radius-s); color: var(--jade-600); background: var(--jade-100); font-size: .86rem; }
 .success-inline { color: var(--jade-600); font-size: .82rem; font-weight: 700; }
 
@@ -852,7 +868,7 @@ footer { padding-top: 18px; text-align: center; }
    ============================================================ */
 :root {
   color-scheme: light;
-  --ink-900:#10264D; --ink-600:#42536B; --ink-400:#718096;
+  --ink-900:#10264D; --ink-600:#42536B; --ink-400:#5B6B80;
   --indigo-700:#0B3F8C; --indigo-600:#0B4F9C; --indigo-500:#007BDA; --indigo-100:#E7F2FC;
   --coral-600:#D92D35; --coral-500:#E53935; --coral-100:#FDEDEE;
   --jade-600:#008A45; --jade-500:#00C553; --jade-100:#E8F9EF;
@@ -962,7 +978,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 .action-icon,.section-icon,.empty-icon,.activity-symbol,.remittance-icon,.document-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:color-mix(in srgb, var(--indigo-600) 12%, transparent);color:var(--indigo-600)}
 .action-icon .ui-icon,.section-icon .ui-icon,.empty-icon .ui-icon{width:21px;height:21px}
 .action-green{background:color-mix(in srgb, var(--jade-600) 12%, transparent);color:var(--jade-600)}.action-coral{background:color-mix(in srgb, var(--coral-600) 12%, transparent);color:var(--coral-600)}
-.action-tile strong{font-size:.98rem}.action-tile small{max-width:220px;color:var(--ink-400);font-size:.8rem;line-height:1.5}
+.action-tile strong{font-size:.98rem}.action-tile small{max-width:220px;color:var(--ink-600);font-size:.8rem;line-height:1.5}
 .action-arrow{position:absolute;right:19px;bottom:17px;color:var(--indigo-600);font-size:1.3rem}
 .section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
 .section-heading h2,.section-heading h3{margin:4px 0 0;color:var(--ink-900)}
@@ -1138,7 +1154,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 .payment-method-option span{color:var(--accent,#138b68);font-weight:700;margin-top:5px}
 .payment-bank-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:16px 0}
 .payment-bank-details p{display:flex;flex-direction:column;gap:4px;padding:10px;border-radius:10px;background:var(--surface-soft,#f5f8f6);margin:0}
-.payment-bank-details span{font-size:.75rem;color:var(--muted,#718078)}
+.payment-bank-details span{font-size:.75rem;color:var(--ink-600,#475467)}
 .payment-bank-details strong{overflow-wrap:anywhere}
 .sandbox-note{font-size:.8rem;color:#8a5a12;background:#fff6df;border-radius:8px;padding:10px}
 .funding-method-row,.funding-account-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line,#e6ebe8)}
@@ -1291,7 +1307,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 .landing-calculator .calculator { display: grid; gap: 20px; padding: 26px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface-0); box-shadow: var(--shadow-1); }
 .calculator-top { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr) auto minmax(0,1fr); gap: 14px; align-items: end; }
 .calculator-field { display: grid; gap: 7px; }
-.calculator-field > span { color: var(--ink-400); font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.calculator-field > span { color: var(--ink-600); font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .calculator-field input, .calculator-field select { width: 100%; min-height: 52px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); color: var(--ink-900); font-family: var(--font-display); font-size: 1.05rem; font-weight: 700; padding: 0 14px; }
 .calculator-field input:focus, .calculator-field select:focus { border-color: var(--indigo-500); box-shadow: 0 0 0 3px rgba(47,91,255,.25); outline: none; }
 .calculator-field select option { background: var(--surface-0); color: var(--ink-900); }
@@ -1301,9 +1317,9 @@ td,th { border-bottom:1px solid #E5EDF5; }
 .calculator-swap-icon { width: 18px; height: 18px; }
 .calculator-result { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 18px; border-top: 1px dashed var(--line); }
 .calculator-result > div { display: grid; gap: 4px; }
-.calculator-result-label { color: var(--ink-400); font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.calculator-result-label { color: var(--ink-600); font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .calculator-result-value { color: var(--indigo-700); font-family: var(--font-display); font-size: clamp(1.9rem,3.6vw,2.7rem); font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.calculator-result small { color: var(--ink-400); font-size: .75rem; }
+.calculator-result small { color: var(--ink-600); font-size: .75rem; }
 @media(max-width:900px){.landing-calculator{padding:0 16px}.landing-calculator .calculator{padding:20px}}
 @media(max-width:640px){.calculator-top{grid-template-columns:1fr}.calculator-swap{justify-self:start}}
 
@@ -2772,7 +2788,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 .auth-oidc-btn { min-height: 48px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--indigo-500) 25%, var(--line)); background: var(--surface-0); color: var(--ink-900); font-weight: 700; font-size: .9rem; display: inline-flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; transition: all .2s; width: 100%; padding: 12px 16px; }
 .auth-oidc-btn:hover { border-color: var(--indigo-500); background: color-mix(in srgb, var(--indigo-100) 30%, var(--surface-0)); transform: translateY(-1px); }
 .auth-oidc-btn .oidc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--jade-500); box-shadow: 0 0 0 3px color-mix(in srgb, var(--jade-500) 20%, transparent); flex-shrink: 0; }
-.auth-secure-note { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 28px; font-size: .78rem; color: var(--ink-400); font-weight: 500; text-align: center; }
+.auth-secure-note { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 28px; font-size: .78rem; color: var(--ink-600); font-weight: 500; text-align: center; }
 .auth-secure-note .ui-icon { width: 14px; height: 14px; color: var(--jade-600); flex-shrink: 0; }
 .auth-form-wrap .notice-box { border-radius: 12px; padding: 14px 16px; font-size: .88rem; margin-bottom: 16px; }
 .auth-form-wrap .text-button { color: var(--indigo-600); font-weight: 600; font-size: .86rem; background: none; border: 0; padding: 8px 0; cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
@@ -2837,3 +2853,146 @@ td,th { border-bottom:1px solid #E5EDF5; }
 .auth-lang-switch button{height:30px;min-width:42px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--ink-600);font-size:.74rem;font-weight:800;letter-spacing:.04em;cursor:pointer;transition:all .18s ease;}
 .auth-lang-switch button.active{background:var(--surface-0);color:var(--indigo-600);box-shadow:0 1px 2px rgba(13,27,51,.06),0 4px 10px rgba(13,27,51,.04);}
 .auth-lang-switch button:hover:not(.active){color:var(--ink-900);}
+
+/* ============================================================
+   SEDERG_PAY — Norma única de campos obligatorios
+   Marca visual `*` + aria-required + required nativo + leyenda.
+   ============================================================ */
+.field-required {
+  color: var(--field-required-color, var(--color-error, #B4232A));
+  font-weight: 800;
+  margin-left: 3px;
+  line-height: 1;
+  text-decoration: none;
+}
+.field-optional {
+  color: var(--ink-400);
+  font-weight: 500;
+  font-size: .72rem;
+  margin-left: 4px;
+}
+.form-required-legend {
+  margin: 0;
+  font-size: .78rem;
+  color: var(--ink-600);
+  font-weight: 600;
+}
+.form-required-legend .field-required { margin-left: 0; margin-right: 4px; }
+.field-hint {
+  display: block;
+  color: var(--ink-400);
+  font-size: .72rem;
+  line-height: 1.35;
+  font-weight: 500;
+}
+/* Campo marcado obligatorio: refuerzo no-color (aria) sin depender solo del `*`. */
+label:has(> input:required) > .field-required,
+label:has(> select:required) > .field-required { /* present */ }
+[aria-required="true"] { /* semántica además del `*` */ }
+.field-checkbox {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-0);
+  font-size: .82rem;
+  font-weight: 600;
+  color: var(--ink-600);
+  cursor: pointer;
+}
+.field-checkbox input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 22px; height: 22px; min-height: 22px; min-width: 22px;
+  margin: 1px 0 0;
+  accent-color: var(--indigo-600);
+}
+.field-checkbox-text { display: grid; gap: 3px; min-width: 0; }
+.field-checkbox a { color: var(--indigo-600); }
+.field-error .field-error-message { margin-top: 2px; }
+
+/* ============================================================
+   Responsive total — tipografía, touch, desbordamiento
+   ============================================================ */
+/* Evita zoom automático de iOS y mejora legibilidad: 16px mínimo en inputs. */
+input, select, textarea { font-size: 16px; }
+input, select {
+  min-height: 44px;
+}
+textarea {
+  width: 100%;
+  min-height: 80px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-0);
+  color: var(--ink-900);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.45;
+  resize: vertical;
+}
+textarea:focus { border-color: var(--indigo-600); box-shadow: 0 0 0 4px rgba(31,70,214,.14); outline: none; }
+textarea:focus-visible { outline: 3px solid var(--indigo-500); outline-offset: 3px; }
+label { overflow-wrap: anywhere; }
+/* Objetivos táctiles mínimos (WCAG 2.2 · 44px) en móvil. */
+@media (max-width: 900px) {
+  button, .button, [role="button"], [role="tab"], [role="option"],
+  .filter-tab, .tab, .nav-button, .text-button, .compact-button,
+  .edit-button, .menu-close, .menu-toggle, .pager button,
+  .language-option, .bank-select-trigger, .bank-select-option, .admin-tab {
+    min-height: 44px;
+  }
+  .menu-close { min-width: 44px; width: 44px; height: 44px; }
+  .menu-toggle { width: 44px; height: 44px; }
+  .field-checkbox { min-height: 48px; }
+}
+/* `scroll-padding-top` con header sticky; `overflow-wrap` global. */
+html { scroll-padding-top: 84px; }
+body { overflow-x: hidden; }
+img, svg, video, canvas { max-width: 100%; height: auto; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+/* Skip link (accesibilidad de teclado). */
+.skip-link {
+  position: absolute; left: 8px; top: 8px; z-index: 10000;
+  transform: translateY(-150%);
+  background: var(--surface-0); color: var(--ink-900);
+  padding: 10px 14px; border-radius: var(--radius-s); border: 1px solid var(--line);
+  font-weight: 700;
+}
+.skip-link:focus { transform: translateY(0); }
+
+/* Tablas responsive: en móvil, fila→tarjeta. Activar con .table-responsive. */
+@media (max-width: 640px) {
+  .table-responsive, .table-responsive tbody, .table-responsive tr, .table-responsive td { display: block; width: 100%; }
+  /* Los filtros viven en <thead>; no deben desaparecer al pasar a tarjetas. */
+  .table-responsive thead { display: block; }
+  .table-responsive thead tr:not(.filter-row) { display: none; }
+  .table-responsive thead tr.filter-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .table-responsive thead tr.filter-row th { display: block; flex: 1 1 140px; }
+  .table-responsive tbody tr:not(.filter-row) { margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--radius-s); padding: 8px 12px; background: var(--surface-0); }
+  .table-responsive td { border: 0; padding: 6px 0; }
+  .table-responsive td::before { content: attr(data-label); display: block; font-weight: 700; color: var(--ink-400); font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+}
+
+/* Movimiento reducido global. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+
+/* Contraste más alto solicitado por el usuario. */
+@media (prefers-contrast: more) {
+  :root { --ink-400: var(--ink-600); --line: var(--ink-400); }
+  .field-required { color: var(--color-error); }
+  button, input, select, textarea { border-width: 2px; }
+  :focus-visible { outline-width: 3px; }
+}

@@ -12,6 +12,7 @@ import {
 import { Language, translate } from './i18n';
 import { Icon } from './icons';
 import { notifyError, notifySuccess } from './toast';
+import { RequiredMark } from './forms';
 
 function Stat({ label, value }: { label: string; value: string }): JSX.Element {
   return <div className="stat"><span>{label}</span><strong>{value}</strong></div>;
@@ -245,13 +246,13 @@ export function AccountingPanel({
     const draft = complianceDraft(item);
     const reason = draft.reason.trim();
     if (draft.decision === 'rejected' && !reason) {
-      notifyError('Indica un motivo para rechazar la remesa.');
+      notifyError(t('accounting.rejectReasonRequired'));
       return;
     }
     void run(async () => {
       try {
         await api.accountingComplianceReview(userId, item.public_id, { decision: draft.decision, reason: reason || (draft.decision === 'approved' ? 'Aprobada en revisión de cumplimiento' : '') });
-        notifySuccess(draft.decision === 'approved' ? 'Remesa aprobada en cumplimiento.' : 'Remesa rechazada en cumplimiento.');
+        notifySuccess(draft.decision === 'approved' ? t('accounting.approvedToast') : t('accounting.rejectedToast'));
         setComplianceDrafts((current) => {
           const next = { ...current };
           delete next[item.public_id];
@@ -269,10 +270,10 @@ export function AccountingPanel({
       try {
         const payout = await api.payout(userId, item.public_id);
         if (item.payout_method_code === 'cash_pickup' || payout.delivery_confirmation_required) {
-          notifySuccess('Entrega ejecutada. El código de entrega fue enviado al remitente por notificación y correo.');
+          notifySuccess(t('accounting.deliveryExecutedPickup'));
         } else {
           await api.completePayout(userId, payout.public_id);
-          notifySuccess('Entrega ejecutada correctamente.');
+          notifySuccess(t('accounting.deliveryExecuted'));
         }
         await refresh();
       } catch (issue) {
@@ -294,7 +295,7 @@ export function AccountingPanel({
     if (!item.payout_public_id) return;
     const draft = deliveryDraft(item);
     if (!draft.pickup_code.trim() || !draft.recipient_name.trim() || !draft.recipient_document_masked.trim()) {
-      notifyError('Completa código de retiro, nombre y documento del beneficiario.');
+      notifyError(t('accounting.deliveryRequired'));
       return;
     }
     void run(async () => {
@@ -307,7 +308,7 @@ export function AccountingPanel({
           receipt_reference: draft.receipt_reference.trim() || undefined,
           notes: draft.notes.trim() || undefined,
         });
-        notifySuccess('Entrega confirmada correctamente.');
+        notifySuccess(t('accounting.deliveryConfirmed'));
         setDeliveryConfirmDrafts((current) => {
           const next = { ...current };
           delete next[item.public_id];
@@ -334,17 +335,17 @@ export function AccountingPanel({
   });
 
   const tabItems = [
-    { id: 'overview' as const, label: 'Resumen', hint: 'Balances y cuentas contables', icon: <AccountingTabIcon id="overview" /> },
+    { id: 'overview' as const, label: t('accounting.tabOverview'), hint: t('accounting.tabOverviewHint'), icon: <AccountingTabIcon id="overview" /> },
     { id: 'deposits' as const, label: t('accounting.deposits'), hint: t('accounting.depositFunds'), icon: <AccountingTabIcon id="deposits" /> },
     { id: 'movements' as const, label: t('accounting.movements'), hint: t('accounting.ledger'), count: movements.length, icon: <AccountingTabIcon id="movements" /> },
-    { id: 'compliance' as const, label: 'Cumplimiento', hint: 'Revisión de cumplimiento', count: complianceQueue.length, icon: <AccountingTabIcon id="compliance" /> },
+    { id: 'compliance' as const, label: t('accounting.tabCompliance'), hint: t('accounting.tabComplianceHint'), count: complianceQueue.length, icon: <AccountingTabIcon id="compliance" /> },
     { id: 'transfers' as const, label: t('accounting.transferQueue'), hint: t('accounting.transferEyebrow'), count: transfers.filter((i) => i.status === 'pending' || i.status === 'sender_reported').length, icon: <AccountingTabIcon id="transfers" /> },
-    { id: 'deliveries' as const, label: 'Entregas pendientes', hint: 'Remesas aprobadas pendientes de entrega', count: pendingDeliveries.length, icon: <AccountingTabIcon id="deliveries" /> },
+    { id: 'deliveries' as const, label: t('accounting.tabDeliveries'), hint: t('accounting.tabDeliveriesHint'), count: pendingDeliveries.length, icon: <AccountingTabIcon id="deliveries" /> },
     { id: 'audit' as const, label: t('accounting.auditQueue'), hint: t('accounting.audit'), count: flaggedCount, icon: <AccountingTabIcon id="audit" /> },
   ];
 
   return <div className="accounting-panel">
-    <PanelTabs active={activeTab} onChange={setActiveTab} items={tabItems} label="Secciones de contabilidad" idPrefix="accounting" />
+    <PanelTabs active={activeTab} onChange={setActiveTab} items={tabItems} label={t('accounting.tabsLabel')} idPrefix="accounting" />
     <div className="admin-tab-panel" role="tabpanel" id="accounting-panel-overview" aria-labelledby="accounting-tab-overview" tabIndex={0} hidden={activeTab !== 'overview'}>
     <section className="card">
       <div className="section-heading">
@@ -365,13 +366,13 @@ export function AccountingPanel({
         <Stat label={t('accounting.totalCup')} value={money(overview?.totals?.CUP?.total ?? '0.00', 'CUP')} />
       </div>
       <div className="table-wrap">
-        <table>
+        <table className="table-responsive">
           <thead><tr><th>{t('accounting.account')}</th><th>{t('accounting.currency')}</th><th>{t('accounting.balance')}</th></tr></thead>
           <tbody>
             {(overview?.accounts ?? []).map((account) => <tr key={account.code}>
-              <td><strong>{account.name}</strong><small>{account.code}</small></td>
-              <td>{account.currency}</td>
-              <td>{money(account.balance, account.currency)}</td>
+              <td data-label={t('accounting.account')}><strong>{account.name}</strong><small>{account.code}</small></td>
+              <td data-label={t('accounting.currency')}>{account.currency}</td>
+              <td data-label={t('accounting.balance')}>{money(account.balance, account.currency)}</td>
             </tr>)}
             {(overview?.accounts.length ?? 0) === 0 ? <tr><td colSpan={3}><em>{t('common.loading')}</em></td></tr> : null}
           </tbody>
@@ -385,26 +386,26 @@ export function AccountingPanel({
     <section className="card">
       <div className="section-heading"><div><div className="eyebrow">{t('accounting.deposits')}</div><h2>{t('accounting.depositFunds')}</h2></div></div>
       <p className="muted">{t('accounting.depositHelp')}</p>
-      <div className="search-users deposit-form">
-        <select value={depositAccount} onChange={(event) => setDepositAccount(event.target.value)} aria-label={t('accounting.account')}>
+      <form className="search-users deposit-form" noValidate onSubmit={(event) => { event.preventDefault(); submitDeposit(); }}>
+        <select value={depositAccount} onChange={(event) => setDepositAccount(event.target.value)} aria-label={t('accounting.account')} aria-required="true">
           <option value="accounting-cash-rub">{t('accounting.cashRub')} (RUB)</option>
           <option value="accounting-cash-cup">{t('accounting.cashCup')} (CUP)</option>
           <option value="accounting-commission-rub">{t('accounting.commissionRub')} (RUB)</option>
           <option value="accounting-commission-cup">{t('accounting.commissionCup')} (CUP)</option>
         </select>
-        <input type="number" min="0.01" step="0.01" value={depositAmount} onChange={(event) => setDepositAmount(event.target.value)} placeholder={t('accounting.depositAmount')} aria-label={t('accounting.depositAmount')} />
-        <input value={depositDescription} onChange={(event) => setDepositDescription(event.target.value)} placeholder={t('accounting.depositDescription')} aria-label={t('accounting.depositDescription')} />
-        <button type="button" onClick={submitDeposit} disabled={!depositAmount.trim()}>{t('accounting.deposit')}</button>
-      </div>
+        <input type="number" min="0.01" step="0.01" value={depositAmount} onChange={(event) => setDepositAmount(event.target.value)} placeholder={t('accounting.depositAmount')} aria-label={t('accounting.depositAmount')} required aria-required="true" />
+        <input value={depositDescription} onChange={(event) => setDepositDescription(event.target.value)} placeholder={t('accounting.depositDescription')} aria-label={t('accounting.depositDescription')} maxLength={255} />
+        <button type="submit" disabled={!depositAmount.trim()}>{t('accounting.deposit')}</button>
+      </form>
       <div className="table-wrap">
-        <table>
+        <table className="table-responsive">
           <thead><tr><th>{t('accounting.date')}</th><th>{t('accounting.account')}</th><th>{t('admin.amount')}</th><th>{t('accounting.depositDescription')}</th></tr></thead>
           <tbody>
             {(overview?.deposits ?? []).map((deposit) => <tr key={deposit.public_id}>
-              <td>{new Date(deposit.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}<small>{deposit.actor_email}</small></td>
-              <td><strong>{deposit.account_name}</strong><small>{deposit.account_code}</small></td>
-              <td>{money(deposit.amount, deposit.currency_code)}</td>
-              <td>{deposit.description ?? '—'}</td>
+              <td data-label={t('accounting.date')}>{new Date(deposit.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}<small>{deposit.actor_email}</small></td>
+              <td data-label={t('accounting.account')}><strong>{deposit.account_name}</strong><small>{deposit.account_code}</small></td>
+              <td data-label={t('admin.amount')}>{money(deposit.amount, deposit.currency_code)}</td>
+              <td data-label={t('accounting.depositDescription')}>{deposit.description ?? '—'}</td>
             </tr>)}
             {(overview?.deposits.length ?? 0) === 0 ? <tr><td colSpan={4}><em>{t('accounting.noDeposits')}</em></td></tr> : null}
           </tbody>
@@ -428,15 +429,15 @@ export function AccountingPanel({
         <button type="button" onClick={() => void refresh()}>{t('common.search')}</button>
       </div>
       <div className="table-wrap">
-        <table>
+        <table className="table-responsive">
           <thead><tr><th>{t('accounting.date')}</th><th>{t('accounting.entry')}</th><th>{t('admin.reference')}</th><th>{t('accounting.event')}</th><th>{t('admin.amount')}</th><th>{t('accounting.details')}</th></tr></thead>
           <tbody>
             {movements.map((movement) => <tr key={movement.id}>
-              <td>{new Date(movement.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</td>
-              <td><strong>{movement.reference}</strong><small>{movement.reverses_reference ? `${t('accounting.reverses')} ${movement.reverses_reference}` : movement.description}</small></td>
-              <td>{movement.remittance_reference ?? '—'}<small>{movement.remittance_public_id ?? ''}</small></td>
-              <td><span className="badge">{t('accounting.event.' + movement.event_type)}</span></td>
-              <td>{movement.event_type === 'deposit'
+              <td data-label={t('accounting.date')}>{new Date(movement.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</td>
+              <td data-label={t('accounting.entry')}><strong>{movement.reference}</strong><small>{movement.reverses_reference ? `${t('accounting.reverses')} ${movement.reverses_reference}` : movement.description}</small></td>
+              <td data-label={t('admin.reference')}>{movement.remittance_reference ?? '—'}<small>{movement.remittance_public_id ?? ''}</small></td>
+              <td data-label={t('accounting.event')}><span className="badge">{t('accounting.event.' + movement.event_type)}</span></td>
+              <td data-label={t('admin.amount')}>{movement.event_type === 'deposit'
                 ? money(movement.deposit_amount ?? '0.00', movement.deposit_currency ?? '')
                 : movement.event_type === 'payout_delivered'
                   ? money(movement.receive_amount ?? '0.00', movement.receive_currency ?? '')
@@ -444,7 +445,7 @@ export function AccountingPanel({
                 <small>{movement.event_type === 'deposit'
                   ? movement.deposit_account_code
                   : `${t('accounting.rate')}: ${movement.exchange_rate}`}</small></td>
-              <td><details><summary>{t('accounting.entries')}</summary><ul className="accounting-entries">
+              <td data-label={t('accounting.details')}><details><summary>{t('accounting.entries')}</summary><ul className="accounting-entries">
                 {movement.entries.map((entry, index) => <li key={`${entry.account_code}-${index}`}>
                   <span className={`badge ${entry.direction}`}>{entry.direction === 'debit' ? t('accounting.debit') : t('accounting.credit')}</span>
                   {' '}{entry.account_code} · {money(entry.amount, entry.currency)}
@@ -462,12 +463,12 @@ export function AccountingPanel({
     <section className="card">
       <div className="section-heading audit-heading">
         <div>
-          <div className="eyebrow">Cumplimiento</div>
-          <h2>Revisión de cumplimiento</h2>
-          <p className="muted">Remesas en espera de decisión de cumplimiento. Aprueba para continuar el flujo o rechaza con motivo.</p>
+          <div className="eyebrow">{t('accounting.complianceEyebrow')}</div>
+          <h2>{t('accounting.complianceTitle')}</h2>
+          <p className="muted">{t('accounting.complianceHelp')}</p>
         </div>
         <div className="audit-counters">
-          <span className="badge">{complianceQueue.length} pendientes</span>
+          <span className="badge">{complianceQueue.length} {t('accounting.compliancePending')}</span>
         </div>
       </div>
       <div className="transfer-list">
@@ -482,30 +483,30 @@ export function AccountingPanel({
               <span className="badge">{statusLabel(t('status.' + item.status), item.status)}</span>
             </div>
             <div className="transfer-metrics">
-              <span>Remitente: <strong>{item.sender_email ?? '—'}</strong></span>
-              <span>Beneficiario: <strong>{item.beneficiary_first_name} {item.beneficiary_last_name}</strong></span>
-              <span>Envío: <strong>{money(item.send_amount, item.send_currency)}</strong></span>
-              <span>Recibe: <strong>{money(item.receive_amount, item.receive_currency)}</strong></span>
-              <span>Método: <strong>{statusLabel(t('payout.' + item.payout_method_code), item.payout_method_code)}</strong></span>
+              <span>{t('accounting.senderLabel')}: <strong>{item.sender_email ?? '—'}</strong></span>
+              <span>{t('accounting.beneficiaryLabel')}: <strong>{item.beneficiary_first_name} {item.beneficiary_last_name}</strong></span>
+              <span>{t('accounting.sendAmount')}: <strong>{money(item.send_amount, item.send_currency)}</strong></span>
+              <span>{t('accounting.receiveAmount')}: <strong>{money(item.receive_amount, item.receive_currency)}</strong></span>
+              <span>{t('accounting.colMethod')}: <strong>{statusLabel(t('payout.' + item.payout_method_code), item.payout_method_code)}</strong></span>
               <span>{t('accounting.date')}: <strong>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span>
             </div>
-            <div className="transfer-form">
+            <form className="transfer-form" noValidate onSubmit={(event) => { event.preventDefault(); submitComplianceReview(item); }}>
               <label>
-                <span>Decisión</span>
-                <select value={draft.decision} onChange={(event) => setComplianceDrafts((current) => ({ ...current, [item.public_id]: { ...draft, decision: event.target.value as 'approved' | 'rejected' } }))}>
-                  <option value="approved">Aprobar</option>
-                  <option value="rejected">Rechazar</option>
+                <span>{t('accounting.decision')}<RequiredMark/></span>
+                <select required aria-required="true" value={draft.decision} onChange={(event) => setComplianceDrafts((current) => ({ ...current, [item.public_id]: { ...draft, decision: event.target.value as 'approved' | 'rejected' } }))}>
+                  <option value="approved">{t('accounting.approve')}</option>
+                  <option value="rejected">{t('accounting.reject')}</option>
                 </select>
               </label>
               <label>
-                <span>{draft.decision === 'rejected' ? 'Motivo del rechazo' : 'Motivo (opcional)'}</span>
-                <input value={draft.reason} onChange={(event) => setComplianceDrafts((current) => ({ ...current, [item.public_id]: { ...draft, reason: event.target.value } }))} placeholder={draft.decision === 'rejected' ? 'Describe el motivo del rechazo' : 'Opcional para aprobación'} maxLength={500} />
+                <span>{draft.decision === 'rejected' ? <>{t('accounting.rejectReason')}<RequiredMark/></> : t('accounting.reasonOptional')}</span>
+                <input value={draft.reason} onChange={(event) => setComplianceDrafts((current) => ({ ...current, [item.public_id]: { ...draft, reason: event.target.value } }))} placeholder={draft.decision === 'rejected' ? t('accounting.rejectReasonPlaceholder') : t('accounting.approvalOptionalPlaceholder')} maxLength={500} required={draft.decision==='rejected'} aria-required={draft.decision==='rejected' || undefined} />
               </label>
-              <button type="button" onClick={() => submitComplianceReview(item)}><Icon name="check" className="action-button-icon" /> Confirmar revisión</button>
-            </div>
+              <button type="submit"><Icon name="check" className="action-button-icon" /> {t('accounting.confirmReview')}</button>
+            </form>
           </article>;
         })}
-        {complianceQueue.length === 0 ? <div className="audit-empty">No hay remesas pendientes de revisión de cumplimiento.</div> : null}
+        {complianceQueue.length === 0 ? <div className="audit-empty">{t('accounting.complianceEmpty')}</div> : null}
       </div>
     </section>
     </div>
@@ -542,32 +543,32 @@ export function AccountingPanel({
               <span>{t('accounting.date')}: <strong>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span>
             </div>
             {item.sender_transfer_reference && <div className="transfer-report">
-              <span>Reporte del remitente — Nro: <strong>{item.sender_transfer_reference}</strong></span>
+              <span>{t('accounting.senderReport')} <strong>{item.sender_transfer_reference}</strong></span>
               <span>{t('admin.amount')}: <strong>{item.sender_reported_amount ? money(item.sender_reported_amount, item.currency_code) : '—'}</strong></span>
               <span>{t('accounting.transferDate')}: <strong>{item.sender_reported_transfer_date ?? '—'}</strong></span>
-              {item.sender_reported_at ? <span>Reportado: <strong>{new Date(item.sender_reported_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span> : null}
+              {item.sender_reported_at ? <span>{t('accounting.reportedAt')} <strong>{new Date(item.sender_reported_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span> : null}
             </div>}
             {received ? <div className="transfer-report">
-              <span>Confirmación gestor — Nro: <strong>{item.transfer_reference ?? '—'}</strong></span>
+              <span>{t('accounting.managerConfirmation')} <strong>{item.transfer_reference ?? '—'}</strong></span>
               <span>{t('admin.amount')}: <strong>{item.reported_amount ? money(item.reported_amount, item.currency_code) : '—'}</strong></span>
               <span>{t('accounting.transferDate')}: <strong>{item.reported_transfer_date ?? '—'}</strong></span>
               {item.reported_at ? <span>{t('accounting.transferReportedAt')}: <strong>{new Date(item.reported_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span> : null}
-            </div> : senderReported ? <div className="transfer-form">
-              <p className="muted">Ingresa los datos de la transferencia recibida. Deben coincidir con el reporte del remitente para confirmar.</p>
+            </div> : senderReported ? <form className="transfer-form" noValidate onSubmit={(event) => { event.preventDefault(); reportTransfer(item); }}>
+              <p className="muted">{t('accounting.transferInstructions')}</p>
               <label>
-                <span>{t('accounting.transferNumber')}</span>
-                <input value={draft.transfer_number} onChange={(event) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, transfer_number: event.target.value } }))} placeholder={t('accounting.transferNumberPlaceholder')} />
+                <span>{t('accounting.transferNumber')}<RequiredMark/></span>
+                <input value={draft.transfer_number} onChange={(event) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, transfer_number: event.target.value } }))} placeholder={t('accounting.transferNumberPlaceholder')} required aria-required="true" />
               </label>
               <label>
-                <span>{t('admin.amount')} ({item.currency_code})</span>
-                <input value={draft.amount} onChange={(event) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, amount: event.target.value } }))} inputMode="decimal" />
+                <span>{t('admin.amount')} ({item.currency_code})<RequiredMark/></span>
+                <input value={draft.amount} onChange={(event) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, amount: event.target.value } }))} inputMode="decimal" required aria-required="true" />
               </label>
               <label>
-                <span>{t('accounting.transferDate')}</span>
-                <input type="date" value={draft.transfer_date} onChange={(event) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, transfer_date: event.target.value } }))} />
+                <span>{t('accounting.transferDate')}<RequiredMark/></span>
+                <input type="date" value={draft.transfer_date} onChange={(event) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, transfer_date: event.target.value } }))} required aria-required="true" />
               </label>
-              <button type="button" onClick={() => reportTransfer(item)}><Icon name="check" className="action-button-icon" /> Confirmar recepción</button>
-            </div> : <p className="muted">Esperando que el remitente reporte el número, importe y fecha de la transferencia.</p>}
+              <button type="submit"><Icon name="check" className="action-button-icon" /> {t('accounting.confirmReceipt')}</button>
+            </form> : <p className="muted">{t('accounting.awaitingSenderReport')}</p>}
           </article>;
         })}
         {transfers.length === 0 ? <div className="audit-empty">{t('accounting.transferEmpty')}</div> : null}
@@ -579,48 +580,48 @@ export function AccountingPanel({
     <section className="card">
       <div className="section-heading audit-heading">
         <div>
-          <div className="eyebrow">Operaciones</div>
-          <h2>Entregas pendientes</h2>
-          <p className="muted">Remesas aprobadas que aún requieren ejecución o confirmación de entrega al beneficiario.</p>
+          <div className="eyebrow">{t('accounting.opsEyebrow')}</div>
+          <h2>{t('accounting.deliveriesTitle')}</h2>
+          <p className="muted">{t('accounting.deliveriesHelp')}</p>
         </div>
         <div className="audit-counters">
-          <span className="badge">{pendingDeliveries.length} pendientes</span>
+          <span className="badge">{pendingDeliveries.length} {t('accounting.compliancePending')}</span>
         </div>
       </div>
       <div className="table-wrap">
-        <table>
-          <thead><tr><th>{t('admin.reference')}</th><th>Remitente / Beneficiario</th><th>{t('admin.amount')}</th><th>Método</th><th>Estado de entrega</th><th>{t('admin.date')}</th><th>{t('admin.actions')}</th></tr></thead>
+        <table className="table-responsive">
+          <thead><tr><th>{t('admin.reference')}</th><th>{t('accounting.colSenderBeneficiary')}</th><th>{t('admin.amount')}</th><th>{t('accounting.colMethod')}</th><th>{t('accounting.colDeliveryStatus')}</th><th>{t('admin.date')}</th><th>{t('admin.actions')}</th></tr></thead>
           <tbody>
             {pendingDeliveries.map((item) => {
               const hasPayout = Boolean(item.payout_public_id);
               const delivered = Boolean(item.payout_delivery_confirmed_at);
-              const deliveryStatus = delivered ? 'Entregada' : hasPayout ? 'Entrega iniciada' : 'Pendiente de ejecución';
+              const deliveryStatus = delivered ? t('accounting.delivered') : hasPayout ? t('accounting.deliveryStarted') : t('accounting.pendingExecution');
               const draft = deliveryDraft(item);
               return <tr key={item.public_id}>
-                <td><strong>{item.reference}</strong><small>{item.direction}</small></td>
-                <td>{item.sender_email ?? '—'}<small>{item.beneficiary_first_name} {item.beneficiary_last_name}</small></td>
-                <td>{money(item.send_amount, item.send_currency)}<small>→ {money(item.receive_amount, item.receive_currency)}</small></td>
-                <td><span className="badge">{statusLabel(t('payout.' + item.payout_method_code), item.payout_method_code)}</span></td>
-                <td><span className={`badge ${hasPayout ? 'transfer-badge-received' : ''}`}>{deliveryStatus}</span></td>
-                <td>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</td>
-                <td>
-                  {role === 'admin' && !hasPayout ? <button type="button" className="secondary compact-button" onClick={() => executeDelivery(item)}><Icon name="check" /> Ejecutar entrega</button>
-                  : hasPayout && !delivered ? <details className="audit-inline-details"><summary className="secondary compact-button" style={{ display: 'inline-flex', cursor: 'pointer' }}>Confirmar entrega</summary>
-                    <div className="audit-actions" style={{ marginTop: 8, minWidth: 280 }}>
-                      <div className="audit-field"><label>Código de entrega<input value={draft.pickup_code} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, pickup_code: e.target.value } }))} placeholder="Código recibido por el remitente" /></label></div>
-                      <div className="audit-field"><label>Nombre del beneficiario<input value={draft.recipient_name} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_name: e.target.value } }))} /></label></div>
-                      <div className="audit-field"><label>Tipo de documento<select value={draft.recipient_document_type} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_document_type: e.target.value } }))}><option value="passport">Pasaporte</option><option value="national_id">ID nacional</option><option value="driver_license">Licencia</option><option value="other">Otro</option></select></label></div>
-                      <div className="audit-field"><label>Documento (enmascarado)<input value={draft.recipient_document_masked} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_document_masked: e.target.value } }))} placeholder="Ej: ****1234" /></label></div>
-                      <div className="audit-field"><label>Recibo / referencia<input value={draft.receipt_reference} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, receipt_reference: e.target.value } }))} placeholder="Opcional" /></label></div>
-                      <div className="audit-field"><label>Notas<textarea rows={2} value={draft.notes} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, notes: e.target.value } }))} placeholder="Opcional" /></label></div>
-                      <div className="audit-field-actions"><button type="button" onClick={() => confirmDelivery(item)}><Icon name="check" className="action-button-icon" /> Confirmar entrega</button></div>
-                    </div>
+                <td data-label={t('admin.reference')}><strong>{item.reference}</strong><small>{item.direction}</small></td>
+                <td data-label={t('accounting.colSenderBeneficiary')}>{item.sender_email ?? '—'}<small>{item.beneficiary_first_name} {item.beneficiary_last_name}</small></td>
+                <td data-label={t('admin.amount')}>{money(item.send_amount, item.send_currency)}<small>→ {money(item.receive_amount, item.receive_currency)}</small></td>
+                <td data-label={t('accounting.colMethod')}><span className="badge">{statusLabel(t('payout.' + item.payout_method_code), item.payout_method_code)}</span></td>
+                <td data-label={t('accounting.colDeliveryStatus')}><span className={`badge ${hasPayout ? 'transfer-badge-received' : ''}`}>{deliveryStatus}</span></td>
+                <td data-label={t('admin.date')}>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</td>
+                <td data-label={t('admin.actions')}>
+                  {role === 'admin' && !hasPayout ? <button type="button" className="secondary compact-button" onClick={() => executeDelivery(item)}><Icon name="check" /> {t('accounting.executeDelivery')}</button>
+                  : hasPayout && !delivered ? <details className="audit-inline-details"><summary className="secondary compact-button" style={{ display: 'inline-flex', cursor: 'pointer' }}>{t('accounting.confirmDelivery')}</summary>
+                    <form className="audit-actions" style={{ marginTop: 8, minWidth: 280 }} noValidate onSubmit={(e) => { e.preventDefault(); confirmDelivery(item); }}>
+                      <div className="audit-field"><label>{t('accounting.pickupCode')}<RequiredMark/><input value={draft.pickup_code} required aria-required="true" onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, pickup_code: e.target.value } }))} placeholder={t('accounting.pickupCodePlaceholder')} /></label></div>
+                      <div className="audit-field"><label>{t('accounting.recipientName')}<RequiredMark/><input value={draft.recipient_name} required aria-required="true" onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_name: e.target.value } }))} /></label></div>
+                      <div className="audit-field"><label>{t('accounting.docType')}<RequiredMark/><select value={draft.recipient_document_type} required aria-required="true" onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_document_type: e.target.value } }))}><option value="passport">{t('accounting.docPassport')}</option><option value="national_id">{t('accounting.docNationalId')}</option><option value="driver_license">{t('accounting.docLicense')}</option><option value="other">{t('accounting.docOther')}</option></select></label></div>
+                      <div className="audit-field"><label>{t('accounting.docMasked')}<RequiredMark/><input value={draft.recipient_document_masked} required aria-required="true" onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_document_masked: e.target.value } }))} placeholder={t('accounting.docMaskedPlaceholder')} /></label></div>
+                      <div className="audit-field"><label>{t('accounting.receiptRef')}<input value={draft.receipt_reference} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, receipt_reference: e.target.value } }))} placeholder={t('accounting.optionalPlaceholder')} /></label></div>
+                      <div className="audit-field"><label>{t('accounting.notes')}<textarea rows={2} value={draft.notes} maxLength={500} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, notes: e.target.value } }))} placeholder={t('accounting.optionalPlaceholder')} /></label></div>
+                      <div className="audit-field-actions"><button type="submit"><Icon name="check" className="action-button-icon" /> {t('accounting.confirmDelivery')}</button></div>
+                    </form>
                   </details>
-                  : <span className="muted">{!hasPayout ? 'Solo admin' : 'Entregada'}</span>}
+                  : <span className="muted">{!hasPayout ? t('accounting.adminOnly') : t('accounting.delivered')}</span>}
                 </td>
               </tr>;
             })}
-            {pendingDeliveries.length === 0 ? <tr><td colSpan={7}><div className="audit-empty">No hay remesas pendientes de entrega.</div></td></tr> : null}
+            {pendingDeliveries.length === 0 ? <tr><td colSpan={7}><div className="audit-empty">{t('accounting.noPendingDeliveries')}</div></td></tr> : null}
           </tbody>
         </table>
       </div>
@@ -652,18 +653,18 @@ export function AccountingPanel({
       </div>
 
       <div className="table-wrap">
-        <table className="audit-ops-table">
-          <thead><tr><th>{t('admin.reference')}</th><th>Ruta / Montos</th><th>{t('admin.status')}</th><th>{t('accounting.review')}</th><th>{t('accounting.date')}</th><th>{t('admin.actions')}</th></tr></thead>
+        <table className="audit-ops-table table-responsive">
+          <thead><tr><th>{t('admin.reference')}</th><th>{t('accounting.routeAmounts')}</th><th>{t('admin.status')}</th><th>{t('accounting.review')}</th><th>{t('accounting.date')}</th><th>{t('admin.actions')}</th></tr></thead>
           <tbody>
             {visibleAudit.map((item) => <tr key={item.public_id} className={item.flagged_at ? 'audit-row-flagged' : ''}>
-              <td><strong>{item.reference}</strong><small>{item.direction}</small></td>
-              <td>{money(item.send_amount, item.send_currency)}<small>→ {money(item.receive_amount, item.receive_currency)} · {t('accounting.rate')}: {item.exchange_rate}</small></td>
-              <td><span className="badge">{statusLabel(t(`status.${item.status}`), item.status)}</span><small>{t('accounting.commission')}: {money(item.fee_amount, item.fee_currency)}</small></td>
-              <td>{item.flagged_at ? <><span className="badge audit-flagged-counter">{t('accounting.flagged')}</span><small>{item.flag_reason}</small></> : <span className="muted">{t('accounting.notFlagged')}</span>}{item.notes.length > 0 ? <small>{item.notes.length} nota(s)</small> : null}</td>
-              <td>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</td>
-              <td>
+              <td data-label={t('admin.reference')}><strong>{item.reference}</strong><small>{item.direction}</small></td>
+              <td data-label={t('accounting.routeAmounts')}>{money(item.send_amount, item.send_currency)}<small>→ {money(item.receive_amount, item.receive_currency)} · {t('accounting.rate')}: {item.exchange_rate}</small></td>
+              <td data-label={t('admin.status')}><span className="badge">{statusLabel(t(`status.${item.status}`), item.status)}</span><small>{t('accounting.commission')}: {money(item.fee_amount, item.fee_currency)}</small></td>
+              <td data-label={t('accounting.review')}>{item.flagged_at ? <><span className="badge audit-flagged-counter">{t('accounting.flagged')}</span><small>{item.flag_reason}</small></> : <span className="muted">{t('accounting.notFlagged')}</span>}{item.notes.length > 0 ? <small>{item.notes.length} {t('accounting.notesCount')}</small> : null}</td>
+              <td data-label={t('accounting.date')}>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</td>
+              <td data-label={t('admin.actions')}>
                 <details className="audit-inline-details">
-                  <summary className="secondary compact-button" style={{ display: 'inline-flex', cursor: 'pointer' }}>Gestionar</summary>
+                  <summary className="secondary compact-button" style={{ display: 'inline-flex', cursor: 'pointer' }}>{t('accounting.manage')}</summary>
                   <div className="audit-actions" style={{ marginTop: 8, minWidth: 260 }}>
                     {item.notes.length > 0 ? <div className="audit-notes-list">{item.notes.map((note) => <div key={note.id} className="audit-note"><header><span>{note.author}</span><time>{new Date(note.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</time></header><p>{note.note}</p></div>)}</div> : null}
                     <div className="audit-field">
@@ -674,8 +675,8 @@ export function AccountingPanel({
                       </div>
                     </div>
                     <div className="audit-field">
-                      <label htmlFor={`note-${item.public_id}`}>{t('accounting.notePlaceholder')}</label>
-                      <textarea id={`note-${item.public_id}`} rows={2} value={noteDrafts[item.public_id] ?? ''} onChange={(event) => setNoteDrafts((current) => ({ ...current, [item.public_id]: event.target.value }))} placeholder={t('accounting.notePlaceholder')} />
+                      <label htmlFor={`note-${item.public_id}`}>{t('accounting.notePlaceholder')}<RequiredMark/></label>
+                      <textarea id={`note-${item.public_id}`} rows={2} value={noteDrafts[item.public_id] ?? ''} onChange={(event) => setNoteDrafts((current) => ({ ...current, [item.public_id]: event.target.value }))} placeholder={t('accounting.notePlaceholder')} required aria-required="true" />
                       <div className="audit-field-actions">
                         <button type="button" onClick={() => addNote(item.public_id)} disabled={!(noteDrafts[item.public_id] ?? '').trim()}><Icon name="check" className="action-button-icon" /> {t('accounting.addNote')}</button>
                       </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './icons';
 import { onToast, ToastItem } from './toast';
+import { getInitialLanguage, translate } from './i18n';
 
 // =============================================================================
 // ToastHost — pila de avisos emergentes.
@@ -27,7 +28,7 @@ export function ToastHost() {
     {items.map((item) => <div key={item.id} className={`toast toast-${item.type}`}>
       <span className="toast-icon"><Icon name={item.type === 'success' ? 'check' : item.type === 'error' ? 'alert-circle' : item.type === 'warning' ? 'alert-circle' : 'info'} /></span>
       <span className="toast-message">{item.message}</span>
-      <button type="button" className="toast-close" aria-label="Cerrar aviso" onClick={() => setItems((current) => current.filter((entry) => entry.id !== item.id))}>×</button>
+      <button type="button" className="toast-close" aria-label={translate(getInitialLanguage(), 'toast.close')} onClick={() => setItems((current) => current.filter((entry) => entry.id !== item.id))}>×</button>
     </div>)}
   </div>;
 }

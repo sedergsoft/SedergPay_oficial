@@ -613,7 +613,15 @@ export const api = {
     body: JSON.stringify({ email, token, password }),
   }),
   me: (userId?: string) => {
-    if (showTraditionalAuth) return request<User>('/api/v1/auth/me', { headers: authHeaders(userId) });
+    if (showTraditionalAuth) {
+      // Sin identidad local no hay sesión que restaurar: se devuelve una
+      // promesa rechazada para que un visitante anónimo no rompa el render.
+      try {
+        return request<User>('/api/v1/auth/me', { headers: authHeaders(userId) });
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    }
     const token = readAccessToken();
     return request<User>('/api/v1/auth/me', { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   },

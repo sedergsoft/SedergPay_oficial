@@ -11,6 +11,10 @@ export default defineConfig({
         // en la cache del navegador entre despliegues de la aplicacion.
         manualChunks: {
           'lightweight-charts': ['lightweight-charts'],
+          // React y el generador de QR cambian con poca frecuencia y pesan lo
+          // suficiente para mantenerlos fuera del chunk principal.
+          'react-vendor': ['react', 'react-dom'],
+          qrcode: ['qrcode'],
         },
       },
     },

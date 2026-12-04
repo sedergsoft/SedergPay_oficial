@@ -16,3 +16,7 @@ __pycache__/
 SEDERG_PAY_SVG_Assets.zip
 /9drive/
 .vscode/
+# Playwright
+/frontend/test-results/
+/frontend/playwright-report/
+/frontend/blob-report/
