@@ -1959,8 +1959,17 @@ function AdminOperations({ userId, run }: { userId: string; run: (action: () => 
       if (item.payout_method_code === 'cash_pickup' || payout.delivery_confirmation_required) {
         notifySuccess(t('remittances.deliveryExecutedPickup'));
       } else {
-        await api.completePayout(userId, payout.public_id);
-        notifySuccess(t('remittances.deliveryExecuted'));
+        try {
+          await api.completePayout(userId, payout.public_id);
+          notifySuccess(t('remittances.deliveryExecuted'));
+        } catch (error) {
+          const msg = (error as Error).message || '';
+          if (/simulated payouts are available only/i.test(msg)) {
+            notify(t('remittances.deliveryCreatedPendingReal'), 'info');
+          } else {
+            throw error;
+          }
+        }
       }
     } finally {
       // Refresca siempre: el payout pudo crearse aunque falle el paso siguiente.

@@ -11,7 +11,7 @@ import {
 } from './api';
 import { Language, translate } from './i18n';
 import { Icon } from './icons';
-import { notifyError, notifySuccess } from './toast';
+import { notify, notifyError, notifySuccess } from './toast';
 import { RequiredMark } from './forms';
 
 function Stat({ label, value }: { label: string; value: string }): JSX.Element {
@@ -272,12 +272,22 @@ export function AccountingPanel({
         if (item.payout_method_code === 'cash_pickup' || payout.delivery_confirmation_required) {
           notifySuccess(t('accounting.deliveryExecutedPickup'));
         } else {
-          await api.completePayout(userId, payout.public_id);
-          notifySuccess(t('accounting.deliveryExecuted'));
+          try {
+            await api.completePayout(userId, payout.public_id);
+            notifySuccess(t('accounting.deliveryExecuted'));
+          } catch (issue) {
+            const msg = (issue as Error).message || '';
+            if (/simulated payouts are available only/i.test(msg)) {
+              notify(t('accounting.deliveryCreatedPendingReal'), 'info');
+            } else {
+              throw issue;
+            }
+          }
         }
         await refresh();
       } catch (issue) {
         notifyError((issue as Error).message);
+        await refresh().catch(() => undefined);
       }
     });
   };
