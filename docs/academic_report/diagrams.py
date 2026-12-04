@@ -563,11 +563,182 @@ def diagram_etl(lang="es"):
     return _save(fig, f"etl_{lang}.png")
 
 
+
+# ---------------------------------------------------------------------------
+# 5.1 ER lógico (ERWin Logical)
+# ---------------------------------------------------------------------------
+ER_LOGICAL = {
+    "es": {
+        "title": "Modelo lógico — relaciones principales, PK/FK",
+        "groups": ["Identidad", "Operación", "Tesorería", "Control/Soporte"],
+    },
+    "ru": {
+        "title": "Логическая модель — основные отношения, PK/FK",
+        "groups": ["Идентификация", "Операции", "Казначейство", "Контроль/Поддержка"],
+    },
+}
+
+ERL_TABLES = {
+    "users": ("users", ["id PK", "public_id UQ", "email UQ", "role, status", "country_id FK"]),
+    "profiles": ("user_profiles", ["user_id PK,FK", "first_name", "last_name", "residence_country_id FK"]),
+    "beneficiaries": ("beneficiaries", ["id PK", "sender_user_id FK", "country_id FK", "payout_method_code"]),
+    "quotes": ("remittance_quotes", ["id PK", "user_id FK", "send/receive amount", "exchange_rate", "expires_at"]),
+    "remittances": ("remittances", ["id PK", "reference UQ", "sender_user_id FK", "beneficiary_id FK", "quote_id FK", "status"]),
+    "deposits": ("deposit_requests", ["id PK", "remittance_id FK", "bank_connection_id FK", "payment_reference UQ", "status"]),
+    "payouts": ("payout_orders", ["id PK", "remittance_id FK", "beneficiary_id FK", "amount, currency FK", "status"]),
+    "bank": ("bank_transactions", ["id PK", "bank_connection_id FK", "provider_tx_id", "amount, currency FK", "status"]),
+    "recon": ("reconciliation_cases", ["id PK", "bank_transaction_id FK", "deposit_request_id FK", "remittance_id FK"]),
+    "kyc": ("kyc_cases", ["id PK", "user_id FK", "status", "reviewed_by_user_id FK"]),
+    "audit": ("audit_logs", ["id PK", "actor_user_id FK", "action", "entity_type/id", "created_at"]),
+}
+
+
+def diagram_er_logical(lang="es"):
+    L = ER_LOGICAL[lang]
+    fig, ax = _canvas(14.8, 8.6)
+    ax.text(0.5, 0.975, L["title"], ha="center", va="top", fontsize=11, fontweight="bold", color=NAVY)
+    # group bands
+    bands = [(0.01, 0.02, 0.31, 0.92, L["groups"][0], "#EEF5FF"), (0.33, 0.02, 0.34, 0.92, L["groups"][1], "#F4FAF7"),
+             (0.68, 0.52, 0.31, 0.42, L["groups"][2], "#FFF8EE"), (0.68, 0.02, 0.31, 0.48, L["groups"][3], "#F7F3FF")]
+    for x, y, w, h, title, fill in bands:
+        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.004,rounding_size=0.012", linewidth=0.8, edgecolor=BORDER, facecolor=fill, zorder=0))
+        ax.text(x + 0.01, y + h - 0.015, title, fontsize=8.2, fontweight="bold", color=BLUE, va="top")
+    # positions
+    pos = {
+        "users": (0.03, 0.70, 0.27, 0.17), "profiles": (0.03, 0.47, 0.27, 0.15), "beneficiaries": (0.03, 0.22, 0.27, 0.15),
+        "quotes": (0.35, 0.72, 0.30, 0.17), "remittances": (0.35, 0.42, 0.30, 0.22), "deposits": (0.35, 0.16, 0.30, 0.17),
+        "payouts": (0.70, 0.72, 0.27, 0.16), "bank": (0.70, 0.54, 0.27, 0.14),
+        "recon": (0.70, 0.30, 0.27, 0.14), "kyc": (0.70, 0.14, 0.27, 0.12), "audit": (0.70, 0.02, 0.27, 0.10)
+    }
+    # adjust audit inside control band
+    pos["audit"] = (0.70, 0.04, 0.27, 0.09)
+    pos["kyc"] = (0.70, 0.15, 0.27, 0.13)
+    pos["recon"] = (0.70, 0.31, 0.27, 0.15)
+    for k, (x, y, w, h) in pos.items():
+        t, lines = ERL_TABLES[k]
+        edge = NAVY if k == "remittances" else BLUE
+        fill2 = "#DCEBFF" if k == "remittances" else "white"
+        _box(ax, x, y, w, h, t, lines, fill=fill2, edge=edge, fs_title=7.2, fs_body=5.8, line_step=0.022, pad_top=0.050)
+    def R(k, side):
+        x,y,w,h=pos[k]
+        return {"r":(x+w,y+h/2),"l":(x,y+h/2),"t":(x+w/2,y+h),"b":(x+w/2,y)}[side]
+    _arrow(ax, R("users","b"), R("profiles","t"), label="1:1")
+    _arrow(ax, R("users","b"), R("beneficiaries","t"), label="1:N", rad=-0.15)
+    _arrow(ax, R("users","r"), R("quotes","l"), label="1:N")
+    _arrow(ax, R("users","r"), R("remittances","l"), label="1:N", rad=0.1)
+    _arrow(ax, R("beneficiaries","r"), R("remittances","l"), label="1:N", rad=-0.15)
+    _arrow(ax, R("quotes","b"), R("remittances","t"), label="1:0..1")
+    _arrow(ax, R("remittances","r"), R("deposits","l"), label="1:N", rad=0.15)
+    _arrow(ax, R("remittances","r"), R("payouts","l"), label="1:N", rad=-0.15)
+    _arrow(ax, R("deposits","r"), R("recon","l"), label="1:0..N", rad=0.1)
+    _arrow(ax, R("bank","b"), R("recon","t"), label="1:0..N")
+    _arrow(ax, R("users","r"), R("kyc","l"), label="1:N", rad=-0.25)
+    _arrow(ax, R("users","r"), R("audit","l"), label="1:N", rad=-0.35)
+    return _save(fig, f"er_logical_{lang}.png")
+
+
+# ---------------------------------------------------------------------------
+# 5.2 ER físico (ERWin Physical)
+# ---------------------------------------------------------------------------
+PHYS = {
+    "es": {"title": "Modelo físico — tipos, nulabilidad y restricciones (núcleo)"},
+    "ru": {"title": "Физическая модель — типы, NULL и ограничения (ядро)"},
+}
+
+PHYS_TABLES = [
+    ("users", ["id BIGSERIAL PK", "public_id CHAR(36) UQ NN", "email VARCHAR(190) UQ", "password_hash VARCHAR(255) NN", "role VARCHAR(20) NN", "status VARCHAR(20) NN", "country_id SMALLINT FK", "created_at TIMESTAMP NN"], "#EEF5FF", BLUE),
+    ("remittances", ["id BIGSERIAL PK", "reference VARCHAR(40) UQ NN", "sender_user_id BIGINT FK NN", "beneficiary_id BIGINT FK NN", "quote_id BIGINT FK", "send_amount DECIMAL(20,2) NN", "exchange_rate DECIMAL(20,10) NN", "status VARCHAR(25) NN", "created_at TIMESTAMP NN"], "#DCEBFF", NAVY),
+    ("deposit_requests", ["id BIGSERIAL PK", "remittance_id BIGINT FK NN", "bank_connection_id BIGINT FK NN", "expected_amount DECIMAL(20,2) NN", "payment_reference VARCHAR(80) UQ", "status VARCHAR(25) NN", "matched_tx_id BIGINT FK", "confirmed_at TIMESTAMP"], "#FFF8EE", AMBER),
+    ("bank_transactions", ["id BIGSERIAL PK", "bank_connection_id BIGINT FK NN", "provider_tx_id VARCHAR(120)", "amount DECIMAL(20,2) NN", "currency_code CHAR(3) FK NN", "value_date DATE", "provider_status VARCHAR(40)"], "#F4FAF7", GREEN),
+    ("notifications", ["id BIGSERIAL PK", "public_id CHAR(36) UQ NN", "user_id BIGINT FK NN", "type VARCHAR(64) NN", "title VARCHAR(190) NN", "is_read BOOLEAN NN", "created_at TIMESTAMP NN"], "#F7F3FF", VIOLET),
+    ("remittance_state_events", ["id BIGSERIAL PK", "remittance_id BIGINT FK NN", "from_status VARCHAR(25)", "to_status VARCHAR(25) NN", "actor_user_id BIGINT FK", "reason VARCHAR(500) NN", "created_at TIMESTAMP NN"], "#F7F3FF", VIOLET),
+]
+
+
+def diagram_er_physical(lang="es"):
+    L = PHYS[lang]
+    fig, ax = _canvas(14.8, 8.8)
+    ax.text(0.5, 0.975, L["title"], ha="center", va="top", fontsize=11, fontweight="bold", color=NAVY)
+    coords = [(0.02,0.53,0.31,0.39),(0.35,0.48,0.31,0.44),(0.68,0.53,0.30,0.39),(0.02,0.07,0.31,0.38),(0.35,0.07,0.31,0.33),(0.68,0.07,0.30,0.38)]
+    for (name, cols, fill, edge), (x,y,w,h) in zip(PHYS_TABLES, coords):
+        _box(ax, x, y, w, h, name, cols, fill=fill, edge=edge, fs_title=7.6, fs_body=5.7, line_step=0.022, pad_top=0.050)
+    # arrows
+    def C(i, side):
+        x,y,w,h=coords[i]; return {"r":(x+w,y+h/2),"l":(x,y+h/2),"t":(x+w/2,y+h),"b":(x+w/2,y)}[side]
+    _arrow(ax, C(0,"r"), C(1,"l"), label="FK sender", rad=0.05)
+    _arrow(ax, C(1,"r"), C(2,"l"), label="FK remittance", rad=0.0)
+    _arrow(ax, C(3,"r"), C(2,"b"), label="FK matched_tx", rad=-0.15)
+    _arrow(ax, C(1,"b"), C(4,"t"), label="eventos/notif", rad=0.2, dashed=True)
+    _arrow(ax, C(1,"r"), C(5,"l"), label="FK remittance", rad=-0.2)
+    ax.text(0.5, 0.015, "NN=NOT NULL  UQ=UNIQUE  FK=FOREIGN KEY  PK=PRIMARY KEY", ha="center", fontsize=7, color=GRAY)
+    return _save(fig, f"er_physical_{lang}.png")
+
+
+# ---------------------------------------------------------------------------
+# 5.3 Esquema relacional
+# ---------------------------------------------------------------------------
+REL = {
+    "es": {"title": "Esquema relacional — dominios y relaciones clave"},
+    "ru": {"title": "Реляционная схема — домены и ключевые связи"},
+}
+
+REL_GROUPS = {
+    "es": [
+        ("Maestros", ["countries", "currencies", "payment_methods", "platform_settings", "funding_payment_methods"]),
+        ("Identidad", ["users", "user_profiles", "user_consents", "auth_challenges", "email/password tokens"]),
+        ("Operación", ["beneficiaries", "remittance_quotes", "remittances", "remittance_state_events", "deposit_requests"]),
+        ("Tesorería/Banco", ["bank_connections", "bank_transactions", "bank_webhook_events", "payout_orders", "payout_attempts"]),
+        ("Control/Contabilidad", ["compliance_checks", "reconciliation_cases", "wallets", "wallet_ledger_entries", "ledger_*"]),
+        ("Soporte", ["notifications", "kyc_cases", "kyc_documents", "exchange_rates", "audit_logs", "idempotency_keys", "outbox_messages"]),
+    ],
+    "ru": [
+        ("Справочники", ["countries", "currencies", "payment_methods", "platform_settings", "funding_payment_methods"]),
+        ("Идентификация", ["users", "user_profiles", "user_consents", "auth_challenges", "email/password tokens"]),
+        ("Операции", ["beneficiaries", "remittance_quotes", "remittances", "remittance_state_events", "deposit_requests"]),
+        ("Казначейство/Банк", ["bank_connections", "bank_transactions", "bank_webhook_events", "payout_orders", "payout_attempts"]),
+        ("Контроль/Учёт", ["compliance_checks", "reconciliation_cases", "wallets", "wallet_ledger_entries", "ledger_*"]),
+        ("Поддержка", ["notifications", "kyc_cases", "kyc_documents", "exchange_rates", "audit_logs", "idempotency_keys", "outbox_messages"]),
+    ],
+}
+
+
+def diagram_schema_relational(lang="es"):
+    L = REL[lang]
+    groups = REL_GROUPS[lang]
+    fig, ax = _canvas(14.8, 8.4)
+    ax.text(0.5, 0.975, L["title"], ha="center", va="top", fontsize=11, fontweight="bold", color=NAVY)
+    colors = [LIGHT, "#EEF7F2", "#FFF8EE", "#F3F7FF", "#F7F3FF", "#FFF1F3"]
+    edges = [BLUE, GREEN, AMBER, "#2A7ABF", VIOLET, RED]
+    cols = 3
+    bw, bh, gapx, gapy = 0.31, 0.38, 0.02, 0.03
+    start_x, start_y = 0.02, 0.54
+    for i, (gtitle, items) in enumerate(groups):
+        r = i // cols
+        c = i % cols
+        x = start_x + c * (bw + gapx)
+        y = start_y - r * (bh + gapy)
+        lines = ["• " + it for it in items]
+        _box(ax, x, y, bw, bh, gtitle, lines, fill=colors[i], edge=edges[i], fs_title=8.0, fs_body=6.3, line_step=0.026, pad_top=0.060)
+    # arrows between domains
+    # remittances links
+    ax.annotate("", xy=(0.33, 0.73), xytext=(0.33, 0.73),)
+    _arrow(ax, (0.18,0.54), (0.18,0.50), label="FK", fs=5.5, color=GRAY)
+    _arrow(ax, (0.33,0.35), (0.35,0.35), label="FK", fs=5.5, color=GRAY)
+    _arrow(ax, (0.66,0.35), (0.68,0.35), label="FK", fs=5.5, color=GRAY)
+    _arrow(ax, (0.49,0.54), (0.49,0.50), label="eventos", fs=5.5, color=GRAY)
+    _arrow(ax, (0.64,0.73), (0.66,0.73), label="ref", fs=5.5, color=GRAY)
+    ax.text(0.5, 0.015, "PK/FK declaradas · integridad referencial · dominios alineados a migraciones Yii2", ha="center", fontsize=7, color=GRAY)
+    return _save(fig, f"schema_relational_{lang}.png")
+
+
 def build_all(lang="es"):
     return [
         diagram_use_cases(lang),
         diagram_lifecycle(lang),
         diagram_er_conceptual(lang),
+        diagram_er_logical(lang),
+        diagram_er_physical(lang),
+        diagram_schema_relational(lang),
         diagram_architecture(lang),
         diagram_etl(lang),
     ]
@@ -577,3 +748,4 @@ if __name__ == "__main__":
     for language in ("es", "ru"):
         for path in build_all(language):
             print("ok", path)
+

@@ -28,10 +28,11 @@ B([
     h2("5.1. Diagrama entidad-relación de la base de datos (ERWin Logical)"),
     p(
         "En la notación lógica, cada entidad se convierte en una relación, cada "
-        "identificador en clave primaria y cada asociación en clave externa. La tabla "
-        "siguiente es la representación textual del diagrama lógico; la figura 3.1 ofrece "
-        "su correspondencia gráfica para el núcleo del modelo."
+        "identificador en clave primaria y cada asociación en clave externa. La figura 5.1 "
+        "presenta el diagrama lógico ERWin (núcleo con PK/FK); la tabla siguiente mantiene "
+        "la representación textual completa de las relaciones del modelo."
     ),
+    img(f"er_logical_{LANG}.png", "Figura 5.1. Diagrama entidad-relación lógico (ERWin Logical).", 16.3),
     tbl(
         ["Relación", "Atributos principales", "Clave primaria", "Claves externas"],
         [
@@ -88,9 +89,10 @@ B([
     h2("5.2. Esquemas de relación de la base de datos (ERWin Physical)"),
     p(
         "Se detallan a continuación las relaciones de mayor criticidad con su tipo de dato, "
-        "nulabilidad y valor por defecto, tal como existen en PostgreSQL 17. El resto de "
-        "relaciones sigue las mismas convenciones y se describe de forma resumida."
+        "nulabilidad y valor por defecto, tal como existen en PostgreSQL 17. La figura 5.2 "
+        "resume el esquema físico del núcleo; las tablas siguientes conservan el detalle textual."
     ),
+    img(f"er_physical_{LANG}.png", "Figura 5.2. Esquema físico de relaciones principales (ERWin Physical).", 16.3),
     lead("Relación users"),
     tbl(
         ["Columna", "Tipo", "Nula", "Defecto", "Clave"],
@@ -222,9 +224,10 @@ B([
     h2("5.3. Esquema de la base de datos relacional"),
     p(
         "Se presenta el esquema en notación relacional. La clave primaria se marca con PK; "
-        "las claves externas, con FK; y las restricciones de unicidad, con UQ. Las "
-        "relaciones se agrupan por dominio funcional."
+        "las claves externas, con FK; y las restricciones de unicidad, con UQ. La figura 5.3 "
+        "muestra la vista gráfica por dominios; el bloque siguiente conserva el esquema textual completo."
     ),
+    img(f"schema_relational_{LANG}.png", "Figura 5.3. Esquema relacional por dominios funcionales.", 16.3),
     code(
         "MAESTROS\n"
         "  countries(id PK, iso2 UQ, iso3 UQ, name, phone_code, is_active, created_at)\n"
