@@ -141,22 +141,24 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
         oidc_state: 'La sesión OIDC expiró o es inválida. Intenta nuevamente.',
         oidc_token: 'No se pudo obtener el token de OIDC. Verifica la configuración.',
         oidc_nonce: 'Validación OIDC fallida (nonce). Intenta nuevamente.',
-        oidc_not_provisioned: 'Tu cuenta Logto no está vinculada a un usuario de SEDERG_PAY. Contacta al administrador.',
+        oidc_not_provisioned: 'Tu cuenta del proveedor de identidad no está vinculada a un usuario de SEDERG_PAY. Contacta al administrador.',
       };
       setMessage(map[authError] ?? `Error de autenticación: ${authError}`);
       params.delete('auth_error');
       const q = params.toString();
       window.history.replaceState({}, document.title, `${window.location.pathname}${q ? `?${q}` : ''}${window.location.hash}`);
     }
+    const authOk = params.get('auth');
+    if (authOk === 'ok') {
+      params.delete('auth');
+      const q = params.toString();
+      window.history.replaceState({}, document.title, `${window.location.pathname}${q ? `?${q}` : ''}${window.location.hash}`);
+    }
 
     if (showTraditionalAuth) {
       // Hybrid mode can restore the local session by HttpOnly cookie.
-      // localStorage public ID is only a compatibility fallback.
-      if (!storedUserId) {
-        api.me().then((u) => setUser(u)).catch(() => undefined).finally(() => setAuthReady(true));
-        return;
-      }
-      api.me(storedUserId).then(setUser).catch(() => localStorage.removeItem('sederg_user')).finally(() => setAuthReady(true));
+      const tryMe = () => api.me(storedUserId || undefined).then((u) => { setUser(u); if (authOk === 'ok') { setPublicView('auth'); setView('summary'); setMessage('Sesión iniciada correctamente.'); } }).catch(() => { if (storedUserId) localStorage.removeItem('sederg_user'); });
+      tryMe().finally(() => setAuthReady(true));
       return;
     }
 
@@ -165,11 +167,7 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
     api.me()
       .then((u) => {
         setUser(u);
-        if (params.get('auth') === 'ok') {
-          params.delete('auth');
-          const q = params.toString();
-          window.history.replaceState({}, document.title, `${window.location.pathname}${q ? `?${q}` : ''}${window.location.hash}`);
-        }
+        if (authOk === 'ok') setMessage('Sesión iniciada correctamente.');
       })
       .catch(() => { /* no active session */ })
       .finally(() => setAuthReady(true));
@@ -736,13 +734,13 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
             <div className="auth-oidc-head">
               <div className="auth-oidc-icon"><Icon name="shield" /></div>
               <div>
-                <strong>{text('auth.continueWithLogto')}</strong>
+                <strong>{text('auth.continueWithProvider')}</strong>
                 <p>{text('auth.oidcDescription')}</p>
               </div>
             </div>
             <button type="button" className="auth-oidc-btn" onClick={() => { const base = getApiBase(); window.location.href = `${base}/api/v1/auth/oidc/start`; }}>
               <span className="oidc-dot" aria-hidden="true" />
-              {text('auth.continueWithLogto')}
+              {text('auth.continueWithProvider')}
             </button>
           </div>}
 
@@ -1018,6 +1016,15 @@ function Summary({ userId, isAdmin, setView, run }: { userId: string; isAdmin: b
           <span>{kpi.label}</span><strong>{kpi.value}</strong><small><Icon name={kpi.icon} /> {kpi.hint}</small>
         </article>)}</div>
       </section>
+      {(() => {
+        const adminAttention: Array<{icon:string; title:string; hint:string; actionLabel:string; onClick:()=>void}> = [];
+        if (totals && totals.pending_kyc_cases > 0) adminAttention.push({icon:'shield', title: `${t('dashboard.pendingKycCases')}: ${totals.pending_kyc_cases}`, hint: t('admin.kycReview'), actionLabel: t('dashboard.openAdmin'), onClick: ()=>setView('admin')});
+        if (totals && totals.open_reconciliation_cases > 0) adminAttention.push({icon:'alert-circle', title: `${t('dashboard.openReconciliationCases')}: ${totals.open_reconciliation_cases}`, hint: t('nav.accounting'), actionLabel: t('dashboard.openAccounting'), onClick: ()=>setView('accounting')});
+        if (totals && (totals.total_review_flags ?? 0) > 0) adminAttention.push({icon:'alert-circle', title: `${t('dashboard.reviewFlags')}: ${totals.total_review_flags}`, hint: t('nav.accounting'), actionLabel: t('dashboard.openAccounting'), onClick: ()=>setView('accounting')});
+        if (totals && totals.pending_remittances > 0) adminAttention.push({icon:'clock', title: `${t('common.inProgress')}: ${totals.pending_remittances}`, hint: t('nav.remittances'), actionLabel: t('dashboard.openAdmin'), onClick: ()=>setView('admin')});
+        if (adminAttention.length === 0) return null;
+        return <section className="card dashboard-attention"><div className="section-heading"><div><span className="eyebrow">{t('dashboard.attention')}</span><h2>{t('dashboard.attention')}</h2><p className="muted">{t('dashboard.attentionDescription')}</p></div><span className="count-chip">{adminAttention.length}</span></div><div className="activity-list">{adminAttention.map((item, idx) => <div className="activity-item" key={idx}><span className="activity-symbol"><Icon name={item.icon}/></span><div className="activity-main"><strong>{item.title}</strong><small>{item.hint}</small></div><button className="secondary compact-button" type="button" onClick={item.onClick}>{item.actionLabel}</button></div>)}</div></section>;
+      })()}
       <div className="adm-groups">{adminGroups.map((group) => <section className="adm-group" key={group.id}>
         <header className="adm-group-head">
           <span className="adm-group-icon"><Icon name={group.icon} /></span>
