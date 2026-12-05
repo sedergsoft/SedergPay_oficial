@@ -808,7 +808,16 @@ final class AuthController extends Controller
             return;
         }
         $this->completeLogin($userId);
-        $this->setSessionCookie($idToken !== '' ? $idToken : $accessToken);
+        // Set a local session cookie in hybrid mode for consistent auth handling.
+        $row = Yii::$app->db->createCommand(
+            'SELECT public_id, COALESCE(auth_version, 1) AS auth_version FROM {{%users}} WHERE id = :id AND deleted_at IS NULL LIMIT 1',
+            [':id' => $userId]
+        )->queryOne();
+        if (is_array($row)) {
+            $this->setLocalSessionCookie((string) $row['public_id'], (int) $row['auth_version'], $userId);
+        } else {
+            $this->setSessionCookie($idToken !== '' ? $idToken : $accessToken);
+        }
 
         Yii::$app->response->format = Response::FORMAT_RAW;
         Yii::$app->response->redirect($appUrl . '/?auth=ok');
