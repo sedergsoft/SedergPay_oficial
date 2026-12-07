@@ -58,7 +58,7 @@ final class ProfileController extends Controller
 
         $db = Yii::$app->db;
         $current = $db->createCommand(
-            'SELECT u.phone_e164,p.first_name,p.last_name,p.middle_name,p.date_of_birth,
+            'SELECT u.phone_e164,u.preferred_language,p.first_name,p.last_name,p.middle_name,p.date_of_birth,
                     p.residence_country_id,p.nationality_country_id,p.address_line,p.city,p.postal_code
              FROM {{%users}} u LEFT JOIN {{%user_profiles}} p ON p.user_id=u.id
              WHERE u.id=:id AND u.deleted_at IS NULL LIMIT 1',
@@ -69,7 +69,7 @@ final class ProfileController extends Controller
         }
 
         $allowed = [
-            'first_name', 'last_name', 'middle_name', 'phone_e164', 'date_of_birth',
+            'first_name', 'last_name', 'middle_name', 'phone_e164', 'date_of_birth', 'preferred_language',
             'residence_country_code', 'nationality_country_code', 'address_line', 'city', 'postal_code',
         ];
         $unknown = array_diff(array_keys($p), $allowed);
@@ -94,6 +94,13 @@ final class ProfileController extends Controller
             [':phone' => $phone, ':id' => $userId]
         )->queryScalar() > 0) {
             throw new UnprocessableEntityHttpException('This phone number is already registered');
+        }
+
+        $preferredLanguage = array_key_exists('preferred_language', $p)
+            ? strtolower(trim((string) $p['preferred_language']))
+            : (string) ($current['preferred_language'] ?? 'es');
+        if (!in_array($preferredLanguage, ['es', 'ru', 'en'], true)) {
+            throw new UnprocessableEntityHttpException('Unsupported preferred language');
         }
 
         $date = array_key_exists('date_of_birth', $p) ? ($p['date_of_birth'] ?: null) : $current['date_of_birth'];
@@ -145,7 +152,7 @@ final class ProfileController extends Controller
 
         $tx = $db->beginTransaction();
         try {
-            $db->createCommand()->update('{{%users}}', ['phone_e164' => $phone], ['id' => $userId])->execute();
+            $db->createCommand()->update('{{%users}}', ['phone_e164' => $phone, 'preferred_language' => $preferredLanguage], ['id' => $userId])->execute();
             $profileValues = [
                 'user_id' => $userId,
                 'first_name' => $firstName,

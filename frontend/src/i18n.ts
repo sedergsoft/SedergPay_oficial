@@ -1,9 +1,15 @@
-export type Language = 'es' | 'ru';
+import { enExtendedMessages, enMessages } from './i18n.en';
 
-export const languageLabels: Record<Language, string> = {
-  es: 'ES',
-  ru: 'RU',
+export type Language = 'es' | 'ru' | 'en';
+
+export const languageNames: Record<Language, string> = {
+  es: 'Español',
+  ru: 'Русский',
+  en: 'English',
 };
+
+export const isLanguage = (value: unknown): value is Language =>
+  value === 'es' || value === 'ru' || value === 'en';
 
 const messages: Record<Language, Record<string, string>> = {
   es: {
@@ -22,6 +28,7 @@ const messages: Record<Language, Record<string, string>> = {
     'common.language': 'Idioma',
     'common.languageSpanish': 'Español',
     'common.languageRussian': 'Русский',
+    'common.languageEnglish': 'Inglés',
     'landing.eyebrow': 'Remesas con propósito',
     'landing.title': 'Tu dinero cruza fronteras.',
     'landing.titleAccent': 'Tu tranquilidad también.',
@@ -188,6 +195,7 @@ const messages: Record<Language, Record<string, string>> = {
     'common.language': 'Язык',
     'common.languageSpanish': 'Español',
     'common.languageRussian': 'Русский',
+    'common.languageEnglish': 'Английский',
     'landing.eyebrow': 'Переводы с заботой',
     'landing.title': 'Ваши деньги пересекают границы.',
     'landing.titleAccent': 'Ваше спокойствие — тоже.',
@@ -286,6 +294,7 @@ const messages: Record<Language, Record<string, string>> = {
     'nav.admin': 'Администрирование',
     'nav.logout': 'Выйти',
   },
+  en: enMessages,
 };
 
 
@@ -600,6 +609,7 @@ const extendedMessages: Record<Language, Record<string, string>> = {
     'common.required': 'Obligatorio',
     'common.optional': 'Opcional',
     'field.residenceCountry': 'País de residencia',
+    'field.preferredLanguage': 'Idioma preferido',
     'field.phone': 'Teléfono',
     'field.country': 'País',
     'field.payoutMethod': 'Método de entrega',
@@ -1454,6 +1464,7 @@ const extendedMessages: Record<Language, Record<string, string>> = {
     'common.required': 'Обязательно',
     'common.optional': 'Необязательно',
     'field.residenceCountry': 'Страна проживания',
+    'field.preferredLanguage': 'Предпочитаемый язык',
     'field.phone': 'Телефон',
     'field.country': 'Страна',
     'field.payoutMethod': 'Способ получения',
@@ -2050,7 +2061,8 @@ const extendedMessages: Record<Language, Record<string, string>> = {
     'accounting.routeAmounts': 'Маршрут / суммы',
     'accounting.manage': 'Управлять',
     'accounting.notesCount': 'заметок',
-  }
+  },
+  en: enExtendedMessages,
 };
 export function translate(language: Language, key: string): string {
   return extendedMessages[language][key] ?? messages[language][key] ?? extendedMessages.es[key] ?? messages.es[key] ?? key;
@@ -2058,6 +2070,7 @@ export function translate(language: Language, key: string): string {
 
 export function getInitialLanguage(): Language {
   const saved = localStorage.getItem('sederg_language');
-  if (saved === 'ru' || saved === 'es') return saved;
-  return navigator.language.toLowerCase().startsWith('ru') ? 'ru' : 'es';
+  if (isLanguage(saved)) return saved;
+  // Spanish is the platform default for first-time visitors.
+  return 'es';
 }

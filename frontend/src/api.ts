@@ -236,6 +236,7 @@ export type User = {
   last_name: string;
   role: UserRole;
   status: string;
+  preferred_language?: string;
   two_factor_enabled?: boolean;
 };
 

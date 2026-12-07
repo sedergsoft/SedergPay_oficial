@@ -51,7 +51,7 @@ final class AuthController extends Controller
         $email = strtolower(trim($payload['email']));
         $user = Yii::$app->db->createCommand(
             'SELECT u.id, u.public_id, u.email, u.password_hash, u.role, u.status, u.email_verified_at,
-                    u.two_factor_enabled, u.two_factor_confirmed_at, COALESCE(u.auth_version, 1) AS auth_version,
+                    u.preferred_language, u.two_factor_enabled, u.two_factor_confirmed_at, COALESCE(u.auth_version, 1) AS auth_version,
                     p.first_name, p.last_name
              FROM {{%users}} u
              LEFT JOIN {{%user_profiles}} p ON p.user_id = u.id
@@ -114,7 +114,7 @@ final class AuthController extends Controller
         }
 
         $row = Yii::$app->db->createCommand(
-            "SELECT c.id, c.user_id, u.public_id, u.email, u.role, u.status, u.two_factor_secret, u.two_factor_recovery_codes,
+            "SELECT c.id, c.user_id, u.public_id, u.email, u.role, u.status, u.preferred_language, u.two_factor_secret, u.two_factor_recovery_codes,
                     u.email_verified_at, COALESCE(u.auth_version, 1) AS auth_version, p.first_name, p.last_name
              FROM {{%user_auth_challenges}} c
              INNER JOIN {{%users}} u ON u.id = c.user_id
@@ -391,7 +391,7 @@ final class AuthController extends Controller
         $this->setSessionCookie($token);
 
         $user = Yii::$app->db->createCommand(
-            'SELECT u.id, u.public_id, u.email, u.role, u.status, u.two_factor_enabled, u.two_factor_confirmed_at,
+            'SELECT u.id, u.public_id, u.email, u.role, u.status, u.preferred_language, u.two_factor_enabled, u.two_factor_confirmed_at,
                     p.first_name, p.last_name
              FROM {{%users}} u
              LEFT JOIN {{%user_profiles}} p ON p.user_id = u.id
@@ -560,10 +560,18 @@ final class AuthController extends Controller
 
     private function crossSiteCookieSameSite(): string
     {
+        // En despliegues públicos el SPA y la API viven en sitios distintos.
+        // El callback OIDC llega como navegación GET sin cabecera Origin, así que
+        // no sirve para detectar el cross-site: si se emitiera SameSite=Lax el
+        // navegador no enviaría la cookie en el posterior fetch a /auth/me y el
+        // usuario volvería a la landing como si no hubiera iniciado sesión.
         $publicDeployment = (string) getenv('SEDERG_PUBLIC_DEPLOYMENT') === '1';
+        if ($publicDeployment) {
+            return \yii\web\Cookie::SAME_SITE_NONE;
+        }
         $crossOrigin = trim((string) Yii::$app->request->headers->get('Origin', '')) !== ''
             && trim((string) Yii::$app->request->headers->get('Origin', '')) !== (string) (getenv('SEDERG_APP_URL') ?: '');
-        return ($publicDeployment && $crossOrigin)
+        return $crossOrigin
             ? \yii\web\Cookie::SAME_SITE_NONE
             : \yii\web\Cookie::SAME_SITE_LAX;
     }
@@ -808,14 +816,20 @@ final class AuthController extends Controller
             return;
         }
         $this->completeLogin($userId);
-        // Set a local session cookie in hybrid mode for consistent auth handling.
-        $row = Yii::$app->db->createCommand(
-            'SELECT public_id, COALESCE(auth_version, 1) AS auth_version FROM {{%users}} WHERE id = :id AND deleted_at IS NULL LIMIT 1',
-            [':id' => $userId]
-        )->queryOne();
-        if (is_array($row)) {
-            $this->setLocalSessionCookie((string) $row['public_id'], (int) $row['auth_version'], $userId);
+        $mode = (string) getenv('SEDERG_AUTH_MODE');
+        if (in_array($mode, ['development', 'hybrid'], true)) {
+            // Hybrid/development keep a signed local session cookie for the SPA.
+            $row = Yii::$app->db->createCommand(
+                'SELECT public_id, COALESCE(auth_version, 1) AS auth_version FROM {{%users}} WHERE id = :id AND deleted_at IS NULL LIMIT 1',
+                [':id' => $userId]
+            )->queryOne();
+            if (is_array($row)) {
+                $this->setLocalSessionCookie((string) $row['public_id'], (int) $row['auth_version'], $userId);
+            } else {
+                $this->setSessionCookie($idToken !== '' ? $idToken : $accessToken);
+            }
         } else {
+            // Production (pure OIDC): the OIDC token is the BFF session cookie.
             $this->setSessionCookie($idToken !== '' ? $idToken : $accessToken);
         }
 
@@ -940,7 +954,7 @@ final class AuthController extends Controller
             : (new UserAuthenticator(Yii::$app->db))->userId();
 
         $user = Yii::$app->db->createCommand(
-            'SELECT u.id, u.public_id, u.email, u.role, u.status, u.two_factor_enabled, u.two_factor_confirmed_at,
+            'SELECT u.id, u.public_id, u.email, u.role, u.status, u.preferred_language, u.two_factor_enabled, u.two_factor_confirmed_at,
                     p.first_name, p.last_name
              FROM {{%users}} u
              LEFT JOIN {{%user_profiles}} p ON p.user_id = u.id
@@ -1013,6 +1027,7 @@ final class AuthController extends Controller
             'last_name' => $user['last_name'] ?? null,
             'role' => $user['role'],
             'status' => $user['status'],
+            'preferred_language' => in_array(($user['preferred_language'] ?? 'es'), ['es', 'ru', 'en'], true) ? $user['preferred_language'] : 'es',
             'two_factor_enabled' => !empty($user['two_factor_enabled']) && ($user['two_factor_confirmed_at'] ?? null) !== null,
         ];
     }

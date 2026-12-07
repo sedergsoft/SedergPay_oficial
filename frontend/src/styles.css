@@ -162,61 +162,47 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 .brand-state .brand-logo { opacity: .9; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
-/* Selector de idioma — segmented control con indicador deslizante.
+/* Selector de idioma — combobox nativo (Español, Русский, English).
    Los tokens por tema (--language-*) se definen al final de este archivo. */
-.language-switch {
-  --language-option-width: 42px;
+.language-select {
   position: relative;
   display: inline-flex;
   align-items: center;
-  padding: 3px;
+}
+.language-select select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 36px;
+  padding: 0 30px 0 12px;
   border: 1px solid var(--language-track-border);
   border-radius: 999px;
   background: var(--language-track);
-  box-shadow: inset 0 1px 2px rgba(13, 27, 51, .07);
-  isolation: isolate;
-}
-.language-switch-indicator {
-  position: absolute;
-  z-index: 0;
-  top: 3px;
-  left: 3px;
-  width: var(--language-option-width);
-  height: calc(100% - 6px);
-  border-radius: 999px;
-  background: var(--language-pill);
-  box-shadow: 0 3px 10px -3px color-mix(in srgb, var(--language-pill) 60%, transparent);
-  transform: translateX(0);
-  transition: transform .24s cubic-bezier(.2, .8, .2, 1), background .2s ease;
-}
-.language-switch[data-language='ru'] .language-switch-indicator { transform: translateX(100%); }
-/* El prefijo :root eleva la especificidad por encima de
-   :root[data-theme] button (que fija color/min-height en Mulen y oscuro). */
-:root .language-switch .language-option {
-  position: relative;
-  z-index: 1;
-  width: var(--language-option-width);
-  min-height: 32px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
   color: var(--language-fg);
-  box-shadow: none;
-  font-family: var(--font-mono);
-  font-size: .72rem;
-  font-weight: 800;
-  letter-spacing: .05em;
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 700;
   line-height: 1;
-  transform: none;
-  transition: color .18s ease;
+  cursor: pointer;
+  box-shadow: inset 0 1px 2px rgba(13, 27, 51, .07);
+  transition: border-color .18s ease, color .18s ease;
 }
-:root .language-switch .language-option:hover:not(.active) {
-  color: var(--ink-900);
-  background: color-mix(in srgb, var(--language-fg) 12%, transparent);
+.language-select select:hover { border-color: var(--language-focus); color: var(--ink-900); }
+.language-select select:focus-visible { outline: 2px solid var(--language-focus); outline-offset: 2px; }
+.language-select::after {
+  content: '';
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+  color: var(--language-fg);
+  transform: translateY(-30%);
+  pointer-events: none;
 }
-:root .language-switch .language-option.active { color: var(--language-pill-fg); }
-:root .language-switch .language-option:focus-visible { outline: 2px solid var(--language-focus); outline-offset: 2px; }
+.language-select select option { color: var(--ink-900); background: var(--surface-0, #fff); }
 
 .sandbox, .badge {
   display: inline-flex; align-items: center; gap: 6px;
@@ -841,7 +827,7 @@ footer { padding-top: 18px; text-align: center; }
   .header-tools { gap: 8px; }
   .header-tools .sandbox { display: none; }
   .header-appearance { gap: 4px; }
-  .header-appearance .language-switch { --language-option-width: 34px; }
+  .header-appearance .language-select select { padding: 0 26px 0 10px; font-size: .72rem; }
   .header-appearance .theme-toggle { width: 36px; height: 36px; }
   .sandbox { padding: 5px 8px; font-size: .65rem; }
   .hero { display: block; }
@@ -1213,10 +1199,10 @@ td,th { border-bottom:1px solid #E5EDF5; }
 /* --indigo-600 del tema oscuro es #6E8BFF: con texto blanco solo alcanza
    3.09:1. El relleno sólido usa #1F46D6 (7.23:1) y el hover #3E5BC7 (5.96:1).
    Se excluyen los controles que son transparentes o tienen su propio relleno. */
-:root[data-theme='dark'] button:not(.secondary):not(.cta):not(.text-button):not(.nav-button):not(.tab):not(.filter-tab):not(.language-option):not(.edit-button):not(.notification-bell-button):not(.bank-select-trigger):not(.bank-select-option):not(:disabled) {
+:root[data-theme='dark'] button:not(.secondary):not(.cta):not(.text-button):not(.nav-button):not(.tab):not(.filter-tab):not(.edit-button):not(.notification-bell-button):not(.bank-select-trigger):not(.bank-select-option):not(:disabled) {
   background:#1F46D6; color:#fff;
 }
-:root[data-theme='dark'] button:not(.secondary):not(.cta):not(.text-button):not(.nav-button):not(.tab):not(.filter-tab):not(.language-option):not(.edit-button):not(.notification-bell-button):not(.bank-select-trigger):not(.bank-select-option):not(:disabled):hover {
+:root[data-theme='dark'] button:not(.secondary):not(.cta):not(.text-button):not(.nav-button):not(.tab):not(.filter-tab):not(.edit-button):not(.notification-bell-button):not(.bank-select-trigger):not(.bank-select-option):not(:disabled):hover {
   background:#3E5BC7; box-shadow:0 8px 18px rgba(2,6,23,.55);
 }
 :root[data-theme='dark'] button.cta:not(:disabled) { background:linear-gradient(135deg,var(--coral-700),var(--coral-800)); color:#fff; }
@@ -2507,7 +2493,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
   .app-header.has-menu-toggle .header-appearance { display: none; }
   .app-header.has-menu-toggle .notification-bell { margin-left: auto; }
   .menu-appearance { display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 0 8px 12px; border-bottom: 1px solid var(--border, rgba(148,163,184,.18)); margin-bottom: 8px; }
-  .menu-appearance .language-switch { --language-option-width: 34px; }
+  .menu-appearance .language-select select { padding: 0 26px 0 10px; font-size: .72rem; }
   .menu-appearance .theme-toggle { width: 36px; height: 36px; }
   .workspace { grid-template-columns: 1fr !important; }
   .toolbar { gap: 10px; }
@@ -2684,8 +2670,7 @@ td,th { border-bottom:1px solid #E5EDF5; }
 
 /* Modo de colores forzados: el indicador sigue siendo visible. */
 @media (forced-colors: active) {
-  .language-switch-indicator { background: Highlight; }
-  :root .language-switch .language-option.active { color: HighlightText; }
+  .language-select select { border-color: Highlight; }
 }
 
 .bank-logo-image { background: #fff; padding: 2px; border-radius: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
@@ -2942,7 +2927,7 @@ label { overflow-wrap: anywhere; }
   button, .button, [role="button"], [role="tab"], [role="option"],
   .filter-tab, .tab, .nav-button, .text-button, .compact-button,
   .edit-button, .menu-close, .menu-toggle, .pager button,
-  .language-option, .bank-select-trigger, .bank-select-option, .admin-tab {
+  .language-select select, .bank-select-trigger, .bank-select-option, .admin-tab {
     min-height: 44px;
   }
   .menu-close { min-width: 44px; width: 44px; height: 44px; }

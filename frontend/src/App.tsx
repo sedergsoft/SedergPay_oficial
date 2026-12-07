@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, Suspense, createContext, useContext, useEffect, lazy, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { api, AdminDashboard, AdminOperation, AdminRate, AdminSummary, AdminUser, AppNotification, ApiError, Beneficiary, ExchangeRate, ExchangeRateHistoryPoint, FundingAccount, FundingMethod, PlatformSetting, Quote, Remittance, RemittanceDetail, User, UserSession, isDevelopmentAuth, isOidcMode, isHybridAuth, showTraditionalAuth, paymentMethods, isLoginChallenge, isEmailVerificationRequired, SecurityStatus, TwoFactorSetup, clearAccessToken, getApiBase } from './api';
-import { getInitialLanguage, Language, languageLabels, translate } from './i18n';
+import { getInitialLanguage, isLanguage, Language, languageNames, translate } from './i18n';
 import { Icon } from './icons';
 import { ToastHost } from './ToastHost';
 import { notify, notifyError, notifySuccess } from './toast';
@@ -70,7 +70,7 @@ function ButtonModeToggle(): JSX.Element {
 const LanguageContext = createContext<Language>('es');
 const useLanguage = () => useContext(LanguageContext);
 const useT = () => { const language = useLanguage(); return (key: string) => translate(language, key); };
-const localeFor = (language: Language) => language === 'ru' ? 'ru-RU' : 'es-ES';
+const localeFor = (language: Language) => language === 'ru' ? 'ru-RU' : language === 'en' ? 'en-US' : 'es-ES';
 
 type View = 'summary' | 'beneficiaries' | 'quote' | 'remittances' | 'profile' | 'security' | 'kyc' | 'admin' | 'funding' | 'accounting' | 'notifications';
 const storedUserId = showTraditionalAuth ? localStorage.getItem('sederg_user') ?? '' : '';
@@ -83,6 +83,16 @@ export function App() {
     localStorage.setItem('sederg_language', next);
     document.documentElement.lang = next;
   };
+  // Permite que otras vistas (por ejemplo, la ficha de perfil) cambien el
+  // idioma activo sin acoplarse al estado interno de este componente.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const next = (event as CustomEvent).detail;
+      if (isLanguage(next)) changeLanguage(next);
+    };
+    window.addEventListener('sederg:language', handler);
+    return () => window.removeEventListener('sederg:language', handler);
+  }, []);
   // El conmutador de la cabecera guarda una preferencia personal (override).
   const changeTheme = (next: ThemeId) => {
     setTheme(applyTheme(next, { persist: 'user' }));
@@ -131,6 +141,23 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
   const returnHandled = useRef(false);
 
   const navigate = (next: View) => { setView(next); setMenuOpen(false); };
+
+  // Cambiar el idioma guarda la preferencia en el perfil del usuario cuando
+  // hay una sesión activa, de modo que se aplique en el próximo inicio.
+  const changeLanguage = (next: Language) => {
+    onLanguageChange(next);
+    if (user) {
+      setUser({ ...user, preferred_language: next });
+      api.updateProfile(user.public_id, { preferred_language: next }).catch(() => undefined);
+    }
+  };
+
+  // Aplica el idioma guardado en el perfil al iniciar sesión o restaurar sesión.
+  useEffect(() => {
+    if (user?.preferred_language && isLanguage(user.preferred_language)) {
+      onLanguageChange(user.preferred_language);
+    }
+  }, [user?.preferred_language]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -235,6 +262,8 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
     setUser(null);
     setView('summary');
     setMenuOpen(false);
+    // Tras cerrar sesión, la plataforma vuelve al idioma por defecto.
+    onLanguageChange('es');
   };
 
   useEffect(() => {
@@ -246,9 +275,9 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = previous; };
   }, [menuOpen]);
 
-  if (!authReady) return <main className="shell narrow"><Header language={language} onLanguageChange={onLanguageChange} theme={theme} onThemeChange={onThemeChange} /><section className="card brand-state"><Logo context="loading" decorative /><p className="muted">{t('app.restoringSession')}</p></section></main>;
-  if (!user && publicView === 'landing') return <Landing language={language} onLanguageChange={onLanguageChange} theme={theme} onThemeChange={onThemeChange} onLogin={() => { setAuthView('login'); setPublicView('auth'); }} onRegister={() => { setAuthView('register'); setPublicView('auth'); }} />;
-  if (!user) return <AuthScreen language={language} onLanguageChange={onLanguageChange} theme={theme} onThemeChange={onThemeChange} mode={authView} setMode={setAuthView} busy={busy} message={message} run={run} onBack={() => setPublicView('landing')} onAuthenticated={(next) => {
+  if (!authReady) return <main className="shell narrow"><Header language={language} onLanguageChange={changeLanguage} theme={theme} onThemeChange={onThemeChange} /><section className="card brand-state"><Logo context="loading" decorative /><p className="muted">{t('app.restoringSession')}</p></section></main>;
+  if (!user && publicView === 'landing') return <Landing language={language} onLanguageChange={changeLanguage} theme={theme} onThemeChange={onThemeChange} onLogin={() => { setAuthView('login'); setPublicView('auth'); }} onRegister={() => { setAuthView('register'); setPublicView('auth'); }} />;
+  if (!user) return <AuthScreen language={language} onLanguageChange={changeLanguage} theme={theme} onThemeChange={onThemeChange} mode={authView} setMode={setAuthView} busy={busy} message={message} run={run} onBack={() => setPublicView('landing')} onAuthenticated={(next) => {
     localStorage.setItem('sederg_user', next.public_id);
     setUser(next);
   }} />;
@@ -256,7 +285,7 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
   return <main className="shell" id="app-main">
     <a className="skip-link" href="#app-main">{t('common.skipToContent')}</a>
     <ToastHost />
-    <Header language={language} onLanguageChange={onLanguageChange} theme={theme} onThemeChange={onThemeChange} notification={{ userId: user.public_id, unreadCount: unreadNotifications, onUnreadChange: setUnreadNotifications, onViewAll: () => setView('notifications') }} menuControl={{ open: menuOpen, toggle: () => setMenuOpen((v) => !v) }} />
+    <Header language={language} onLanguageChange={changeLanguage} theme={theme} onThemeChange={onThemeChange} notification={{ userId: user.public_id, unreadCount: unreadNotifications, onUnreadChange: setUnreadNotifications, onViewAll: () => setView('notifications') }} menuControl={{ open: menuOpen, toggle: () => setMenuOpen((v) => !v) }} />
     <RateTicker />
     <section className="hero">
       <div><div className="eyebrow">{t('app.operationsPanel')}</div><h1>{t('app.hello')}, {user.first_name}.</h1><p>{t('app.welcomeDescription')}</p></div>
@@ -266,7 +295,7 @@ function AppContent({ language, onLanguageChange, theme, onThemeChange }: { lang
       <div className={`menu-overlay ${menuOpen ? 'is-open' : ''}`} onClick={() => setMenuOpen(false)} aria-hidden="true" />
       <nav id="app-menu" className={`menu ${menuOpen ? 'is-open' : ''}`} aria-label={t("nav.platform")}>
         <div className="menu-head"><Logo context="sidebar" decorative /><strong>{t('nav.platform')}</strong><button type="button" className="menu-close" aria-label={t('nav.closeMenu')} onClick={() => setMenuOpen(false)}>×</button></div>
-        <div className="menu-appearance"><LanguageSwitch language={language} onChange={onLanguageChange} /><ThemeToggle theme={theme} onChange={onThemeChange} /></div>
+        <div className="menu-appearance"><LanguageSelect language={language} onChange={changeLanguage} /><ThemeToggle theme={theme} onChange={onThemeChange} /></div>
         <NavButton icon="home" active={view === 'summary'} onClick={() => navigate('summary')}>{translate(language, 'nav.summary')}</NavButton>
         <NavButton icon="users" active={view === 'beneficiaries'} onClick={() => navigate('beneficiaries')}>{translate(language, 'nav.beneficiaries')}</NavButton>
         <NavButton icon="send" active={view === 'quote'} onClick={() => navigate('quote')}>{translate(language, 'nav.quote')}</NavButton>
@@ -647,7 +676,7 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
         <div className="auth-main-top">
           <button className="back-link" type="button" onClick={onBack}>{text('common.backHome')}</button>
           <div className="auth-top-actions">
-            <LanguageSwitch language={language} onChange={onLanguageChange} />
+            <LanguageSelect language={language} onChange={onLanguageChange} />
             <ThemeToggle theme={theme} onChange={onThemeChange} />
           </div>
         </div>
@@ -705,7 +734,7 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
         const email = String(data.get('email')); const password = String(data.get('password'));
         const acceptTerms = data.get('accept_terms') === 'on';
         const acceptPrivacy = data.get('accept_privacy') === 'on';
-        const result = await api.register({ email, password, first_name: data.get('first_name'), last_name: data.get('last_name'), residence_country_code: data.get('country'), consent_policy_version: 'v1', accept_terms: acceptTerms, accept_privacy: acceptPrivacy });
+        const result = await api.register({ email, password, first_name: data.get('first_name'), last_name: data.get('last_name'), residence_country_code: data.get('country'), preferred_language: language, consent_policy_version: 'v1', accept_terms: acceptTerms, accept_privacy: acceptPrivacy });
         setVerificationEmail(email);
         setNotification(`${text('auth.accountCreated')} ${result.email}.`);
       });
@@ -784,6 +813,7 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
 
 function ProfilePanel({userId,run}:{userId:string;run:(action:()=>Promise<void>)=>Promise<void>}){
   const t = useT();
+  const language = useLanguage();
   const [profile,setProfile]=useState<any>(null);
   const [editing,setEditing]=useState(false);
   const [notification,setNotification]=useState('');
@@ -811,11 +841,14 @@ function ProfilePanel({userId,run}:{userId:string;run:(action:()=>Promise<void>)
     setFieldErrors({});
     if(!validate())return;
     const d=new FormData(e.currentTarget as HTMLFormElement);
-    const body={first_name:d.get('first_name'),last_name:d.get('last_name'),middle_name:d.get('middle_name'),phone_e164:d.get('phone_e164'),date_of_birth:d.get('date_of_birth')||null,residence_country_code:d.get('residence_country_code'),nationality_country_code:d.get('nationality_country_code'),address_line:d.get('address_line'),city:d.get('city'),postal_code:d.get('postal_code')};
+    const body={first_name:d.get('first_name'),last_name:d.get('last_name'),middle_name:d.get('middle_name'),phone_e164:d.get('phone_e164'),date_of_birth:d.get('date_of_birth')||null,residence_country_code:d.get('residence_country_code'),nationality_country_code:d.get('nationality_country_code'),address_line:d.get('address_line'),city:d.get('city'),postal_code:d.get('postal_code'),preferred_language:d.get('preferred_language')};
     setSaving(true);
     try{
       const updated=await api.updateProfile(userId,body);
       setProfile(updated);
+      if (isLanguage(updated.preferred_language) && updated.preferred_language !== language) {
+        window.dispatchEvent(new CustomEvent('sederg:language', { detail: updated.preferred_language }));
+      }
       setEditing(false);
       setNotification(t('profile.saveSuccess'));
       setNotificationType('success');
@@ -838,11 +871,11 @@ function ProfilePanel({userId,run}:{userId:string;run:(action:()=>Promise<void>)
   {notification&&<div className={`notice-box notice-${notificationType||'info'}`} role="status"><Icon name={notificationType==='error'?'alert-circle':notificationType==='success'?'check':'info'}/><strong>{notification}</strong></div>}
   {!editing?(
     <section className="card profile-card"><div className="profile-header-card"><div className="profile-avatar-wrap"><span className="profile-avatar">{profile.first_name?.[0]||'U'}{profile.last_name?.[0]||''}</span></div><div className="profile-identity"><h3>{profile.first_name} {profile.last_name}</h3><p className="profile-email">{profile.email}</p><small className="profile-id">{t('common.userId')||'ID'}: {profile.public_id}</small></div><button className="edit-button" onClick={()=>setEditing(true)} disabled={saving}><Icon name="edit"/>{t('profile.edit')}</button></div>
-    <div className="profile-cards-grid"><article className="profile-card-item"><div className="card-title"><Icon name="user"/><span>{t('profile.accountInfo')}</span></div><div className="card-body"><div className="profile-field"><span className="profile-field-label">{t('field.email')}</span><span className="profile-field-value">{profile.email}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.residenceCountry')}</span><span className="profile-field-value">{profile.residence_country_code==='RU'?'🇷🇺 Rusia':profile.residence_country_code==='CU'?'🇨🇺 Cuba':profile.residence_country_code}</span></div></div></article><article className="profile-card-item"><div className="card-title"><Icon name="user"/><span>{t('profile.personalData')}</span></div><div className="card-body"><div className="profile-field"><span className="profile-field-label">{t('field.firstName')}</span><span className="profile-field-value">{profile.first_name}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.lastName')}</span><span className="profile-field-value">{profile.last_name}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.middleName')}</span><span className="profile-field-value">{profile.middle_name||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.phone')}</span><span className="profile-field-value">{profile.phone_e164||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.birthDate')}</span><span className="profile-field-value">{profile.date_of_birth||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.nationality')}</span><span className="profile-field-value">{profile.nationality_country_code==='CU'?'🇨🇺 '+t('country.cuba'):profile.nationality_country_code==='RU'?'🇷🇺 '+t('country.russia'):profile.nationality_country_code}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.address')}</span><span className="profile-field-value">{profile.address_line||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.city')}</span><span className="profile-field-value">{profile.city||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.postalCode')}</span><span className="profile-field-value">{profile.postal_code||'—'}</span></div></div></article></div></section>
+    <div className="profile-cards-grid"><article className="profile-card-item"><div className="card-title"><Icon name="user"/><span>{t('profile.accountInfo')}</span></div><div className="card-body"><div className="profile-field"><span className="profile-field-label">{t('field.email')}</span><span className="profile-field-value">{profile.email}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.preferredLanguage')}</span><span className="profile-field-value">{languageNames[(isLanguage(profile.preferred_language)?profile.preferred_language:'es') as Language]}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.residenceCountry')}</span><span className="profile-field-value">{profile.residence_country_code==='RU'?'🇷🇺 Rusia':profile.residence_country_code==='CU'?'🇨🇺 Cuba':profile.residence_country_code}</span></div></div></article><article className="profile-card-item"><div className="card-title"><Icon name="user"/><span>{t('profile.personalData')}</span></div><div className="card-body"><div className="profile-field"><span className="profile-field-label">{t('field.firstName')}</span><span className="profile-field-value">{profile.first_name}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.lastName')}</span><span className="profile-field-value">{profile.last_name}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.middleName')}</span><span className="profile-field-value">{profile.middle_name||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.phone')}</span><span className="profile-field-value">{profile.phone_e164||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.birthDate')}</span><span className="profile-field-value">{profile.date_of_birth||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.nationality')}</span><span className="profile-field-value">{profile.nationality_country_code==='CU'?'🇨🇺 '+t('country.cuba'):profile.nationality_country_code==='RU'?'🇷🇺 '+t('country.russia'):profile.nationality_country_code}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.address')}</span><span className="profile-field-value">{profile.address_line||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.city')}</span><span className="profile-field-value">{profile.city||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.postalCode')}</span><span className="profile-field-value">{profile.postal_code||'—'}</span></div></div></article></div></section>
   ):(
     <section className="card profile-card"><div className="profile-header-card"><div className="profile-avatar-wrap"><span className="profile-avatar">{profile.first_name?.[0]||'U'}{profile.last_name?.[0]||''}</span></div><div className="profile-identity"><h3>{profile.first_name} {profile.last_name}</h3><p className="profile-email">{profile.email}</p><small className="profile-id">{t('common.userId')||'ID'}: {profile.public_id}</small></div><button className="edit-button secondary" onClick={()=>setEditing(false)} disabled={saving}><Icon name="arrow-left"/>{t('profile.cancel')}</button></div>
     <div className="profile-section-title"><Icon name="user"/><div><strong>{t('profile.personalInformation')}</strong><small>{t('profile.emailImmutable')}</small></div></div>
-    <form className="modern-form" onSubmit={handleSave}><RequiredLegend label={t('form.requiredLegend')} /><div className="form-grid"><Field name="first_name" label={t('field.firstName')} defaultValue={profile.first_name} error={fieldErrors.first_name} maxLength={100}/><Field name="last_name" label={t('field.lastName')} defaultValue={profile.last_name} error={fieldErrors.last_name} maxLength={100}/><Field name="middle_name" label={t('field.middleName')} required={false} defaultValue={profile.middle_name||''} error={fieldErrors.middle_name}/><label htmlFor="profile-email">{t('field.email')}<input id="profile-email" type="email" value={profile.email} disabled readOnly/></label><Field name="phone_e164" label={t('field.phone')} type="tel" required={false} defaultValue={profile.phone_e164||''} error={fieldErrors.phone_e164} autoComplete="tel"/><Field name="date_of_birth" label={t('field.birthDate')} type="date" required={false} defaultValue={profile.date_of_birth||''} error={fieldErrors.date_of_birth} max={new Date().toISOString().slice(0,10)}/><label className={fieldErrors.residence_country_code ? 'field-error' : undefined}>{t('field.residenceCountry')}<CountrySelect name="residence_country_code" defaultValue={(profile.residence_country_code as any)||'RU'} error={fieldErrors.residence_country_code} />{fieldErrors.residence_country_code && <small className="field-error-message" id="residence_country_code-error" role="alert">{fieldErrors.residence_country_code}</small>}</label><label className={fieldErrors.nationality_country_code ? 'field-error' : undefined}>{t('field.nationality')}<CountrySelect name="nationality_country_code" defaultValue={(profile.nationality_country_code as any)||'CU'} error={fieldErrors.nationality_country_code} />{fieldErrors.nationality_country_code && <small className="field-error-message" id="nationality_country_code-error" role="alert">{fieldErrors.nationality_country_code}</small>}</label><Field name="address_line" label={t('field.address')} required={false} defaultValue={profile.address_line||''} error={fieldErrors.address_line}/><Field name="city" label={t('field.city')} required={false} defaultValue={profile.city||''} error={fieldErrors.city}/><Field name="postal_code" label={t('field.postalCode')} required={false} defaultValue={profile.postal_code||''} error={fieldErrors.postal_code}/></div><div className="form-actions"><button type="button" className="secondary" onClick={()=>setEditing(false)} disabled={saving}>{t('profile.cancel')}</button><button type="submit" disabled={saving}>{saving?t('common.saving'):<><Icon name="check"/>{t('common.saveChanges')}</>}</button></div></form></section>
+    <form className="modern-form" onSubmit={handleSave}><RequiredLegend label={t('form.requiredLegend')} /><div className="form-grid"><Field name="first_name" label={t('field.firstName')} defaultValue={profile.first_name} error={fieldErrors.first_name} maxLength={100}/><Field name="last_name" label={t('field.lastName')} defaultValue={profile.last_name} error={fieldErrors.last_name} maxLength={100}/><Field name="middle_name" label={t('field.middleName')} required={false} defaultValue={profile.middle_name||''} error={fieldErrors.middle_name}/><label htmlFor="profile-email">{t('field.email')}<input id="profile-email" type="email" value={profile.email} disabled readOnly/></label><label>{t('field.preferredLanguage')}<select name="preferred_language" defaultValue={isLanguage(profile.preferred_language)?profile.preferred_language:'es'}>{(Object.keys(languageNames) as Language[]).map((option)=><option key={option} value={option} lang={option}>{languageNames[option]}</option>)}</select></label><Field name="phone_e164" label={t('field.phone')} type="tel" required={false} defaultValue={profile.phone_e164||''} error={fieldErrors.phone_e164} autoComplete="tel"/><Field name="date_of_birth" label={t('field.birthDate')} type="date" required={false} defaultValue={profile.date_of_birth||''} error={fieldErrors.date_of_birth} max={new Date().toISOString().slice(0,10)}/><label className={fieldErrors.residence_country_code ? 'field-error' : undefined}>{t('field.residenceCountry')}<CountrySelect name="residence_country_code" defaultValue={(profile.residence_country_code as any)||'RU'} error={fieldErrors.residence_country_code} />{fieldErrors.residence_country_code && <small className="field-error-message" id="residence_country_code-error" role="alert">{fieldErrors.residence_country_code}</small>}</label><label className={fieldErrors.nationality_country_code ? 'field-error' : undefined}>{t('field.nationality')}<CountrySelect name="nationality_country_code" defaultValue={(profile.nationality_country_code as any)||'CU'} error={fieldErrors.nationality_country_code} />{fieldErrors.nationality_country_code && <small className="field-error-message" id="nationality_country_code-error" role="alert">{fieldErrors.nationality_country_code}</small>}</label><Field name="address_line" label={t('field.address')} required={false} defaultValue={profile.address_line||''} error={fieldErrors.address_line}/><Field name="city" label={t('field.city')} required={false} defaultValue={profile.city||''} error={fieldErrors.city}/><Field name="postal_code" label={t('field.postalCode')} required={false} defaultValue={profile.postal_code||''} error={fieldErrors.postal_code}/></div><div className="form-actions"><button type="button" className="secondary" onClick={()=>setEditing(false)} disabled={saving}>{t('profile.cancel')}</button><button type="submit" disabled={saving}>{saving?t('common.saving'):<><Icon name="check"/>{t('common.saveChanges')}</>}</button></div></form></section>
   )}</div>;
 }
 
@@ -2143,39 +2176,15 @@ function StatusBadge({status}:{status:string}) {
 function NavButton({ active, onClick, children, icon }: { active: boolean; onClick: () => void; children: React.ReactNode; icon?: string }) { return <button className={active ? 'nav-button active' : 'nav-button'} aria-current={active ? 'page' : undefined} onClick={onClick}>{icon && <Icon name={icon} />}<span className="nav-button-label">{children}</span></button>; }
 /** Wrapper del sistema centralizado de logos; el contexto resuelve la variante. */
 function Brand({ context = 'header', responsive = false }: { context?: LogoContext; responsive?: boolean }) { return <Logo context={context} responsive={responsive} />; }
-function LanguageSwitch({ language, onChange }: { language: Language; onChange: (language: Language) => void }) {
+function LanguageSelect({ language, onChange }: { language: Language; onChange: (language: Language) => void }) {
   const t = useT();
-  const options = Object.keys(languageLabels) as Language[];
-  const nameOf = (option: Language) => t(option === 'es' ? 'common.languageSpanish' : 'common.languageRussian');
-
-  // WAI-ARIA radiogroup: una sola opción entra en el orden de tabulación y
-  // las flechas/Home/End cambian el idioma sin obligar a tabular dos veces.
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const current = options.indexOf(language);
-    let next = current;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (current + 1) % options.length;
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (current - 1 + options.length) % options.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = options.length - 1;
-    else return;
-    event.preventDefault();
-    const group = event.currentTarget;
-    onChange(options[next]);
-    group.querySelector<HTMLButtonElement>(`[data-language-option="${options[next]}"]`)?.focus();
-  };
-
-  return <div className="language-switch" role="radiogroup" aria-label={t('common.language')} data-language={language} onKeyDown={handleKeyDown}>
-    <span className="language-switch-indicator" aria-hidden="true" />
-    {options.map((option) => {
-      const active = language === option;
-      const name = nameOf(option);
-      return <button key={option} type="button" role="radio" aria-checked={active} aria-label={name} title={name}
-        tabIndex={active ? 0 : -1} data-language-option={option}
-        className={`language-option${active ? ' active' : ''}`} onClick={() => onChange(option)}>
-        <span aria-hidden="true">{languageLabels[option]}</span>
-      </button>;
-    })}
-  </div>;
+  const options = Object.keys(languageNames) as Language[];
+  return <label className="language-select" title={t('common.language')}>
+    <span className="sr-only">{t('common.language')}</span>
+    <select value={language} aria-label={t('common.language')} onChange={(event) => { if (isLanguage(event.target.value)) onChange(event.target.value); }}>
+      {options.map((option) => <option key={option} value={option} lang={option}>{languageNames[option]}</option>)}
+    </select>
+  </label>;
 }
 function ThemeToggle({ theme, onChange }: { theme: ThemeId; onChange: (theme: ThemeId) => void }) {
   const t = useT();
@@ -2277,7 +2286,7 @@ function Header({ language, onLanguageChange, theme, onThemeChange, notification
     <div className="header-tools">
       {actions}
       <span className="sandbox"><i /> {translate(language, 'common.sandbox')}</span>
-      <span className="header-appearance"><LanguageSwitch language={language} onChange={onLanguageChange} /><ThemeToggle theme={theme} onChange={onThemeChange} /></span>
+      <span className="header-appearance"><LanguageSelect language={language} onChange={onLanguageChange} /><ThemeToggle theme={theme} onChange={onThemeChange} /></span>
       {notification && <NotificationBell userId={notification.userId} unreadCount={notification.unreadCount} onUnreadChange={notification.onUnreadChange} onViewAll={notification.onViewAll} />}
     </div>
   </header>;

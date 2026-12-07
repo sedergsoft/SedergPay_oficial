@@ -170,6 +170,13 @@ final class RegistrationController extends Controller
         if (!preg_match('/^[A-Za-z0-9._-]{1,30}$/', $payload['consent_policy_version'])) {
             throw new UnprocessableEntityHttpException('Invalid consent policy version');
         }
+        if (isset($payload['preferred_language'])) {
+            $preferredLanguage = is_string($payload['preferred_language']) ? strtolower(trim($payload['preferred_language'])) : '';
+            if (!in_array($preferredLanguage, ['es', 'ru', 'en'], true)) {
+                throw new UnprocessableEntityHttpException('Unsupported preferred language');
+            }
+            $payload['preferred_language'] = $preferredLanguage;
+        }
         $payload['residence_country_code'] = strtoupper($payload['residence_country_code']);
         $payload['email'] = strtolower(trim($payload['email']));
     }
