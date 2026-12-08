@@ -469,6 +469,12 @@ export type PendingDeliveryItem = ComplianceQueueItem & {
   payout_delivery_confirmed_at: string | null;
 };
 
+export type LiquidityQueueItem = ComplianceQueueItem & {
+  available_balance: string;
+  required_balance: string;
+  shortfall: string;
+};
+
 export type FundingMethod = { code: string; name: string; method_type: string; provider_code: string | null; supports_dynamic_qr: boolean | number; requires_reference: boolean | number; country_code?: string; currency_code?: string; is_active?: boolean | number; configuration?: Record<string, unknown> | null };
 export type FundingAccount = { public_id: string; country_code: string; currency_code: string; bank_code: string; bank_name: string; account_holder_name: string; legal_entity_name: string | null; account_type: string; account_mask: string; routing_mask: string | null; confirmation_phone: string | null; tm_provider_number: string | null; environment: string; status: string; notes: string | null; methods: string | null };
 
@@ -725,6 +731,10 @@ export const api = {
   accountingPendingDeliveries: (userId: string) => request<{ items: PendingDeliveryItem[] }>('/api/v1/accounting/pending-deliveries', { headers: authHeaders(userId) }),
   accountingComplianceReview: (userId: string, remittancePublicId: string, body: { decision: 'approved' | 'rejected'; reason: string }) => request<{ remittance_public_id: string; decision: string; status: string; compliance_status: string }>(`/api/v1/accounting/remittances/${remittancePublicId}/compliance-review`, {
     method: 'POST', headers: { ...authHeaders(userId), 'Idempotency-Key': `compliance-review-${crypto.randomUUID()}` }, body: JSON.stringify(body),
+  }),
+  accountingLiquidityQueue: (userId: string) => request<{ items: LiquidityQueueItem[] }>('/api/v1/accounting/liquidity-queue', { headers: authHeaders(userId) }),
+  accountingLiquidityReview: (userId: string, remittancePublicId: string, body: { decision: 'approved' | 'rejected'; reason: string }) => request<{ remittance_public_id: string; decision: string; status: string }>(`/api/v1/accounting/remittances/${remittancePublicId}/liquidity-review`, {
+    method: 'POST', headers: { ...authHeaders(userId), 'Idempotency-Key': `liquidity-review-${crypto.randomUUID()}` }, body: JSON.stringify(body),
   }),
   reportTransferReceived: (userId: string, depositPublicId: string, body: { transfer_number: string; amount: string; transfer_date: string }) => request<{
     deposit_public_id: string;

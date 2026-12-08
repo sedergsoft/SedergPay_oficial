@@ -811,6 +811,14 @@ function AuthScreen({ language, onLanguageChange, theme, onThemeChange, mode, se
   </main>;
 }
 
+function ProfileInfoRow({ icon, label, value, mono = false }: { icon: string; label: string; value: ReactNode; mono?: boolean }): JSX.Element {
+  return <div className="pf-row">
+    <span className="pf-row-icon" aria-hidden="true"><Icon name={icon} /></span>
+    <span className="pf-row-label">{label}</span>
+    <span className={`pf-row-value${mono ? ' pf-mono' : ''}`}>{value}</span>
+  </div>;
+}
+
 function ProfilePanel({userId,run}:{userId:string;run:(action:()=>Promise<void>)=>Promise<void>}){
   const t = useT();
   const language = useLanguage();
@@ -822,8 +830,22 @@ function ProfilePanel({userId,run}:{userId:string;run:(action:()=>Promise<void>)
   const [saving,setSaving]=useState(false);
   const [languageSaving,setLanguageSaving]=useState(false);
   useEffect(()=>{void run(async()=>setProfile(await api.profile(userId)));},[userId]);
-  if(!profile)return <section className="card"><p className="muted">{t('common.loadingProfile')}</p></section>;
+  if(!profile)return <section className="card pf-loading"><span className="pf-loading-orb" aria-hidden="true"/><p className="muted">{t('common.loadingProfile')}</p></section>;
   const currentLanguage:Language=isLanguage(profile.preferred_language)?profile.preferred_language:language;
+  const fullName=[profile.first_name,profile.middle_name,profile.last_name].filter(Boolean).join(' ').replace(/\s+/g,' ').trim()||profile.email;
+  const initials=`${profile.first_name?.[0]??''}${profile.last_name?.[0]??''}`.toUpperCase()||'U';
+  const countryName=(code:string|null|undefined)=>code==='RU'?t('country.russia'):code==='CU'?t('country.cuba'):(code||'—');
+  // Formatea AAAA-MM-DD sin pasar por UTC para no desplazar el día.
+  const formatBirthDate=(value:string|null|undefined):string=>{
+    if(!value)return '—';
+    const [y,m,d]=value.split('-').map(Number);
+    if(!y||!m||!d)return value;
+    return new Date(y,m-1,d).toLocaleDateString(language==='ru'?'ru-RU':'es-ES',{day:'2-digit',month:'short',year:'numeric'});
+  };
+  const statusKey=`status.${profile.status}`;
+  const translatedStatus=t(statusKey);
+  const statusText=translatedStatus===statusKey?String(profile.status||''):translatedStatus;
+  const statusLabelText=statusText?statusText.charAt(0).toUpperCase()+statusText.slice(1):'—';
   const handleLanguageChoice=async(next:Language)=>{
     if(next===currentLanguage||languageSaving)return;
     setLanguageSaving(true);
@@ -884,16 +906,131 @@ function ProfilePanel({userId,run}:{userId:string;run:(action:()=>Promise<void>)
       setSaving(false);
     }
   };
-  return <div className="feature-view"><div className="view-heading"><div><span className="eyebrow">{t('profile.personalAccount')}</span><h2>{t('nav.profile')}</h2><p className="muted">{t('profile.description')}</p></div><span className="status-pill status-info"><Icon name="user"/> {t('nav.profile')}</span></div>
-  {notification&&<div className={`notice-box notice-${notificationType||'info'}`} role="status"><Icon name={notificationType==='error'?'alert-circle':notificationType==='success'?'check':'info'}/><strong>{notification}</strong></div>}
-  {!editing?(
-    <section className="card profile-card"><div className="profile-header-card"><div className="profile-avatar-wrap"><span className="profile-avatar">{profile.first_name?.[0]||'U'}{profile.last_name?.[0]||''}</span></div><div className="profile-identity"><h3>{profile.first_name} {profile.last_name}</h3><p className="profile-email">{profile.email}</p><small className="profile-id">{t('common.userId')||'ID'}: {profile.public_id}</small></div><button className="edit-button" onClick={()=>setEditing(true)} disabled={saving}><Icon name="edit"/>{t('profile.edit')}</button></div>
-    <div className="profile-cards-grid"><article className="profile-card-item"><div className="card-title"><Icon name="user"/><span>{t('profile.accountInfo')}</span></div><div className="card-body"><div className="profile-field"><span className="profile-field-label">{t('field.email')}</span><span className="profile-field-value">{profile.email}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.preferredLanguage')}</span><span className="profile-field-value">{languageNames[(isLanguage(profile.preferred_language)?profile.preferred_language:'es') as Language]}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.residenceCountry')}</span><span className="profile-field-value">{profile.residence_country_code==='RU'?'🇷🇺 Rusia':profile.residence_country_code==='CU'?'🇨🇺 Cuba':profile.residence_country_code}</span></div></div></article><article className="profile-card-item"><div className="card-title"><Icon name="user"/><span>{t('profile.personalData')}</span></div><div className="card-body"><div className="profile-field"><span className="profile-field-label">{t('field.firstName')}</span><span className="profile-field-value">{profile.first_name}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.lastName')}</span><span className="profile-field-value">{profile.last_name}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.middleName')}</span><span className="profile-field-value">{profile.middle_name||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.phone')}</span><span className="profile-field-value">{profile.phone_e164||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.birthDate')}</span><span className="profile-field-value">{profile.date_of_birth||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.nationality')}</span><span className="profile-field-value">{profile.nationality_country_code==='CU'?'🇨🇺 '+t('country.cuba'):profile.nationality_country_code==='RU'?'🇷🇺 '+t('country.russia'):profile.nationality_country_code}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.address')}</span><span className="profile-field-value">{profile.address_line||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.city')}</span><span className="profile-field-value">{profile.city||'—'}</span></div><div className="profile-field"><span className="profile-field-label">{t('field.postalCode')}</span><span className="profile-field-value">{profile.postal_code||'—'}</span></div></div></article><article className="profile-card-item profile-language-card"><div className="card-title"><Icon name="globe"/><span>{t('profile.languageTitle')}</span></div><p className="profile-language-desc">{t('profile.languageDescription')}</p><div className="profile-language-options" role="radiogroup" aria-label={t('profile.languageTitle')}>{(Object.keys(languageNames) as Language[]).map((option)=>{const selected=option===currentLanguage;return <button key={option} type="button" role="radio" aria-checked={selected} className={`profile-language-choice${selected?' is-selected':''}`} onClick={()=>handleLanguageChoice(option)} disabled={languageSaving}><span className="profile-language-flag" aria-hidden="true"><LanguageFlag language={option}/></span><span className="profile-language-name">{languageNames[option]}</span><span className="profile-language-check" aria-hidden="true">{selected?<Icon name="check"/>:null}</span></button>;})}</div><small className="profile-language-hint">{t('profile.languageHint')}</small></article></div></section>
-  ):(
-    <section className="card profile-card"><div className="profile-header-card"><div className="profile-avatar-wrap"><span className="profile-avatar">{profile.first_name?.[0]||'U'}{profile.last_name?.[0]||''}</span></div><div className="profile-identity"><h3>{profile.first_name} {profile.last_name}</h3><p className="profile-email">{profile.email}</p><small className="profile-id">{t('common.userId')||'ID'}: {profile.public_id}</small></div><button className="edit-button secondary" onClick={()=>setEditing(false)} disabled={saving}><Icon name="arrow-left"/>{t('profile.cancel')}</button></div>
-    <div className="profile-section-title"><Icon name="user"/><div><strong>{t('profile.personalInformation')}</strong><small>{t('profile.emailImmutable')}</small></div></div>
-    <form className="modern-form" onSubmit={handleSave}><RequiredLegend label={t('form.requiredLegend')} /><div className="form-grid"><Field name="first_name" label={t('field.firstName')} defaultValue={profile.first_name} error={fieldErrors.first_name} maxLength={100}/><Field name="last_name" label={t('field.lastName')} defaultValue={profile.last_name} error={fieldErrors.last_name} maxLength={100}/><Field name="middle_name" label={t('field.middleName')} required={false} defaultValue={profile.middle_name||''} error={fieldErrors.middle_name}/><label htmlFor="profile-email">{t('field.email')}<input id="profile-email" type="email" value={profile.email} disabled readOnly/></label><label>{t('field.preferredLanguage')}<select name="preferred_language" defaultValue={isLanguage(profile.preferred_language)?profile.preferred_language:'es'}>{(Object.keys(languageNames) as Language[]).map((option)=><option key={option} value={option} lang={option}>{languageNames[option]}</option>)}</select></label><Field name="phone_e164" label={t('field.phone')} type="tel" required={false} defaultValue={profile.phone_e164||''} error={fieldErrors.phone_e164} autoComplete="tel"/><Field name="date_of_birth" label={t('field.birthDate')} type="date" required={false} defaultValue={profile.date_of_birth||''} error={fieldErrors.date_of_birth} max={new Date().toISOString().slice(0,10)}/><label className={fieldErrors.residence_country_code ? 'field-error' : undefined}>{t('field.residenceCountry')}<CountrySelect name="residence_country_code" defaultValue={(profile.residence_country_code as any)||'RU'} error={fieldErrors.residence_country_code} />{fieldErrors.residence_country_code && <small className="field-error-message" id="residence_country_code-error" role="alert">{fieldErrors.residence_country_code}</small>}</label><label className={fieldErrors.nationality_country_code ? 'field-error' : undefined}>{t('field.nationality')}<CountrySelect name="nationality_country_code" defaultValue={(profile.nationality_country_code as any)||'CU'} error={fieldErrors.nationality_country_code} />{fieldErrors.nationality_country_code && <small className="field-error-message" id="nationality_country_code-error" role="alert">{fieldErrors.nationality_country_code}</small>}</label><Field name="address_line" label={t('field.address')} required={false} defaultValue={profile.address_line||''} error={fieldErrors.address_line}/><Field name="city" label={t('field.city')} required={false} defaultValue={profile.city||''} error={fieldErrors.city}/><Field name="postal_code" label={t('field.postalCode')} required={false} defaultValue={profile.postal_code||''} error={fieldErrors.postal_code}/></div><div className="form-actions"><button type="button" className="secondary" onClick={()=>setEditing(false)} disabled={saving}>{t('profile.cancel')}</button><button type="submit" disabled={saving}>{saving?t('common.saving'):<><Icon name="check"/>{t('common.saveChanges')}</>}</button></div></form></section>
-  )}</div>;
+  return <div className="feature-view">
+    <section className="pf-hero">
+      <div className="pf-hero-main">
+        <div className="pf-avatar" aria-hidden="true">
+          <span>{initials}</span>
+          <span className="pf-avatar-check"><Icon name="check" /></span>
+        </div>
+        <div className="pf-identity">
+          <span className="pf-kicker">{t('profile.personalAccount')}</span>
+          <h2>{fullName}</h2>
+          <p>{profile.email}</p>
+          <div className="pf-chips">
+            <span className="pf-chip"><Icon name="shield" />{statusLabelText}</span>
+            <span className="pf-chip"><Icon name="globe" />{languageNames[currentLanguage]}</span>
+            <span className="pf-chip"><Icon name="location" />{countryName(profile.residence_country_code)}</span>
+          </div>
+        </div>
+      </div>
+      <div className="pf-hero-side">
+        <span className="pf-hero-id">{t('common.userId')}: {profile.public_id}</span>
+        <button type="button" className="pf-edit-button" onClick={()=>setEditing(true)} disabled={saving}>
+          <Icon name="edit" />
+          <span>{t('profile.edit')}</span>
+        </button>
+      </div>
+    </section>
+
+    {notification&&<div className={`notice-box notice-${notificationType||'info'}`} role="status"><Icon name={notificationType==='error'?'alert-circle':notificationType==='success'?'check':'info'}/><strong>{notification}</strong></div>}
+
+    {!editing?(
+      <div className="pf-grid">
+        <article className="card pf-card">
+          <header className="pf-card-head">
+            <span className="pf-card-icon"><Icon name="user" /></span>
+            <div><strong>{t('profile.accountInfo')}</strong><small>{t('profile.emailImmutable')}</small></div>
+          </header>
+          <div className="pf-rows">
+            <ProfileInfoRow icon="globe" label={t('field.email')} value={<span className="pf-email">{profile.email}</span>} />
+            <ProfileInfoRow icon="transfer" label={t('field.preferredLanguage')} value={languageNames[currentLanguage]} />
+            <ProfileInfoRow icon="home" label={t('field.residenceCountry')} value={countryName(profile.residence_country_code)} />
+          </div>
+        </article>
+
+        <article className="card pf-card">
+          <header className="pf-card-head">
+            <span className="pf-card-icon"><Icon name="user" /></span>
+            <div><strong>{t('profile.personalData')}</strong><small>{t('profile.personalInformation')}</small></div>
+          </header>
+          <div className="pf-rows">
+            <ProfileInfoRow icon="user" label={t('field.firstName')} value={profile.first_name||'—'} />
+            <ProfileInfoRow icon="user" label={t('field.lastName')} value={profile.last_name||'—'} />
+            <ProfileInfoRow icon="user" label={t('field.middleName')} value={profile.middle_name||'—'} />
+            <ProfileInfoRow icon="calendar" label={t('field.birthDate')} value={formatBirthDate(profile.date_of_birth)} />
+            <ProfileInfoRow icon="globe" label={t('field.nationality')} value={countryName(profile.nationality_country_code)} />
+          </div>
+        </article>
+
+        <article className="card pf-card">
+          <header className="pf-card-head">
+            <span className="pf-card-icon"><Icon name="location" /></span>
+            <div><strong>{t('field.contact')}</strong><small>{t('field.address')}</small></div>
+          </header>
+          <div className="pf-rows">
+            <ProfileInfoRow icon="receipt" label={t('field.phone')} value={profile.phone_e164||'—'} mono />
+            <ProfileInfoRow icon="location" label={t('field.address')} value={profile.address_line||'—'} />
+            <ProfileInfoRow icon="home" label={t('field.city')} value={profile.city||'—'} />
+            <ProfileInfoRow icon="location" label={t('field.postalCode')} value={profile.postal_code||'—'} />
+          </div>
+        </article>
+
+        <article className="card pf-card pf-language-card">
+          <header className="pf-card-head">
+            <span className="pf-card-icon"><Icon name="globe" /></span>
+            <div><strong>{t('profile.languageTitle')}</strong><small>{t('profile.languageDescription')}</small></div>
+          </header>
+          <div className="pf-language-grid" role="radiogroup" aria-label={t('profile.languageTitle')} aria-busy={languageSaving}>
+            {(Object.keys(languageNames) as Language[]).map((option)=>{
+              const selected=option===currentLanguage;
+              return <button key={option} type="button" role="radio" aria-checked={selected} className={`pf-language-choice${selected?' is-selected':''}`} onClick={()=>handleLanguageChoice(option)} disabled={languageSaving}>
+                <span className="pf-language-flag" aria-hidden="true"><LanguageFlag language={option}/></span>
+                <span className="pf-language-name">{languageNames[option]}</span>
+                <span className="pf-language-check" aria-hidden="true">{selected?<Icon name="check"/>:null}</span>
+              </button>;
+            })}
+          </div>
+          <small className="pf-language-hint">{t('profile.languageHint')}</small>
+        </article>
+      </div>
+    ):(
+      <section className="card pf-card pf-edit-card">
+        <header className="pf-edit-head">
+          <div className="pf-edit-identity">
+            <div className="pf-avatar pf-avatar-sm" aria-hidden="true">{initials}</div>
+            <div>
+              <span className="eyebrow">{t('profile.personalInformation')}</span>
+              <h3>{fullName}</h3>
+              <small>{t('profile.emailImmutable')}</small>
+            </div>
+          </div>
+          <button type="button" className="pf-cancel-button" onClick={()=>setEditing(false)} disabled={saving}><Icon name="close" />{t('profile.cancel')}</button>
+        </header>
+        <form className="modern-form" onSubmit={handleSave}>
+          <RequiredLegend label={t('form.requiredLegend')} />
+          <div className="form-grid">
+            <Field name="first_name" label={t('field.firstName')} defaultValue={profile.first_name} error={fieldErrors.first_name} maxLength={100}/>
+            <Field name="last_name" label={t('field.lastName')} defaultValue={profile.last_name} error={fieldErrors.last_name} maxLength={100}/>
+            <Field name="middle_name" label={t('field.middleName')} required={false} defaultValue={profile.middle_name||''} error={fieldErrors.middle_name}/>
+            <label htmlFor="profile-email">{t('field.email')}<input id="profile-email" type="email" value={profile.email} disabled readOnly/></label>
+            <label>{t('field.preferredLanguage')}<select name="preferred_language" defaultValue={isLanguage(profile.preferred_language)?profile.preferred_language:'es'}>{(Object.keys(languageNames) as Language[]).map((option)=><option key={option} value={option} lang={option}>{languageNames[option]}</option>)}</select></label>
+            <Field name="phone_e164" label={t('field.phone')} type="tel" required={false} defaultValue={profile.phone_e164||''} error={fieldErrors.phone_e164} autoComplete="tel"/>
+            <Field name="date_of_birth" label={t('field.birthDate')} type="date" required={false} defaultValue={profile.date_of_birth||''} error={fieldErrors.date_of_birth} max={new Date().toISOString().slice(0,10)}/>
+            <label className={fieldErrors.residence_country_code ? 'field-error' : undefined}>{t('field.residenceCountry')}<CountrySelect name="residence_country_code" defaultValue={(profile.residence_country_code as any)||'RU'} error={fieldErrors.residence_country_code} />{fieldErrors.residence_country_code && <small className="field-error-message" id="residence_country_code-error" role="alert">{fieldErrors.residence_country_code}</small>}</label>
+            <label className={fieldErrors.nationality_country_code ? 'field-error' : undefined}>{t('field.nationality')}<CountrySelect name="nationality_country_code" defaultValue={(profile.nationality_country_code as any)||'CU'} error={fieldErrors.nationality_country_code} />{fieldErrors.nationality_country_code && <small className="field-error-message" id="nationality_country_code-error" role="alert">{fieldErrors.nationality_country_code}</small>}</label>
+            <Field name="address_line" label={t('field.address')} required={false} defaultValue={profile.address_line||''} error={fieldErrors.address_line}/>
+            <Field name="city" label={t('field.city')} required={false} defaultValue={profile.city||''} error={fieldErrors.city}/>
+            <Field name="postal_code" label={t('field.postalCode')} required={false} defaultValue={profile.postal_code||''} error={fieldErrors.postal_code}/>
+          </div>
+          <div className="form-actions">
+            <button type="button" className="secondary" onClick={()=>setEditing(false)} disabled={saving}>{t('profile.cancel')}</button>
+            <button type="submit" disabled={saving}>{saving?t('common.saving'):<><Icon name="check"/>{t('common.saveChanges')}</>}</button>
+          </div>
+        </form>
+      </section>
+    )}
+  </div>;
 }
 
 function SecurityPanel({ userId, run }: { userId: string; run: (action: () => Promise<void>) => Promise<void> }) {
@@ -1213,7 +1350,7 @@ function CountrySelect({
     {name && <input type="hidden" name={name} value={current} />}
     <button type="button" className="bank-select-trigger" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-required={required || undefined} aria-controls={name ? `${name}-listbox` : undefined} onKeyDown={onTriggerKey} onClick={() => setOpen((o) => !o)}>
       {selected ? <><img className="country-flag-icon" src={selected.flag} alt="" /><span className="bank-select-label">{selected.name}</span></> : <span className="bank-select-placeholder">{placeholder || 'Selecciona un país'}</span>}
-      <span className="bank-select-caret" aria-hidden="true">▾</span>
+      <span className="bank-select-caret" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
     </button>
     {open && <div className="bank-select-list" id={name ? `${name}-listbox` : undefined} role="listbox">
       {COUNTRIES.map((c) => {
@@ -1368,7 +1505,7 @@ function Remittances({ userId, run }: { userId: string; run: (action: () => Prom
   return <div className="feature-view"><div className="view-heading"><div><span className="eyebrow">{t('remittances.eyebrow')}</span><h2>{t('nav.remittances')}</h2><p className="muted">{t('remittances.description')}</p></div><span className="count-chip">{items.length} {t('common.operations')}</span></div>
   <section className="card remittances-card"><div className="filter-tabs" role="group" aria-label={t('remittances.filter')}>{[['all',t('common.all')],['active',t('common.inProgress')],['completed',t('common.completed')]].map(([value,label])=><button key={value} className={filter===value?'filter-tab active':'filter-tab'} onClick={()=>setFilter(value)}>{label}</button>)}</div>
   {visible.length===0?<div className="empty-state"><span className="empty-icon"><Icon name="history"/></span><strong>{t('remittances.empty')}</strong><p>{t('remittances.emptyDescription')}</p></div>:<div className="remittance-list">{visible.map(item=><article className="remittance-item" key={item.public_id}><span className="remittance-icon"><Icon name="transfer"/></span><div className="remittance-main"><strong>{item.reference}</strong><small>{item.created_at?new Date(item.created_at).toLocaleString(locale):t('remittances.dateUnavailable')}</small><span>{item.send_amount} {item.send_currency} <b>→</b> {item.receive_amount} {item.receive_currency}</span></div><div className="remittance-status"><StatusBadge status={item.status}/><button className="text-button" onClick={() => void run(async () => setSelected(await api.remittance(userId, item.public_id)))}>{t('common.viewDetails')} <span>→</span></button></div>
-  <div className="remittance-operations">{item.status === 'awaiting_payment' && (item.deposit_public_id ? <button className="secondary compact-button" onClick={() => void run(async () => setSelected(await api.remittance(userId, item.public_id)))}>{t('remittances.viewPaymentOrder')}</button> : <button className="secondary compact-button" onClick={() => startPayment(item)}>{t('remittances.registerDeposit')}</button>)}{item.status === 'approved' && <span className="muted">{t('remittances.pendingAdminExecution')}</span>}</div></article>)}</div>}</section>
+  <div className="remittance-operations">{item.status === 'awaiting_payment' && (item.deposit_public_id ? <button className="secondary compact-button" onClick={() => void run(async () => setSelected(await api.remittance(userId, item.public_id)))}>{t('remittances.viewPaymentOrder')}</button> : <button className="secondary compact-button" onClick={() => startPayment(item)}>{t('remittances.registerDeposit')}</button>)}{item.status === 'liquidity_review' && <span className="muted">{t('remittances.pendingLiquidityReview')}</span>}{item.status === 'approved' && <span className="muted">{t('remittances.pendingAdminExecution')}</span>}</div></article>)}</div>}</section>
   {payingFor && <PaymentFlowModal
     userId={userId}
     remittance={payingFor}
@@ -1407,6 +1544,7 @@ function PaymentFlowModal({
   const [methods, setMethods] = useState<FundingMethod[]>([]);
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState<RemittanceDetail | null>(null);
+  const blockedByLiquidity = remittance.status === 'liquidity_review';
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -1424,13 +1562,18 @@ function PaymentFlowModal({
   const country = remittance.send_currency.toUpperCase() === 'CUP' ? 'CU' : 'RU';
   useEffect(() => {
     let cancelled = false;
+    if (blockedByLiquidity) {
+      setMethods([]);
+      setLoading(false);
+      return () => { cancelled = true; };
+    }
     setLoading(true);
     void run(async () => {
       const result = await api.fundingMethods(userId, country, remittance.direction);
       if (!cancelled) setMethods(result.methods);
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [userId, country, remittance.direction, remittance.public_id]);
+  }, [userId, country, remittance.direction, remittance.public_id, blockedByLiquidity]);
 
   const selectMethod = (method: FundingMethod) => {
     void run(async () => {
@@ -1471,7 +1614,7 @@ function PaymentFlowModal({
         <button className="secondary compact-button" type="button" autoFocus onClick={onClose}>{t('common.close')}</button>
       </div>
       {justCreated && <div className="wizard-confirm-banner"><Icon name="shield"/><div><strong>{remittance.reference}</strong><small>{remittance.total_debit_amount ?? remittance.send_amount} {remittance.send_currency} · {t('payment.chooseMethod')}</small></div></div>}
-      {detail ? <div className="payment-flow-instructions">
+      {blockedByLiquidity ? <div className="alert"><Icon name="info"/> {t('payment.liquidityReviewMessage')}</div> : detail ? <div className="payment-flow-instructions">
         <h3>{t('payment.instructions')}</h3>
         <PaymentQr remittance={detail} userId={userId} onReported={async () => { const fresh = await api.remittance(userId, remittance.public_id); setDetail(fresh); onCompleted?.(); }} />
         <div className="form-actions">
@@ -2186,7 +2329,7 @@ function UserDetailModal({ user, onClose }: { user: AdminUser; onClose: () => vo
 function StatusBadge({status}:{status:string}) {
   const t = useT();
   const normalized=(status||'pending').toLowerCase();
-  const tone=['completed','approved','active','verified','success','received'].includes(normalized)?'success':['rejected','failed','cancelled','error'].includes(normalized)?'danger':['pending_review','compliance_review','awaiting_payment','pending'].includes(normalized)?'warning':'info';
+  const tone=['completed','approved','active','verified','success','received'].includes(normalized)?'success':['rejected','failed','cancelled','error'].includes(normalized)?'danger':['pending_review','compliance_review','awaiting_payment','liquidity_review','pending'].includes(normalized)?'warning':'info';
   return <span className={`status-pill status-${tone}`}>{t(`status.${normalized}`) === `status.${normalized}` ? status.replace(/_/g,' ') : t(`status.${normalized}`)}</span>;
 }
 
@@ -2811,7 +2954,7 @@ function BankSelect({
     {name && <input type="hidden" name={name} value={value} />}
     <button type="button" className="bank-select-trigger" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
       {selected ? <><BankLogo bank={selected} size={22} /><span className="bank-select-label">{selected.name}</span></> : <span className="bank-select-placeholder">{placeholder || 'Selecciona un banco'}</span>}
-      <span className="bank-select-caret" aria-hidden="true">▾</span>
+      <span className="bank-select-caret" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
     </button>
     {open && <div className="bank-select-list" role="listbox">
       {allowEmptyOption && <button type="button" role="option" aria-selected={!value} className={`bank-select-option${!value ? ' selected' : ''}`} onClick={() => { onChange('', undefined); setOpen(false); }}>

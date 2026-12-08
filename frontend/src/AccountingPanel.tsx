@@ -5,6 +5,7 @@ import {
   AccountingOverview,
   AccountingTransfer,
   ComplianceQueueItem,
+  LiquidityQueueItem,
   PendingDeliveryItem,
   UserRole,
   api,
@@ -12,7 +13,7 @@ import {
 import { Language, translate } from './i18n';
 import { Icon } from './icons';
 import { notify, notifyError, notifySuccess } from './toast';
-import { RequiredMark } from './forms';
+import { Modal, RequiredMark } from './forms';
 
 function Stat({ label, value }: { label: string; value: string }): JSX.Element {
   return <div className="stat"><span>{label}</span><strong>{value}</strong></div>;
@@ -27,8 +28,8 @@ function statusLabel(label: string, status: string): string {
   return translated.charAt(0).toUpperCase() + translated.slice(1);
 }
 
-type AccountingTabId = 'overview' | 'deposits' | 'movements' | 'compliance' | 'transfers' | 'deliveries' | 'audit';
-const ACCOUNTING_TAB_ORDER: AccountingTabId[] = ['overview', 'deposits', 'movements', 'compliance', 'transfers', 'deliveries', 'audit'];
+type AccountingTabId = 'overview' | 'deposits' | 'movements' | 'compliance' | 'liquidity' | 'transfers' | 'deliveries' | 'audit';
+const ACCOUNTING_TAB_ORDER: AccountingTabId[] = ['overview', 'deposits', 'movements', 'compliance', 'liquidity', 'transfers', 'deliveries', 'audit'];
 
 function AccountingTabIcon({ id }: { id: AccountingTabId }) {
   const base = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true, focusable: false };
@@ -36,6 +37,7 @@ function AccountingTabIcon({ id }: { id: AccountingTabId }) {
   if (id === 'deposits') return <svg {...base}><path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16" /></svg>;
   if (id === 'movements') return <svg {...base}><path d="M5.2 4.6h13.6v14.8H5.2z" /><path d="M8.6 9h6.8M8.6 12.4h6.8M8.6 15.8h4.1" /></svg>;
   if (id === 'compliance') return <svg {...base}><path d="M12 3.3l6.9 2.7v5.2c0 4.3-2.8 7.5-6.9 9.5-4.1-2-6.9-5.2-6.9-9.5V6z" /><path d="M9.2 12.1l2 2 3.7-3.9" /></svg>;
+  if (id === 'liquidity') return <svg {...base}><path d="M12 3.5c3.7 4.1 5.5 7.1 5.5 9.7a5.5 5.5 0 0 1-11 0c0-2.6 1.8-5.6 5.5-9.7z" /><path d="M9.6 13.2a2.4 2.4 0 0 0 2.4 2.4" /></svg>;
   if (id === 'transfers') return <svg {...base}><path d="M7 7h11l-3-3m3 3-3 3M17 17H6l3 3m-3-3 3-3" /></svg>;
   if (id === 'deliveries') return <svg {...base}><path d="M3 7h11v8H3z" /><path d="M14 10h4l3 3v2h-7z" /><circle cx="7" cy="18" r="1.7" /><circle cx="17" cy="18" r="1.7" /></svg>;
   return <svg {...base}><path d="M3.4 17.4l5.3-5.3 3.4 3.4 8.5-8.5" /><path d="M15.6 7h5v5" /></svg>;
@@ -111,11 +113,14 @@ export function AccountingPanel({
   const [flagReasons, setFlagReasons] = useState<Record<string, string>>({});
   const [auditFilter, setAuditFilter] = useState<'all' | 'flagged' | 'unflagged' | 'notes'>('all');
   const [auditSearch, setAuditSearch] = useState('');
+  const [auditModalId, setAuditModalId] = useState<string | null>(null);
   const [transfers, setTransfers] = useState<AccountingTransfer[]>([]);
   const [transferDrafts, setTransferDrafts] = useState<Record<string, { transfer_number: string; amount: string; transfer_date: string }>>({});
   const [complianceQueue, setComplianceQueue] = useState<ComplianceQueueItem[]>([]);
+  const [liquidityQueue, setLiquidityQueue] = useState<LiquidityQueueItem[]>([]);
   const [pendingDeliveries, setPendingDeliveries] = useState<PendingDeliveryItem[]>([]);
   const [complianceDrafts, setComplianceDrafts] = useState<Record<string, { decision: 'approved' | 'rejected'; reason: string }>>({});
+  const [liquidityDrafts, setLiquidityDrafts] = useState<Record<string, { decision: 'approved' | 'rejected'; reason: string }>>({});
   const [deliveryConfirmDrafts, setDeliveryConfirmDrafts] = useState<Record<string, { pickup_code: string; recipient_name: string; recipient_document_type: string; recipient_document_masked: string; receipt_reference: string; notes: string }>>({});
   const [activeTab, setActiveTab] = useState<AccountingTabId>(() => {
     try {
@@ -127,7 +132,7 @@ export function AccountingPanel({
   useEffect(() => { try { sessionStorage.setItem('sederg_accounting_tab', activeTab); } catch {} }, [activeTab]);
 
   const load = async (): Promise<void> => {
-    const [nextOverview, nextMovements, nextAudit, nextTransfers, nextCompliance, nextPendingDeliveries] = await Promise.all([
+    const [nextOverview, nextMovements, nextAudit, nextTransfers, nextCompliance, nextLiquidity, nextPendingDeliveries] = await Promise.all([
       api.accountingOverview(userId),
       api.accountingMovements(userId, {
         ...(eventType ? { event_type: eventType } : {}),
@@ -137,6 +142,7 @@ export function AccountingPanel({
       api.accountingAudit(userId),
       api.accountingTransfers(userId),
       api.accountingComplianceQueue(userId),
+      api.accountingLiquidityQueue(userId),
       api.accountingPendingDeliveries(userId),
     ]);
     setOverview(nextOverview);
@@ -144,6 +150,7 @@ export function AccountingPanel({
     setAudit(nextAudit.items);
     setTransfers(nextTransfers.items);
     setComplianceQueue(nextCompliance.items);
+    setLiquidityQueue(nextLiquidity.items);
     setPendingDeliveries(nextPendingDeliveries.items);
   };
 
@@ -265,6 +272,31 @@ export function AccountingPanel({
     });
   };
 
+  const liquidityDraft = (item: LiquidityQueueItem) => liquidityDrafts[item.public_id] ?? { decision: 'approved' as const, reason: '' };
+
+  const submitLiquidityReview = (item: LiquidityQueueItem): void => {
+    const draft = liquidityDraft(item);
+    const reason = draft.reason.trim();
+    if (draft.decision === 'rejected' && !reason) {
+      notifyError(t('accounting.liquidityRejectReasonRequired'));
+      return;
+    }
+    void run(async () => {
+      try {
+        await api.accountingLiquidityReview(userId, item.public_id, { decision: draft.decision, reason: reason || (draft.decision === 'approved' ? 'Aprobada por administración tras revisión de liquidez' : '') });
+        notifySuccess(draft.decision === 'approved' ? t('accounting.liquidityApprovedToast') : t('accounting.liquidityRejectedToast'));
+        setLiquidityDrafts((current) => {
+          const next = { ...current };
+          delete next[item.public_id];
+          return next;
+        });
+        await refresh();
+      } catch (issue) {
+        notifyError((issue as Error).message);
+      }
+    });
+  };
+
   const executeDelivery = (item: PendingDeliveryItem): void => {
     void run(async () => {
       try {
@@ -343,12 +375,14 @@ export function AccountingPanel({
     return [item.reference, item.public_id, item.direction, item.status]
       .some((value) => String(value ?? '').toLowerCase().includes(query));
   });
+  const auditModalItem = auditModalId ? audit.find((item) => item.public_id === auditModalId) ?? null : null;
 
   const tabItems = [
     { id: 'overview' as const, label: t('accounting.tabOverview'), hint: t('accounting.tabOverviewHint'), icon: <AccountingTabIcon id="overview" /> },
     { id: 'deposits' as const, label: t('accounting.deposits'), hint: t('accounting.depositFunds'), icon: <AccountingTabIcon id="deposits" /> },
     { id: 'movements' as const, label: t('accounting.movements'), hint: t('accounting.ledger'), count: movements.length, icon: <AccountingTabIcon id="movements" /> },
     { id: 'compliance' as const, label: t('accounting.tabCompliance'), hint: t('accounting.tabComplianceHint'), count: complianceQueue.length, icon: <AccountingTabIcon id="compliance" /> },
+    { id: 'liquidity' as const, label: t('accounting.tabLiquidity'), hint: t('accounting.tabLiquidityHint'), count: liquidityQueue.length, icon: <AccountingTabIcon id="liquidity" /> },
     { id: 'transfers' as const, label: t('accounting.transferQueue'), hint: t('accounting.transferEyebrow'), count: transfers.filter((i) => i.status === 'pending' || i.status === 'sender_reported').length, icon: <AccountingTabIcon id="transfers" /> },
     { id: 'deliveries' as const, label: t('accounting.tabDeliveries'), hint: t('accounting.tabDeliveriesHint'), count: pendingDeliveries.length, icon: <AccountingTabIcon id="deliveries" /> },
     { id: 'audit' as const, label: t('accounting.auditQueue'), hint: t('accounting.audit'), count: flaggedCount, icon: <AccountingTabIcon id="audit" /> },
@@ -521,6 +555,59 @@ export function AccountingPanel({
     </section>
     </div>
 
+    <div className="admin-tab-panel" role="tabpanel" id="accounting-panel-liquidity" aria-labelledby="accounting-tab-liquidity" tabIndex={0} hidden={activeTab !== 'liquidity'}>
+    <section className="card">
+      <div className="section-heading audit-heading">
+        <div>
+          <div className="eyebrow">{t('accounting.liquidityEyebrow')}</div>
+          <h2>{t('accounting.liquidityTitle')}</h2>
+          <p className="muted">{t('accounting.liquidityHelp')}</p>
+        </div>
+        <div className="audit-counters">
+          <span className="badge">{liquidityQueue.length} {t('accounting.liquidityPending')}</span>
+        </div>
+      </div>
+      <div className="transfer-list">
+        {liquidityQueue.map((item) => {
+          const draft = liquidityDraft(item);
+          return <article key={item.public_id} className="transfer-card">
+            <div className="audit-card-top">
+              <div className="audit-ident">
+                <strong>{item.reference}</strong>
+                <small>{item.public_id}</small>
+              </div>
+              <span className="badge">{statusLabel(t('status.' + item.status), item.status)}</span>
+            </div>
+            <div className="transfer-metrics">
+              <span>{t('accounting.senderLabel')}: <strong>{item.sender_email ?? '—'}</strong></span>
+              <span>{t('accounting.beneficiaryLabel')}: <strong>{item.beneficiary_first_name} {item.beneficiary_last_name}</strong></span>
+              <span>{t('accounting.liquidityAvailable')}: <strong>{money(item.available_balance, item.receive_currency)}</strong></span>
+              <span>{t('accounting.liquidityRequired')}: <strong>{money(item.required_balance, item.receive_currency)}</strong></span>
+              <span>{t('accounting.liquidityShortfall')}: <strong>{money(item.shortfall, item.receive_currency)}</strong></span>
+              <span>{t('accounting.colMethod')}: <strong>{statusLabel(t('payout.' + item.payout_method_code), item.payout_method_code)}</strong></span>
+              <span>{t('accounting.date')}: <strong>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</strong></span>
+            </div>
+            <form className="transfer-form" noValidate onSubmit={(event) => { event.preventDefault(); submitLiquidityReview(item); }}>
+              <label>
+                <span>{t('accounting.decision')}<RequiredMark/></span>
+                <select required aria-required="true" value={draft.decision} onChange={(event) => setLiquidityDrafts((current) => ({ ...current, [item.public_id]: { ...draft, decision: event.target.value as 'approved' | 'rejected' } }))}>
+                  <option value="approved">{t('accounting.approve')}</option>
+                  <option value="rejected">{t('accounting.reject')}</option>
+                </select>
+              </label>
+              <label>
+                <span>{draft.decision === 'rejected' ? <>{t('accounting.rejectReason')}<RequiredMark/></> : t('accounting.reasonOptional')}</span>
+                <input value={draft.reason} onChange={(event) => setLiquidityDrafts((current) => ({ ...current, [item.public_id]: { ...draft, reason: event.target.value } }))} placeholder={draft.decision === 'rejected' ? t('accounting.rejectReasonPlaceholder') : t('accounting.approvalOptionalPlaceholder')} maxLength={500} required={draft.decision==='rejected'} aria-required={draft.decision==='rejected' || undefined} />
+              </label>
+              <button type="submit"><Icon name="check" className="action-button-icon" /> {t('accounting.confirmReview')}</button>
+            </form>
+          </article>;
+        })}
+        {liquidityQueue.length === 0 ? <div className="audit-empty">{t('accounting.liquidityEmpty')}</div> : null}
+      </div>
+    </section>
+    </div>
+
     <div className="admin-tab-panel" role="tabpanel" id="accounting-panel-transfers" aria-labelledby="accounting-tab-transfers" tabIndex={0} hidden={activeTab !== 'transfers'}>
     <section className="card">
       <div className="section-heading audit-heading">
@@ -673,26 +760,10 @@ export function AccountingPanel({
               <td data-label={t('accounting.review')}>{item.flagged_at ? <><span className="badge audit-flagged-counter">{t('accounting.flagged')}</span><small>{item.flag_reason}</small></> : <span className="muted">{t('accounting.notFlagged')}</span>}{item.notes.length > 0 ? <small>{item.notes.length} {t('accounting.notesCount')}</small> : null}</td>
               <td data-label={t('accounting.date')}>{new Date(item.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</td>
               <td data-label={t('admin.actions')}>
-                <details className="audit-inline-details">
-                  <summary className="secondary compact-button" style={{ display: 'inline-flex', cursor: 'pointer' }}>{t('accounting.manage')}</summary>
-                  <div className="audit-actions" style={{ marginTop: 8, minWidth: 260 }}>
-                    {item.notes.length > 0 ? <div className="audit-notes-list">{item.notes.map((note) => <div key={note.id} className="audit-note"><header><span>{note.author}</span><time>{new Date(note.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</time></header><p>{note.note}</p></div>)}</div> : null}
-                    <div className="audit-field">
-                      <label htmlFor={`flag-${item.public_id}`}>{t('accounting.flagReasonPlaceholder')}</label>
-                      <div className="quick-actions">
-                        <input id={`flag-${item.public_id}`} value={flagReasons[item.public_id] ?? ''} onChange={(event) => setFlagReasons((current) => ({ ...current, [item.public_id]: event.target.value }))} placeholder={t('accounting.flagReasonPlaceholder')} />
-                        <button type="button" className={item.flagged_at ? 'secondary' : ''} onClick={() => toggleFlag(item)}>{item.flagged_at ? t('accounting.unflag') : t('accounting.flag')}</button>
-                      </div>
-                    </div>
-                    <div className="audit-field">
-                      <label htmlFor={`note-${item.public_id}`}>{t('accounting.notePlaceholder')}<RequiredMark/></label>
-                      <textarea id={`note-${item.public_id}`} rows={2} value={noteDrafts[item.public_id] ?? ''} onChange={(event) => setNoteDrafts((current) => ({ ...current, [item.public_id]: event.target.value }))} placeholder={t('accounting.notePlaceholder')} required aria-required="true" />
-                      <div className="audit-field-actions">
-                        <button type="button" onClick={() => addNote(item.public_id)} disabled={!(noteDrafts[item.public_id] ?? '').trim()}><Icon name="check" className="action-button-icon" /> {t('accounting.addNote')}</button>
-                      </div>
-                    </div>
-                  </div>
-                </details>
+                <button type="button" className="manage-button" onClick={() => setAuditModalId(item.public_id)} aria-haspopup="dialog">
+                  <Icon name="settings" className="manage-button-icon" />
+                  <span>{t('accounting.manage')}</span>
+                </button>
               </td>
             </tr>)}
             {visibleAudit.length === 0 ? <tr><td colSpan={6}><div className="audit-empty">{audit.length === 0 ? t('accounting.noAuditItems') : t('accounting.noQueueResults')}</div></td></tr> : null}
@@ -701,5 +772,83 @@ export function AccountingPanel({
       </div>
     </section>
     </div>
+
+    {auditModalItem ? <Modal open onClose={() => setAuditModalId(null)} labelledBy="audit-manage-title" className="audit-manage-modal">
+      <div className="section-heading details-modal-heading audit-manage-head">
+        <div>
+          <span className="eyebrow">{t('accounting.audit')}</span>
+          <h2 id="audit-manage-title">{t('accounting.manageTitle')}</h2>
+        </div>
+        <button type="button" className="secondary compact-button audit-manage-close" onClick={() => setAuditModalId(null)} aria-label={t('common.close')}>
+          <Icon name="close" className="action-button-icon" />
+          <span>{t('common.close')}</span>
+        </button>
+      </div>
+
+      <div className="audit-manage-body">
+        <p className="muted audit-manage-hint">{t('accounting.manageHint')}</p>
+
+        <div className="audit-manage-summary">
+          <div className="audit-card-top">
+            <div className="audit-ident">
+              <strong>{auditModalItem.reference}</strong>
+              <small>{auditModalItem.public_id}</small>
+            </div>
+            <div className="audit-manage-badges">
+              <span className="badge">{statusLabel(t(`status.${auditModalItem.status}`), auditModalItem.status)}</span>
+              <span className={`badge ${auditModalItem.flagged_at ? 'audit-flagged-counter' : ''}`}>{auditModalItem.flagged_at ? t('accounting.flagged') : t('accounting.notFlagged')}</span>
+            </div>
+          </div>
+          <div className="audit-manage-stats">
+            <div className="audit-manage-stat">
+              <span>{t('accounting.routeAmounts')}</span>
+              <strong>{money(auditModalItem.send_amount, auditModalItem.send_currency)} → {money(auditModalItem.receive_amount, auditModalItem.receive_currency)}</strong>
+              <small>{t('accounting.rate')}: {auditModalItem.exchange_rate}</small>
+            </div>
+            <div className="audit-manage-stat">
+              <span>{t('accounting.commission')}</span>
+              <strong>{money(auditModalItem.fee_amount, auditModalItem.fee_currency)}</strong>
+              <small>{new Date(auditModalItem.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</small>
+            </div>
+          </div>
+          {auditModalItem.flagged_at ? <div className="audit-manage-flag-note">
+            <Icon name="shield" />
+            <div><strong>{auditModalItem.flag_reason}</strong><small>{t('accounting.flagged')}</small></div>
+          </div> : null}
+        </div>
+
+        <section className="audit-manage-section">
+          <div className="audit-manage-section-head">
+            <span className="pf-card-icon"><Icon name="shield" /></span>
+            <div><strong>{t('accounting.review')}</strong><small>{t('accounting.flagReasonPlaceholder')}</small></div>
+          </div>
+          <div className="audit-field">
+            <label htmlFor={`flag-${auditModalItem.public_id}`}>{t('accounting.flagReasonPlaceholder')}</label>
+            <div className="quick-actions">
+              <input id={`flag-${auditModalItem.public_id}`} value={flagReasons[auditModalItem.public_id] ?? ''} onChange={(event) => setFlagReasons((current) => ({ ...current, [auditModalItem.public_id]: event.target.value }))} placeholder={t('accounting.flagReasonPlaceholder')} />
+              <button type="button" className={auditModalItem.flagged_at ? 'secondary' : ''} onClick={() => toggleFlag(auditModalItem)}>{auditModalItem.flagged_at ? t('accounting.unflag') : t('accounting.flag')}</button>
+            </div>
+          </div>
+        </section>
+
+        <section className="audit-manage-section">
+          <div className="audit-manage-section-head">
+            <span className="pf-card-icon"><Icon name="receipt" /></span>
+            <div><strong>{t('accounting.notes')}</strong><small>{auditModalItem.notes.length} {t('accounting.notesCount')}</small></div>
+          </div>
+          {auditModalItem.notes.length > 0 ? <div className="audit-notes-list">{auditModalItem.notes.map((note) => <div key={note.id} className="audit-note">
+            <header><span>{note.author}</span><time>{new Date(note.created_at).toLocaleString(language === 'ru' ? 'ru-RU' : 'es-ES')}</time></header>
+            <p>{note.note}</p>
+          </div>)}</div> : <div className="audit-empty audit-manage-empty">{t('accounting.noNotes')}</div>}
+          <div className="audit-field">
+            <label htmlFor={`note-${auditModalItem.public_id}`}>{t('accounting.notePlaceholder')}<RequiredMark /></label>
+            <textarea id={`note-${auditModalItem.public_id}`} rows={3} value={noteDrafts[auditModalItem.public_id] ?? ''} onChange={(event) => setNoteDrafts((current) => ({ ...current, [auditModalItem.public_id]: event.target.value }))} placeholder={t('accounting.notePlaceholder')} required aria-required="true" />
+            <div className="audit-field-actions">
+              <button type="button" onClick={() => addNote(auditModalItem.public_id)} disabled={!(noteDrafts[auditModalItem.public_id] ?? '').trim()}><Icon name="check" className="action-button-icon" /> {t('accounting.addNote')}</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </Modal> : null}
   </div>;
 }
