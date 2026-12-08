@@ -41,4 +41,19 @@ final class RemittanceStateMachineTest extends TestCase
 
         self::assertTrue(true);
     }
+
+    public function testLiquidityReviewCanBeApprovedOrRejectedBeforePayment(): void
+    {
+        $sm = new RemittanceStateMachine();
+        $sm->assertCanTransition('liquidity_review', 'awaiting_payment');
+        $sm->assertCanTransition('liquidity_review', 'rejected');
+
+        self::assertTrue(true);
+    }
+
+    public function testLiquidityReviewCannotJumpDirectlyToCompliance(): void
+    {
+        $this->expectException(DomainException::class);
+        (new RemittanceStateMachine())->assertCanTransition('liquidity_review', 'compliance_review');
+    }
 }

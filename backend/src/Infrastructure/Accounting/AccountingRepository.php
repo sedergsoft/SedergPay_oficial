@@ -165,6 +165,29 @@ final class AccountingRepository
         return $reversed;
     }
 
+    /**
+     * Saldo disponible de la cuenta de efectivo de la empresa en una moneda.
+     * Es el saldo que se usa para comprobar si hay liquidez en el país de
+     * destino antes de aceptar una remesa.
+     */
+    public function cashBalance(string $currencyCode): string
+    {
+        $currency = strtoupper(trim($currencyCode));
+        if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
+            return '0.00';
+        }
+
+        $row = $this->db->createCommand(
+            'SELECT COALESCE(SUM(CASE WHEN le.direction = \'debit\' THEN le.amount ELSE -le.amount END), 0::numeric) AS balance
+             FROM {{%ledger_accounts}} a
+             LEFT JOIN {{%ledger_entries}} le ON le.ledger_account_id = a.id
+             WHERE a.code = :code AND a.status = :status',
+            [':code' => 'accounting-cash-' . strtolower($currency), ':status' => 'active']
+        )->queryOne();
+
+        return bcadd((string) ($row['balance'] ?? '0'), '0.00', 2);
+    }
+
     /** @return array{accounts:list<array<string,mixed>>,balances:array<string,string>,totals:array<string,array<string,string>>,consolidated:array<string,string|null>,deposits:list<array<string,mixed>>} */
     public function overview(): array
     {

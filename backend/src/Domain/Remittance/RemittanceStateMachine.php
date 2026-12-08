@@ -12,6 +12,7 @@ final class RemittanceStateMachine
      * @var array<string, list<string>>
      */
     private const TRANSITIONS = [
+        'liquidity_review' => ['awaiting_payment', 'rejected', 'cancelled'],
         'awaiting_payment' => ['compliance_review', 'cancelled'],
         'compliance_review' => ['approved', 'rejected', 'cancelled'],
         'approved' => ['funds_confirmed', 'cancelled'],

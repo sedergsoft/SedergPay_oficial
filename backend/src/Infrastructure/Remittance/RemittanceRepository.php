@@ -118,7 +118,8 @@ final class RemittanceRepository
         string $reference,
         string $direction,
         array $metadata,
-        Transaction $transaction
+        Transaction $transaction,
+        string $status = 'awaiting_payment'
     ): int {
         // Snapshot the payout method and masked destination details selected for this
         // operation. The beneficiary's preferred method may change later.
@@ -146,7 +147,7 @@ final class RemittanceRepository
             'fee_amount' => $quote['fee_amount'],
             'fee_currency' => $quote['fee_currency'],
             'total_debit_amount' => $quote['total_debit_amount'],
-            'status' => 'awaiting_payment',
+            'status' => $status,
             'compliance_status' => 'pending',
             'metadata' => new JsonExpression($metadata),
         ])->execute();
@@ -155,9 +156,11 @@ final class RemittanceRepository
         $this->db->createCommand()->insert('{{%remittance_state_events}}', [
             'remittance_id' => $remittanceId,
             'from_status' => null,
-            'to_status' => 'awaiting_payment',
+            'to_status' => $status,
             'actor_user_id' => $userId,
-            'reason' => 'Remittance created from valid quote',
+            'reason' => $status === 'liquidity_review'
+                ? 'Remittance created; destination company balance does not cover the payout'
+                : 'Remittance created from valid quote',
         ])->execute();
 
         return $remittanceId;

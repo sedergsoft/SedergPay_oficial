@@ -64,6 +64,24 @@ final class NotificationService
         }
     }
 
+    /**
+     * Notifica a todos los usuarios activos con un rol concreto.
+     *
+     * @param array<string, mixed>|null $data
+     */
+    public function notifyRole(string $role, string $type, string $title, string $body, ?array $data = null): void
+    {
+        $ids = $this->db->createCommand(
+            'SELECT id FROM {{%users}} WHERE role = :role AND deleted_at IS NULL ORDER BY id',
+            [':role' => $role]
+        )->queryColumn();
+        if ($ids === []) {
+            return;
+        }
+
+        $this->notifyUsers(array_map('intval', $ids), $type, $title, $body, $data);
+    }
+
     private function sendEmailNotification(int $userId, string $title, string $body, string $type): void
     {
         try {

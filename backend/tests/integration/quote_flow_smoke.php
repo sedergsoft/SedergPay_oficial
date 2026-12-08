@@ -223,6 +223,21 @@ assertTrue($status === 422, 'currency pair inconsistent with CU→RU is rejected
 assertTrue($status === 201, 'RU→CU quote remains available');
 assertTrue(($ruToCu['limits']['evaluated_amount'] ?? null) === '25000.00', 'RU→CU continues to evaluate sent principal in RUB');
 
+// La creación de remesas comprueba la liquidez de la cuenta de la empresa en
+// el país de destino. Se fondean ambas cuentas para que el flujo normal no
+// quede bloqueado en revisión de liquidez.
+foreach ([
+    ['accounting-cash-rub', '1000000.00'],
+    ['accounting-cash-cup', '10000000.00'],
+] as [$fundAccount, $fundAmount]) {
+    [$fundStatus, $fundBody] = apiRequest('/api/v1/accounting/deposits', [
+        'account_code' => $fundAccount,
+        'amount' => $fundAmount,
+        'description' => 'CI liquidity funding',
+    ], 'ci-liquidity-' . $fundAccount . '-20261208');
+    assertTrue($fundStatus === 201, 'admin can fund ' . $fundAccount . ' before creating remittances');
+}
+
 [$status, $remittance] = apiRequest('/api/v1/remittances', [
     'quote_public_id' => $quote['public_id'],
     'beneficiary_public_id' => $beneficiaryPublicId,
@@ -230,6 +245,7 @@ assertTrue(($ruToCu['limits']['evaluated_amount'] ?? null) === '25000.00', 'RU�
 assertTrue($status === 201, 'valid CU→RU quote can be converted into a remittance');
 assertTrue(($remittance['direction'] ?? null) === 'cu_to_ru', 'created remittance direction is cu_to_ru');
 assertTrue(($remittance['send_currency'] ?? null) === 'CUP' && ($remittance['receive_currency'] ?? null) === 'RUB', 'remittance persists CUP→RUB currency pair');
+assertTrue(($remittance['liquidity_check']['requires_review'] ?? null) === false, 'funded destination account lets the remittance skip liquidity review');
 [$detailStatus, $remittanceDetail] = apiGet('/api/v1/remittances/' . $remittance['public_id']);
 assertTrue($detailStatus === 200 && ($remittanceDetail['direction'] ?? null) === 'cu_to_ru', 'GET remittance detail returns the persisted corridor');
 assertTrue(($remittanceDetail['fee_amount'] ?? null) === '7500.00', 'remittance detail preserves the calculated commission snapshot');

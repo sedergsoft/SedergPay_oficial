@@ -448,6 +448,125 @@ final class AccountingController extends Controller
         return $response;
     }
 
+    /**
+     * Cola de remesas bloqueadas por falta de liquidez en el país de destino.
+     *
+     * @return array<string,mixed>
+     */
+    public function actionLiquidityQueue(): array
+    {
+        $this->requireAccountingAccess();
+
+        return ['items' => (new \app\Infrastructure\Remittance\LiquidityRepository(Yii::$app->db))->listQueue()];
+    }
+
+    /**
+     * Decisión de administración sobre una remesa bloqueada por liquidez.
+     *
+     * @return array<string,mixed>
+     */
+    public function actionLiquidityReview(string $publicId): array
+    {
+        $auth = $this->requireAccountingAccess();
+        $request = Yii::$app->request;
+        $key = trim((string) $request->headers->get('Idempotency-Key', ''));
+        if (!preg_match('/^[A-Za-z0-9._:-]{16,100}$/', $key)) {
+            throw new BadRequestHttpException('A valid Idempotency-Key is required');
+        }
+        $payload = $request->bodyParams;
+        if (!is_array($payload)
+            || !isset($payload['decision'], $payload['reason'])
+            || !is_string($payload['decision'])
+            || !is_string($payload['reason'])) {
+            throw new UnprocessableEntityHttpException('Decision and reason are required');
+        }
+        if (!in_array($payload['decision'], ['approved', 'rejected'], true)) {
+            throw new UnprocessableEntityHttpException('Decision must be approved or rejected');
+        }
+        $reason = trim($payload['reason']);
+        if (mb_strlen($reason) > 500) {
+            throw new UnprocessableEntityHttpException('Reason must be at most 500 characters');
+        }
+        if ($payload['decision'] === 'rejected' && $reason === '') {
+            throw new UnprocessableEntityHttpException('A reason is required when rejecting a remittance');
+        }
+        if ($payload['decision'] === 'approved' && $reason === '') {
+            $reason = 'Aprobada por administración tras revisión de liquidez';
+        }
+
+        $repository = new \app\Infrastructure\Remittance\LiquidityRepository(Yii::$app->db);
+        $remittance = $repository->findRemittanceByPublicId($publicId);
+        if ($remittance === null) {
+            throw new NotFoundHttpException('Remittance not found');
+        }
+
+        $scope = "liquidity:review:accounting:user:{$auth->userId()}";
+        $requestHash = hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
+        $existing = $repository->findIdempotency($scope, $key);
+        if ($existing !== null) {
+            if (!hash_equals($existing['request_hash'], $requestHash)) {
+                throw new \yii\web\ConflictHttpException('Idempotency-Key was already used with another request');
+            }
+            $response = json_decode($existing['response_body'], true, 512, JSON_THROW_ON_ERROR);
+
+            return is_string($response)
+                ? json_decode($response, true, 512, JSON_THROW_ON_ERROR)
+                : $response;
+        }
+
+        if ($remittance['status'] !== 'liquidity_review') {
+            throw new UnprocessableEntityHttpException('Remittance is not awaiting a liquidity decision');
+        }
+
+        $response = [
+            'remittance_public_id' => $publicId,
+            'decision' => $payload['decision'],
+            'status' => $payload['decision'] === 'approved' ? 'awaiting_payment' : 'rejected',
+        ];
+        $transaction = Yii::$app->db->beginTransaction();
+        try {
+            $response['status'] = $repository->saveDecision(
+                $remittance,
+                $auth->userId(),
+                $payload['decision'],
+                $reason,
+                $transaction
+            );
+            $repository->saveIdempotency($scope, $key, $requestHash, $response, $transaction);
+            $transaction->commit();
+        } catch (\DomainException $exception) {
+            if ($transaction->getIsActive()) {
+                $transaction->rollBack();
+            }
+            throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
+        } catch (\Throwable $exception) {
+            if ($transaction->getIsActive()) {
+                $transaction->rollBack();
+            }
+            throw $exception;
+        }
+
+        try {
+            $senderUserId = (int) ($remittance['sender_user_id'] ?? 0);
+            if ($senderUserId > 0) {
+                $approved = $payload['decision'] === 'approved';
+                (new NotificationService(Yii::$app->db))->notifyUser(
+                    $senderUserId,
+                    'remittance.liquidity.' . $payload['decision'],
+                    $approved ? 'Remesa aprobada por liquidez' : 'Remesa rechazada por liquidez',
+                    $approved
+                        ? 'Tu remesa fue aprobada tras la revisión de liquidez y ya puedes continuar con el pago.'
+                        : 'Tu remesa fue rechazada tras la revisión de liquidez. Motivo: ' . $reason,
+                    ['remittance_public_id' => $publicId, 'decision' => $payload['decision'], 'status' => $response['status']]
+                );
+            }
+        } catch (\Throwable $exception) {
+            Yii::warning('Liquidity review notification failed: ' . $exception->getMessage(), __METHOD__);
+        }
+
+        return $response;
+    }
+
     /** @return array<string,mixed> */
     private function body(): array
     {

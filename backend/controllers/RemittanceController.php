@@ -6,10 +6,13 @@ namespace app\controllers;
 
 use app\Infrastructure\Remittance\RemittanceRepository;
 use app\Infrastructure\Remittance\RemittanceExpiryService;
+use app\Infrastructure\Accounting\AccountingRepository;
+use app\Domain\Accounting\LiquidityPolicy;
 use app\Infrastructure\Auth\UserAuthenticator;
 use app\Infrastructure\Configuration\PlatformSettings;
 use app\Infrastructure\Compliance\KycDailyLimit;
 use app\Infrastructure\Identity\VerificationMailer;
+use app\Infrastructure\Notification\NotificationService;
 use Yii;
 use yii\filters\ContentNegotiator;
 use yii\web\BadRequestHttpException;
@@ -123,6 +126,17 @@ final class RemittanceController extends Controller
         }
 
         $direction = $repository->findDirection((int) $quote['source_country_id'], (int) $quote['destination_country_id']);
+
+        // Antes de aceptar la remesa se comprueba que la cuenta de la empresa
+        // en el país de destino tenga saldo suficiente para pagar al beneficiario.
+        // Si no lo tiene, la remesa queda bloqueada y los administradores deciden.
+        $availableBalance = (new AccountingRepository(Yii::$app->db))
+            ->cashBalance((string) $quote['receive_currency']);
+        $payoutAmount = bcadd((string) $quote['receive_amount'], '0.00', 2);
+        $liquidityPolicy = new LiquidityPolicy();
+        $requiresLiquidityReview = $liquidityPolicy->requiresReview($availableBalance, $payoutAmount);
+        $initialStatus = $requiresLiquidityReview ? 'liquidity_review' : 'awaiting_payment';
+
         $publicId = $this->generateUuid();
         $reference = 'REM-' . gmdate('YmdHis') . '-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
         // Payment method and receiving account are selected after remittance creation.
@@ -132,6 +146,17 @@ final class RemittanceController extends Controller
             'amount' => $quote['total_debit_amount'],
             'currency' => $quote['send_currency'],
             'payment_status' => 'method_selection_required',
+            'liquidity_status' => $requiresLiquidityReview ? 'review_required' : 'sufficient',
+            'liquidity_available_snapshot' => $availableBalance,
+            'liquidity_required_snapshot' => $payoutAmount,
+            'liquidity_currency' => $quote['receive_currency'],
+        ];
+        $liquidityCheck = [
+            'currency' => $quote['receive_currency'],
+            'available_balance' => $availableBalance,
+            'required_balance' => $payoutAmount,
+            'shortfall' => $liquidityPolicy->shortfall($availableBalance, $payoutAmount),
+            'requires_review' => $requiresLiquidityReview,
         ];
         $response = [
             'public_id' => $publicId,
@@ -141,8 +166,9 @@ final class RemittanceController extends Controller
             'send_currency' => $quote['send_currency'],
             'receive_amount' => $quote['receive_amount'],
             'receive_currency' => $quote['receive_currency'],
-            'status' => 'awaiting_payment',
+            'status' => $initialStatus,
             'compliance_status' => 'pending',
+            'liquidity_check' => $liquidityCheck,
             'payment_qr_payload' => null,
             'payment_instructions' => $metadata,
             'receipt_email_sent' => false,
@@ -150,7 +176,17 @@ final class RemittanceController extends Controller
         $transaction = $repository->beginTransaction();
         try {
             $repository->consumeQuote((int) $quote['id'], $transaction);
-            $remittanceId = $repository->save($userId, $quote, $beneficiary, $publicId, $reference, $direction, $metadata, $transaction);
+            $remittanceId = $repository->save(
+                $userId,
+                $quote,
+                $beneficiary,
+                $publicId,
+                $reference,
+                $direction,
+                $metadata,
+                $transaction,
+                $initialStatus
+            );
             $repository->saveIdempotency($scope, $idempotencyKey, $requestHash, $response, $remittanceId, $transaction);
             $transaction->commit();
         } catch (\DomainException $exception) {
@@ -166,13 +202,45 @@ final class RemittanceController extends Controller
         }
 
         try {
-            (new \app\Infrastructure\Notification\NotificationService(Yii::$app->db))->notifyUser(
+            $notifications = new NotificationService(Yii::$app->db);
+            $notifications->notifyUser(
                 $userId,
                 'remittance.created',
                 'Remesa creada',
-                'Tu remesa ' . $reference . ' fue creada y está pendiente de pago.',
-                ['remittance_public_id' => $publicId, 'reference' => $reference, 'status' => 'awaiting_payment']
+                $requiresLiquidityReview
+                    ? 'Tu remesa ' . $reference . ' fue creada y está en revisión de liquidez. Te avisaremos cuando un administrador tome una decisión.'
+                    : 'Tu remesa ' . $reference . ' fue creada y está pendiente de pago.',
+                [
+                    'remittance_public_id' => $publicId,
+                    'reference' => $reference,
+                    'status' => $initialStatus,
+                    'liquidity_check' => $liquidityCheck,
+                ]
             );
+
+            if ($requiresLiquidityReview) {
+                $notifications->notifyRole(
+                    'admin',
+                    'remittance.liquidity_review_required',
+                    'Remesa pendiente de decisión por liquidez',
+                    sprintf(
+                        'La remesa %s requiere %s %s en el país de destino y el saldo disponible es %s %s (faltan %s %s). Revisa y decide si se aprueba o se rechaza.',
+                        $reference,
+                        $liquidityCheck['required_balance'],
+                        $liquidityCheck['currency'],
+                        $liquidityCheck['available_balance'],
+                        $liquidityCheck['currency'],
+                        $liquidityCheck['shortfall'],
+                        $liquidityCheck['currency']
+                    ),
+                    [
+                        'remittance_public_id' => $publicId,
+                        'reference' => $reference,
+                        'status' => $initialStatus,
+                        'liquidity_check' => $liquidityCheck,
+                    ]
+                );
+            }
         } catch (\Throwable $exception) {
             Yii::warning('Remittance created notification failed: ' . $exception->getMessage(), __METHOD__);
         }
