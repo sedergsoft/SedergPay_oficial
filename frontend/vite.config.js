@@ -1,6 +1,7 @@
 var _a;
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+// SEDERG_PAY build: chunking estable por vendor.
 export default defineConfig({
     base: process.env.GITHUB_ACTIONS ? '/SedergPay_oficial/' : '/',
     plugins: [react()],
