@@ -1,0 +1,33 @@
+# =============================================================================
+# SEDERG_PAY — Logto autoalojado (proveedor OIDC propio)
+#
+# Se levanta junto al stack base para compartir la red de Docker y PostgreSQL:
+#   docker compose -f docker-compose.yml -f docker-compose.logto.yml up -d logto
+#
+# Variables obligatorias en .env:
+#   LOGTO_DB_URL   postgres://logto:<password>@postgres:5432/logto
+#   LOGTO_ENDPOINT https://auth.<dominio-publico>
+#
+# El panel de administración NO se publica en Internet: solo escucha en el
+# loopback del servidor y se accede por túnel SSH:
+#   ssh -N -L 3002:127.0.0.1:3002 sederg-upcloud
+#   http://localhost:3002
+# =============================================================================
+services:
+  logto:
+    image: svhd/logto:1.46.0
+    entrypoint: ["sh", "-c", "npm run cli db seed -- --swe --dapc && npm start"]
+    environment:
+      TRUST_PROXY_HEADER: "1"
+      DB_URL: ${LOGTO_DB_URL:?LOGTO_DB_URL is required}
+      ENDPOINT: ${LOGTO_ENDPOINT:?LOGTO_ENDPOINT is required}
+      PORT: "3001"
+      ADMIN_PORT: "3002"
+      # Mantener el panel accesible solo por loopback (túnel SSH), nunca público.
+      ADMIN_DISABLE_LOCALHOST: "0"
+    ports:
+      - "127.0.0.1:3002:3002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped

@@ -26,3 +26,20 @@
 
     reverse_proxy backend:8080
 }
+
+# -----------------------------------------------------------------------------
+# Logto autoalojado (OIDC propio). El panel de administración NO se expone:
+# solo se accede por túnel SSH al puerto 3002 del loopback del servidor.
+# -----------------------------------------------------------------------------
+{$AUTH_DOMAIN} {
+    encode gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    reverse_proxy logto:3001
+}

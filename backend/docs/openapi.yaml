@@ -1,380 +1,1604 @@
 openapi: 3.1.0
 info:
   title: SEDERG_PAY API
-  version: 0.1.0
-  description: |
-    API inicial para clientes reales y operaciones de negocio de SEDERG_PAY.
-    Los depósitos, payouts y proveedores permanecen simulados hasta completar
-    los gates legales, contractuales, regulatorios y de seguridad.
+  version: 0.2.0
+  description: Contrato REST de SEDERG_PAY. Esta especificación cubre el mapa de rutas actual de `backend/config/web.php`;
+    algunos esquemas de request/response son genéricos y deben refinarse junto a los controladores. Los flujos de dinero real
+    dependen de configuración, proveedores y gates operativos.
 servers:
-  - url: https://api.example.invalid
-    description: Placeholder; no es un endpoint operativo.
-security:
-  - oidc: [openid]
-  - bearerAuth: []
+- url: https://5-22-219-30.sslip.io
+  description: Sandbox público actual
+- url: http://localhost:8080
+  description: Desarrollo local
+tags:
+- name: Account Security
+- name: Accounting
+- name: Admin
+- name: Auth
+- name: Beneficiaries
+- name: Compliance
+- name: Exchange Rates
+- name: Funding
+- name: KYC
+- name: Notifications
+- name: Payments
+- name: Payouts
+- name: Platform
+- name: Profile
+- name: Quotes
+- name: Reconciliation
+- name: Registration
+- name: Remittances
+- name: System
+- name: Webhooks
 paths:
+  /api/v1/account/security:
+    get:
+      tags:
+      - Account Security
+      summary: GET security index
+      operationId: security_index_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/account/security/2fa/confirm:
+    post:
+      tags:
+      - Account Security
+      summary: POST security two factor confirm
+      operationId: security_two_factor_confirm_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/account/security/2fa/disable:
+    post:
+      tags:
+      - Account Security
+      summary: POST security two factor disable
+      operationId: security_two_factor_disable_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/account/security/2fa/setup:
+    post:
+      tags:
+      - Account Security
+      summary: POST security two factor setup
+      operationId: security_two_factor_setup_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/account/security/change-password:
+    post:
+      tags:
+      - Account Security
+      summary: POST security change password
+      operationId: security_change_password_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/accounting/audit:
+    get:
+      tags:
+      - Accounting
+      summary: GET accounting audit
+      operationId: accounting_audit_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/accounting/audit/flag:
+    post:
+      tags:
+      - Accounting
+      summary: POST accounting flag
+      operationId: accounting_flag_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/accounting/audit/notes:
+    post:
+      tags:
+      - Accounting
+      summary: POST accounting add note
+      operationId: accounting_add_note_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/accounting/audit/unflag:
+    post:
+      tags:
+      - Accounting
+      summary: POST accounting unflag
+      operationId: accounting_unflag_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/accounting/compliance-queue:
+    get:
+      tags:
+      - Accounting
+      summary: GET accounting compliance queue
+      operationId: accounting_compliance_queue_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/accounting/deposits:
+    post:
+      tags:
+      - Accounting
+      summary: POST accounting deposit
+      operationId: accounting_deposit_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/accounting/movements:
+    get:
+      tags:
+      - Accounting
+      summary: GET accounting movements
+      operationId: accounting_movements_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/accounting/overview:
+    get:
+      tags:
+      - Accounting
+      summary: GET accounting overview
+      operationId: accounting_overview_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/accounting/pending-deliveries:
+    get:
+      tags:
+      - Accounting
+      summary: GET accounting pending deliveries
+      operationId: accounting_pending_deliveries_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/accounting/remittances/{publicId}/compliance-review:
+    post:
+      tags:
+      - Accounting
+      summary: POST accounting compliance review
+      operationId: accounting_compliance_review_post
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/accounting/transfers:
+    get:
+      tags:
+      - Accounting
+      summary: GET accounting transfers
+      operationId: accounting_transfers_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/accounting/transfers/{publicId}/received:
+    post:
+      tags:
+      - Accounting
+      summary: POST accounting report transfer received
+      operationId: accounting_report_transfer_received_post
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/admin/bank-connections:
+    get:
+      tags:
+      - Funding
+      summary: GET funding admin connections
+      operationId: funding_admin_connections_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/admin/bank-connections/{id}:
+    put:
+      tags:
+      - Funding
+      summary: PUT funding admin update connection
+      operationId: funding_admin_update_connection_put
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/admin/dashboard:
+    get:
+      tags:
+      - Admin
+      summary: GET admin dashboard
+      operationId: admin_dashboard_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/admin/exchange-rate:
+    post:
+      tags:
+      - Admin
+      summary: POST admin set exchange rate
+      operationId: admin_set_exchange_rate_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/admin/exchange-rate/source:
+    put:
+      tags:
+      - Admin
+      summary: PUT admin set exchange rate source
+      operationId: admin_set_exchange_rate_source_put
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/admin/funding-accounts:
+    get:
+      tags:
+      - Funding
+      summary: GET funding admin accounts
+      operationId: funding_admin_accounts_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+    post:
+      tags:
+      - Funding
+      summary: POST funding admin create account
+      operationId: funding_admin_create_account_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/admin/funding-accounts/{publicId}:
+    put:
+      tags:
+      - Funding
+      summary: PUT funding admin update account
+      operationId: funding_admin_update_account_put
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/admin/funding-methods:
+    get:
+      tags:
+      - Funding
+      summary: GET funding admin methods
+      operationId: funding_admin_methods_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/admin/funding-methods/{code}:
+    put:
+      tags:
+      - Funding
+      summary: PUT funding admin update method
+      operationId: funding_admin_update_method_put
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/admin/kyc:
+    get:
+      tags:
+      - Admin
+      summary: GET admin kyc index
+      operationId: admin_kyc_index_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/admin/kyc/documents/{publicId}:
+    get:
+      tags:
+      - Admin
+      summary: GET admin kyc document
+      operationId: admin_kyc_document_get
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/admin/kyc/{publicId}/documents:
+    get:
+      tags:
+      - Admin
+      summary: GET admin kyc documents
+      operationId: admin_kyc_documents_get
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/admin/kyc/{publicId}/review:
+    post:
+      tags:
+      - Admin
+      summary: POST admin kyc review
+      operationId: admin_kyc_review_post
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/admin/operations:
+    get:
+      tags:
+      - Admin
+      summary: GET admin operations
+      operationId: admin_operations_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/admin/rates/history:
+    get:
+      tags:
+      - Admin
+      summary: GET admin rate history
+      operationId: admin_rate_history_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/admin/settings:
+    get:
+      tags:
+      - Admin
+      summary: GET admin settings
+      operationId: admin_settings_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+    put:
+      tags:
+      - Admin
+      summary: PUT admin update settings
+      operationId: admin_update_settings_put
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/admin/summary:
+    get:
+      tags:
+      - Admin
+      summary: GET admin summary
+      operationId: admin_summary_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/admin/users:
+    get:
+      tags:
+      - Admin
+      summary: GET admin users
+      operationId: admin_users_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/admin/users/{publicId}/role:
+    put:
+      tags:
+      - Admin
+      summary: PUT admin user role
+      operationId: admin_user_role_put
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/admin/users/{publicId}/toggle:
+    put:
+      tags:
+      - Admin
+      summary: PUT admin user toggle
+      operationId: admin_user_toggle_put
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/auth/2fa/login-verify:
+    post:
+      tags:
+      - Auth
+      summary: POST auth two factor login verify
+      operationId: auth_two_factor_login_verify_post
+      responses:
+        '200':
+          description: OK
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/auth/csrf:
+    get:
+      tags:
+      - Auth
+      summary: GET auth csrf
+      operationId: auth_csrf_get
+      responses:
+        '200':
+          description: OK
+      security: []
+  /api/v1/auth/forgot-password:
+    post:
+      tags:
+      - Auth
+      summary: POST auth forgot password
+      operationId: auth_forgot_password_post
+      responses:
+        '200':
+          description: OK
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/auth/login:
+    post:
+      tags:
+      - Auth
+      summary: POST auth login
+      operationId: auth_login_post
+      responses:
+        '200':
+          description: OK
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/auth/logout:
+    post:
+      tags:
+      - Auth
+      summary: POST auth logout
+      operationId: auth_logout_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/auth/me:
+    get:
+      tags:
+      - Auth
+      summary: GET auth me
+      operationId: auth_me_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+    post:
+      tags:
+      - Auth
+      summary: POST auth me
+      operationId: auth_me_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/auth/oidc/callback:
+    get:
+      tags:
+      - Auth
+      summary: GET auth oidc callback
+      operationId: auth_oidc_callback_get
+      responses:
+        '200':
+          description: OK
+      security: []
+  /api/v1/auth/oidc/start:
+    get:
+      tags:
+      - Auth
+      summary: GET auth oidc start
+      operationId: auth_oidc_start_get
+      responses:
+        '200':
+          description: OK
+      security: []
+  /api/v1/auth/resend-verification:
+    post:
+      tags:
+      - Auth
+      summary: POST auth resend verification
+      operationId: auth_resend_verification_post
+      responses:
+        '200':
+          description: OK
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/auth/reset-password:
+    post:
+      tags:
+      - Auth
+      summary: POST auth reset password
+      operationId: auth_reset_password_post
+      responses:
+        '200':
+          description: OK
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/auth/session:
+    post:
+      tags:
+      - Auth
+      summary: POST auth session
+      operationId: auth_session_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/auth/sessions:
+    get:
+      tags:
+      - Auth
+      summary: GET auth sessions
+      operationId: auth_sessions_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/auth/sessions/{id}:
+    delete:
+      tags:
+      - Auth
+      summary: DELETE auth revoke session
+      operationId: auth_revoke_session_delete
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/auth/verify-email:
+    post:
+      tags:
+      - Auth
+      summary: POST auth verify email
+      operationId: auth_verify_email_post
+      responses:
+        '200':
+          description: OK
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/beneficiaries:
+    post:
+      tags:
+      - Beneficiaries
+      summary: POST beneficiary create
+      operationId: beneficiary_create_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+    get:
+      tags:
+      - Beneficiaries
+      summary: GET beneficiary index
+      operationId: beneficiary_index_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/beneficiaries/{publicId}:
+    get:
+      tags:
+      - Beneficiaries
+      summary: GET beneficiary view
+      operationId: beneficiary_view_get
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+    put:
+      tags:
+      - Beneficiaries
+      summary: PUT beneficiary update
+      operationId: beneficiary_update_put
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+    delete:
+      tags:
+      - Beneficiaries
+      summary: DELETE beneficiary delete
+      operationId: beneficiary_delete_delete
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/deposits/{publicId}/report:
+    post:
+      tags:
+      - Funding
+      summary: POST funding report deposit
+      operationId: funding_report_deposit_post
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/deposits/{publicId}/simulate-confirmation:
+    post:
+      tags:
+      - Payments
+      summary: POST payment simulate confirm
+      operationId: payment_simulate_confirm_post
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/exchange-rates/current:
+    get:
+      tags:
+      - Exchange Rates
+      summary: GET exchange-rate current
+      operationId: exchange_rate_current_get
+      responses:
+        '200':
+          description: OK
+      security: []
+  /api/v1/exchange-rates/history:
+    get:
+      tags:
+      - Exchange Rates
+      summary: GET exchange-rate history
+      operationId: exchange_rate_history_get
+      responses:
+        '200':
+          description: OK
+      security: []
+  /api/v1/funding-methods/{countryCode}:
+    get:
+      tags:
+      - Funding
+      summary: GET funding methods
+      operationId: funding_methods_get
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: countryCode
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z]{2}$
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/kyc:
+    get:
+      tags:
+      - KYC
+      summary: GET kyc view
+      operationId: kyc_view_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/kyc/documents:
+    post:
+      tags:
+      - KYC
+      summary: POST kyc upload document
+      operationId: kyc_upload_document_post
+      responses:
+        '201':
+          description: Uploaded
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                document_type:
+                  type: string
+              required:
+              - file
+              - document_type
+  /api/v1/kyc/submit:
+    post:
+      tags:
+      - KYC
+      summary: POST kyc submit
+      operationId: kyc_submit_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/notifications:
+    get:
+      tags:
+      - Notifications
+      summary: GET notification index
+      operationId: notification_index_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/notifications/read-all:
+    post:
+      tags:
+      - Notifications
+      summary: POST notification read all
+      operationId: notification_read_all_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/notifications/unread-count:
+    get:
+      tags:
+      - Notifications
+      summary: GET notification unread count
+      operationId: notification_unread_count_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/notifications/{publicId}/read:
+    post:
+      tags:
+      - Notifications
+      summary: POST notification read
+      operationId: notification_read_post
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/payments/yookassa/return/{publicId}:
+    get:
+      tags:
+      - Payments
+      summary: GET payment-return yookassa
+      operationId: payment_return_yookassa_get
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security: []
+  /api/v1/payouts/{publicId}/confirm-delivery:
+    post:
+      tags:
+      - Payouts
+      summary: POST payout confirm delivery
+      operationId: payout_confirm_delivery_post
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/payouts/{publicId}/simulate-completion:
+    post:
+      tags:
+      - Payouts
+      summary: POST payout simulate complete
+      operationId: payout_simulate_complete_post
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/platform/appearance:
+    get:
+      tags:
+      - Platform
+      summary: GET appearance index
+      operationId: appearance_index_get
+      responses:
+        '200':
+          description: OK
+      security: []
+  /api/v1/platform/chart:
+    get:
+      tags:
+      - Platform
+      summary: GET appearance chart
+      operationId: appearance_chart_get
+      responses:
+        '200':
+          description: OK
+      security: []
+  /api/v1/profile:
+    get:
+      tags:
+      - Profile
+      summary: GET profile view
+      operationId: profile_view_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+    put:
+      tags:
+      - Profile
+      summary: PUT profile update
+      operationId: profile_update_put
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/qr:
+    get:
+      tags:
+      - System
+      summary: GET qr image
+      operationId: qr_image_get
+      responses:
+        '200':
+          description: OK
+      security: []
+  /api/v1/quotes:
+    post:
+      tags:
+      - Quotes
+      summary: POST quote create
+      operationId: quote_create_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/quotes/{publicId}:
+    get:
+      tags:
+      - Quotes
+      summary: GET quote view
+      operationId: quote_view_get
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/registrations:
+    post:
+      tags:
+      - Registration
+      summary: POST registration create
+      operationId: registration_create_post
+      responses:
+        '200':
+          description: OK
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/remittances:
+    post:
+      tags:
+      - Remittances
+      summary: POST remittance create
+      operationId: remittance_create_post
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+    get:
+      tags:
+      - Remittances
+      summary: GET remittance index
+      operationId: remittance_index_get
+      responses:
+        '200':
+          description: OK
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/remittances/{publicId}:
+    get:
+      tags:
+      - Remittances
+      summary: GET remittance view
+      operationId: remittance_view_get
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+  /api/v1/remittances/{publicId}/compliance-review:
+    post:
+      tags:
+      - Compliance
+      summary: POST compliance review
+      operationId: compliance_review_post
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/remittances/{publicId}/deposit:
+    post:
+      tags:
+      - Funding
+      summary: POST funding deposit method not allowed
+      operationId: funding_deposit_method_not_allowed_post
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/remittances/{publicId}/payout:
+    post:
+      tags:
+      - Payouts
+      summary: POST payout create
+      operationId: payout_create_post
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/remittances/{publicId}/reconcile:
+    post:
+      tags:
+      - Reconciliation
+      summary: POST reconciliation complete
+      operationId: reconciliation_complete_post
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearerAuth: []
+      - oidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /api/v1/webhooks/yookassa:
+    post:
+      tags:
+      - Webhooks
+      summary: POST webhook yookassa
+      operationId: webhook_yookassa_post
+      responses:
+        '200':
+          description: Webhook accepted
+        '401':
+          description: Invalid signature/origin
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
   /health:
     get:
-      operationId: health
-      summary: Comprobar disponibilidad de API y base de datos
-      security: []
+      tags:
+      - System
+      summary: GET health index
+      operationId: health_index_get
       responses:
         '200':
           description: Servicio disponible
-  /api/v1/registrations:
-    post:
-      operationId: registerClient
-      summary: Registrar cliente y consentimientos
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RegistrationInput'
-      responses:
-        '201':
-          description: Cliente registrado, pendiente de verificación
-        '409':
-          description: Idempotencia o contacto ya registrado
-        '422':
-          description: Datos o consentimientos inválidos
-  /api/v1/beneficiaries:
-    post:
-      operationId: createBeneficiary
-      summary: Crear beneficiario propio
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BeneficiaryInput'
-      responses:
-        '201':
-          description: Beneficiario creado
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Beneficiary'
-        '409':
-          description: Clave de idempotencia reutilizada con otra petición
-    get:
-      operationId: listBeneficiaries
-      summary: Listar beneficiarios propios
-      responses:
-        '200':
-          description: Beneficiarios activos
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Beneficiary'
-  /api/v1/beneficiaries/{public_id}:
-    get:
-      operationId: getBeneficiary
-      summary: Consultar un beneficiario propio
-      parameters:
-        - name: public_id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '200':
-          description: Beneficiario
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Beneficiary'
-        '404':
-          description: Beneficiario no encontrado
-  /api/v1/quotes:
-    post:
-      operationId: createQuote
-      summary: Crear cotización vigente
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/QuoteInput'
-      responses:
-        '201':
-          description: Cotización creada
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Quote'
-        '422':
-          description: Datos o límites inválidos
-  /api/v1/quotes/{public_id}:
-    get:
-      operationId: getQuote
-      summary: Consultar una cotización propia
-      parameters:
-        - name: public_id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '200':
-          description: Cotización
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Quote'
-        '404':
-          description: Cotización no encontrada
-  /api/v1/remittances:
-    post:
-      operationId: createRemittance
-      summary: Crear solicitud de remesa
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RemittanceInput'
-      responses:
-        '201':
-          description: Solicitud creada
-        '409':
-          description: Solicitud duplicada
-        '422':
-          description: Cotización expirada o datos incompatibles
-    get:
-      operationId: listRemittances
-      summary: Listar solicitudes propias o autorizadas
-      responses:
-        '200':
-          description: Solicitudes
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Remittance'
-  /api/v1/remittances/{public_id}:
-    get:
-      operationId: getRemittance
-      summary: Consultar una remesa propia
-      parameters:
-        - name: public_id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '200':
-          description: Remesa
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Remittance'
-        '404':
-          description: Remesa no encontrada
-  /api/v1/funding-methods/{country_code}:
-    get:
-      operationId: listFundingMethods
-      summary: Listar métodos de cobro disponibles por país de origen
-      parameters:
-        - name: country_code
-          in: path
-          required: true
-          schema: { type: string, enum: [RU, CU] }
-      responses:
-        '200':
-          description: Métodos habilitados con cuenta receptora activa en sandbox
-  /api/v1/admin/funding-methods:
-    get:
-      operationId: adminListFundingMethods
-      summary: Listar catálogo administrativo de métodos de cobro
-      responses:
-        '200':
-          description: Catálogo de métodos de cobro
-  /api/v1/admin/funding-methods/{code}:
-    put:
-      operationId: adminUpdateFundingMethod
-      summary: Activar o desactivar un método de cobro
-      parameters:
-        - name: code
-          in: path
-          required: true
-          schema: { type: string }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [is_active]
-              properties:
-                is_active: { type: boolean }
-      responses:
-        '200':
-          description: Método actualizado
-        '422':
-          description: No existe una cuenta SEDERG_PAY compatible y activa
-  /api/v1/admin/funding-accounts:
-    get:
-      operationId: adminListFundingAccounts
-      summary: Listar cuentas receptoras de SEDERG_PAY (datos sensibles enmascarados)
-      responses:
-        '200':
-          description: Cuentas receptoras y métodos asociados
-    post:
-      operationId: adminCreateFundingAccount
-      summary: Registrar cuenta receptora sandbox cifrando su identificador
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [country_code, currency_code, bank_code, bank_name, account_identifier, methods]
-              properties:
-                country_code: { type: string, enum: [RU, CU] }
-                currency_code: { type: string, enum: [RUB, CUP] }
-                bank_code: { type: string, maxLength: 50 }
-                bank_name: { type: string, maxLength: 120 }
-                account_holder_name: { type: string, const: SEDERG_PAY }
-                legal_entity_name: { type: string, maxLength: 200 }
-                account_identifier: { type: string, writeOnly: true }
-                methods: { type: array, minItems: 1, items: { type: string } }
-                notes: { type: string }
-      responses:
-        '201':
-          description: Cuenta creada; el identificador completo no se devuelve
-        '503':
-          description: Clave de cifrado de cuentas no configurada
-  /api/v1/admin/funding-accounts/{public_id}:
-    put:
-      operationId: adminUpdateFundingAccountStatus
-      summary: Activar o desactivar cuenta receptora
-      parameters:
-        - name: public_id
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [status]
-              properties:
-                status: { type: string, enum: [active, inactive] }
-      responses:
-        '200':
-          description: Estado actualizado
-  /api/v1/remittances/{public_id}/deposit:
-    post:
-      operationId: createSimulatedDeposit
-      summary: Crear instrucciones de depósito sandbox
-      parameters:
-        - name: public_id
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [method_code]
-              properties:
-                method_code:
-                  type: string
-                  description: ru_sbp_qr selecciona СБП C2B sandbox; el QR de producción solo lo emite el banco adquirente.
-      responses:
-        '201':
-          description: Instrucciones de depósito simuladas
-        '422':
-          description: Remesa no disponible para pago
-  /api/v1/deposits/{public_id}/simulate-confirmation:
-    post:
-      operationId: simulateDepositConfirmation
-      summary: Confirmar depósito en sandbox
-      parameters:
-        - name: public_id
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-      responses:
-        '200':
-          description: Depósito confirmado y remesa enviada a cumplimiento
-  /api/v1/remittances/{public_id}/compliance-review:
-    post:
-      operationId: reviewRemittanceCompliance
-      summary: Resolver revisión de cumplimiento sandbox
-      parameters:
-        - name: public_id
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [decision, reason]
-              properties:
-                decision: { type: string, enum: [approved, rejected] }
-                reason: { type: string, minLength: 1, maxLength: 500 }
-      responses:
-        '200':
-          description: Revisión registrada
-        '422':
-          description: Remesa no disponible para revisión
-  /api/v1/remittances/{public_id}/reconcile:
-    post:
-      operationId: reconcileRemittance
-      summary: Conciliar remesa sandbox
-      parameters:
-        - name: public_id
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                notes: { type: string, maxLength: 500 }
-      responses:
-        '200':
-          description: Remesa completada y conciliada
-        '422':
-          description: Remesa no disponible para conciliación
+      security: []
 components:
-  parameters:
-    IdempotencyKey:
-      name: Idempotency-Key
-      in: header
-      required: true
-      schema:
-        type: string
-        minLength: 16
-        maxLength: 100
   securitySchemes:
     bearerAuth:
       type: http
@@ -384,96 +1608,298 @@ components:
       type: openIdConnect
       openIdConnectUrl: https://identity.example.invalid/.well-known/openid-configuration
   schemas:
+    Error:
+      type: object
+      properties:
+        name:
+          type: string
+        message:
+          type: string
+        code:
+          type: integer
+        status:
+          type: integer
     RegistrationInput:
       type: object
-      required: [email, password, first_name, last_name, residence_country_code, consent_policy_version, accept_terms, accept_privacy]
+      required:
+      - email
+      - password
+      - first_name
+      - last_name
+      - residence_country_code
+      - consent_policy_version
+      - accept_terms
+      - accept_privacy
       properties:
-        email: { type: string, format: email, maxLength: 190 }
-        password: { type: string, minLength: 12, maxLength: 255, writeOnly: true }
-        phone_e164: { type: string, pattern: '^\+[1-9]\d{7,14}$' }
-        first_name: { type: string, minLength: 1, maxLength: 100 }
-        last_name: { type: string, minLength: 1, maxLength: 100 }
-        residence_country_code: { type: string, enum: [RU, CU] }
-        preferred_language: { type: string, maxLength: 10 }
-        consent_policy_version: { type: string, maxLength: 30 }
-        accept_terms: { type: boolean, const: true }
-        accept_privacy: { type: boolean, const: true }
+        email:
+          type: string
+          format: email
+          maxLength: 190
+        password:
+          type: string
+          minLength: 12
+          maxLength: 255
+          writeOnly: true
+        phone_e164:
+          type: string
+          pattern: ^\+[1-9]\d{7,14}$
+        first_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        last_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        residence_country_code:
+          type: string
+          enum:
+          - RU
+          - CU
+        preferred_language:
+          type: string
+          enum:
+          - es
+          - ru
+          - en
+          default: es
+        consent_policy_version:
+          type: string
+          maxLength: 30
+        accept_terms:
+          type: boolean
+          const: true
+        accept_privacy:
+          type: boolean
+          const: true
     BeneficiaryInput:
       type: object
-      required: [first_name, last_name, country_code, payout_method_code]
+      required:
+      - first_name
+      - last_name
+      - country_code
+      - payout_method_code
       properties:
-        first_name: { type: string, minLength: 1, maxLength: 100 }
-        last_name: { type: string, minLength: 1, maxLength: 100 }
-        country_code: { type: string, pattern: '^[A-Z]{2}$' }
-        payout_method_code: { type: string, maxLength: 30 }
-        phone_e164: { type: string, maxLength: 20 }
-        email: { type: string, format: email }
-        payout_account_token: { type: string, writeOnly: true }
-        payout_account_last4: { type: string, pattern: '^\d{4}$' }
-        payout_provider: { type: string, maxLength: 80 }
+        first_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        last_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        country_code:
+          type: string
+          pattern: ^[A-Z]{2}$
+        payout_method_code:
+          type: string
+          maxLength: 30
+        phone_e164:
+          type: string
+          maxLength: 20
+        email:
+          type: string
+          format: email
+        payout_account_token:
+          type: string
+          writeOnly: true
+        payout_account_last4:
+          type: string
+          pattern: ^\d{4}$
+        payout_provider:
+          type: string
+          maxLength: 80
     Beneficiary:
       type: object
-      required: [public_id, country_code, first_name, last_name, payout_method_code, status]
+      required:
+      - public_id
+      - country_code
+      - first_name
+      - last_name
+      - payout_method_code
+      - status
       properties:
-        public_id: { type: string, format: uuid }
-        country_code: { type: string, pattern: '^[A-Z]{2}$' }
-        first_name: { type: string }
-        last_name: { type: string }
-        phone_e164: { type: string }
-        email: { type: string, format: email }
-        payout_method_code: { type: string }
-        payout_provider: { type: string }
-        payout_account_last4: { type: string }
-        status: { type: string, enum: [active, inactive] }
+        public_id:
+          type: string
+          format: uuid
+        country_code:
+          type: string
+          pattern: ^[A-Z]{2}$
+        first_name:
+          type: string
+        last_name:
+          type: string
+        phone_e164:
+          type: string
+        email:
+          type: string
+          format: email
+        payout_method_code:
+          type: string
+        payout_provider:
+          type: string
+        payout_account_last4:
+          type: string
+        status:
+          type: string
+          enum:
+          - active
+          - inactive
     QuoteInput:
       type: object
-      required: [source_country_code, destination_country_code, send_amount, send_currency, receive_currency, payout_method_code]
+      required:
+      - source_country_code
+      - destination_country_code
+      - send_amount
+      - send_currency
+      - receive_currency
+      - payout_method_code
       properties:
-        source_country_code: { type: string, enum: [RU, CU] }
-        destination_country_code: { type: string, enum: [RU, CU] }
-        send_amount: { type: string, pattern: '^\d+(?:\.\d{1,2})?$' }
-        send_currency: { type: string, enum: [RUB, CUP, USD, EUR] }
-        receive_currency: { type: string, enum: [RUB, CUP, USD, EUR] }
-        payout_method_code: { type: string, maxLength: 30 }
+        source_country_code:
+          type: string
+          enum:
+          - RU
+          - CU
+        destination_country_code:
+          type: string
+          enum:
+          - RU
+          - CU
+        send_amount:
+          type: string
+          pattern: ^\d+(?:\.\d{1,2})?$
+        send_currency:
+          type: string
+          enum:
+          - RUB
+          - CUP
+          - USD
+          - EUR
+        receive_currency:
+          type: string
+          enum:
+          - RUB
+          - CUP
+          - USD
+          - EUR
+        payout_method_code:
+          type: string
+          maxLength: 30
     Quote:
       allOf:
-        - $ref: '#/components/schemas/QuoteInput'
-        - type: object
-          required: [public_id, exchange_rate, fee_amount, total_debit_amount, expires_at]
-          properties:
-            public_id: { type: string, format: uuid }
-            exchange_rate: { type: string }
-            fee_amount: { type: string }
-            fee_mode: { type: string, enum: [add_to_send, deduct_from_receive] }
-            total_debit_amount: { type: string }
-            limits:
-              type: object
-              description: Límites configurados en RUB, aplicados al principal antes de comisión.
-              required: [currency, minimum, maximum, evaluated_amount, valid]
-              properties:
-                currency: { type: string, const: RUB }
-                minimum: { type: string }
-                maximum: { type: string }
-                evaluated_amount: { type: string }
-                valid: { type: boolean }
-            expires_at: { type: string, format: date-time }
+      - $ref: '#/components/schemas/QuoteInput'
+      - type: object
+        required:
+        - public_id
+        - exchange_rate
+        - fee_amount
+        - total_debit_amount
+        - expires_at
+        properties:
+          public_id:
+            type: string
+            format: uuid
+          exchange_rate:
+            type: string
+          fee_amount:
+            type: string
+          fee_mode:
+            type: string
+            enum:
+            - add_to_send
+            - deduct_from_receive
+          total_debit_amount:
+            type: string
+          limits:
+            type: object
+            description: Límites configurados en RUB, aplicados al principal antes de comisión.
+            required:
+            - currency
+            - minimum
+            - maximum
+            - evaluated_amount
+            - valid
+            properties:
+              currency:
+                type: string
+                const: RUB
+              minimum:
+                type: string
+              maximum:
+                type: string
+              evaluated_amount:
+                type: string
+              valid:
+                type: boolean
+          expires_at:
+            type: string
+            format: date-time
     RemittanceInput:
       type: object
-      required: [quote_public_id, beneficiary_public_id]
+      required:
+      - quote_public_id
+      - beneficiary_public_id
       properties:
-        quote_public_id: { type: string, format: uuid }
-        beneficiary_public_id: { type: string, format: uuid }
-        direction: { type: string, enum: [ru_to_cu, cu_to_ru] }
+        quote_public_id:
+          type: string
+          format: uuid
+        beneficiary_public_id:
+          type: string
+          format: uuid
+        direction:
+          type: string
+          enum:
+          - ru_to_cu
+          - cu_to_ru
     Remittance:
       type: object
-      required: [public_id, reference, direction, send_amount, receive_amount, status, compliance_status]
+      required:
+      - public_id
+      - reference
+      - direction
+      - send_amount
+      - receive_amount
+      - status
+      - compliance_status
       properties:
-        public_id: { type: string, format: uuid }
-        reference: { type: string }
-        direction: { type: string, enum: [ru_to_cu, cu_to_ru] }
-        send_amount: { type: string }
-        send_currency: { type: string }
-        receive_amount: { type: string }
-        receive_currency: { type: string }
-        status: { type: string, enum: [awaiting_payment, compliance_review, approved, cancelled, rejected] }
-        compliance_status: { type: string, enum: [pending, approved, rejected] }
+        public_id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+        direction:
+          type: string
+          enum:
+          - ru_to_cu
+          - cu_to_ru
+        send_amount:
+          type: string
+        send_currency:
+          type: string
+        receive_amount:
+          type: string
+        receive_currency:
+          type: string
+        status:
+          type: string
+          enum:
+          - awaiting_payment
+          - compliance_review
+          - approved
+          - cancelled
+          - rejected
+        compliance_status:
+          type: string
+          enum:
+          - pending
+          - approved
+          - rejected
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 100

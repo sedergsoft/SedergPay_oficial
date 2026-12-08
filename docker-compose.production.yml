@@ -45,13 +45,19 @@ services:
     restart: "no"
   rate-updater:
     user: "10001:10001"
+  frontend:
+    # El SPA público se sirve desde GitHub Pages. Este contenedor queda como
+    # respaldo interno y no debe publicarse en Internet.
+    ports: !reset []
+    restart: unless-stopped
   clamav:
     ports: !reset []
     restart: unless-stopped
   postgres:
     # Solo en el loopback del servidor: accesible por SSH (tunel) y por
-    # VS Code Remote-SSH, pero nunca desde Internet.
-    ports:
+    # VS Code Remote-SSH, pero nunca desde Internet. `!override` elimina el
+    # mapeo 5432:5432 heredado de docker-compose.yml.
+    ports: !override
       - "127.0.0.1:5433:5432"
     restart: unless-stopped
   redis:
@@ -61,6 +67,7 @@ services:
     image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     environment:
       API_DOMAIN: ${API_DOMAIN:?API_DOMAIN is required}
+      AUTH_DOMAIN: ${AUTH_DOMAIN:?AUTH_DOMAIN is required}
       TLS_EMAIL: ${TLS_EMAIL:?TLS_EMAIL is required}
     ports: ["80:80","443:443"]
     volumes:
