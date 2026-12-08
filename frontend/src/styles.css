@@ -852,13 +852,16 @@ footer { padding-top: 18px; text-align: center; }
 /* ============================================================
    RESPONSIVE
    ============================================================ */
+/* En móviles más pequeños que un tablet, la landing ya ofrece acceso
+   desde el hero; se ocultan los botones de acceso del encabezado. */
+@media (max-width: 767px) {
+  .landing-actions { display: none; }
+}
 @media (max-width: 720px) {
   .shell { padding: 20px 15px 42px; }
   .landing-header { align-items: flex-start; padding: 19px 15px; }
   .landing-header .header-tools { flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
   .landing-header .sandbox { display: none; }
-  .landing-actions { gap: 3px; }
-  .landing-actions button { padding: 9px 8px; font-size: .72rem; }
   .landing-hero { grid-template-columns: 1fr; gap: 12px; padding: 50px 22px 65px; }
   .landing-copy h1 { font-size: clamp(2.5rem, 12vw, 3.6rem); }
   .landing-copy > p { font-size: .97rem; }
@@ -909,7 +912,6 @@ footer { padding-top: 18px; text-align: center; }
 
 @media (max-width: 360px) {
   .landing-header { padding-right: 12px; padding-left: 12px; }
-  .landing-actions button { padding-right: 6px; padding-left: 6px; font-size: .68rem; }
   .landing-hero { padding-right: 16px; padding-left: 16px; }
   .landing-cta button { width: 100%; }
 }
