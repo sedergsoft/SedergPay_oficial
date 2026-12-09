@@ -11,6 +11,7 @@
 // =============================================================================
 
 import { ChangeEvent, ReactNode, useId } from 'react';
+import { Select, SelectOption } from './Select';
 
 /** Marca visual de campo obligatorio. El asterisco es decorativo para AT. */
 export function RequiredMark(): JSX.Element {
@@ -87,16 +88,16 @@ export type SelectFieldProps = {
   required?: boolean;
   hint?: ReactNode;
   error?: string;
+  options: SelectOption[];
   value?: string;
   defaultValue?: string;
   disabled?: boolean;
-  onChange?: (event: ChangeEvent<HTMLSelectElement>) => void;
-  children: ReactNode;
+  onChange?: (value: string) => void;
   id?: string;
 };
 
-/** Select nativo con la misma norma de obligatorio/errores. */
-export function SelectField({ name, label, required = false, hint, error, value, defaultValue, disabled, onChange, children, id }: SelectFieldProps): JSX.Element {
+/** Select unificado (misma visualidad que el selector de idioma). */
+export function SelectField({ name, label, required = false, hint, error, options, value, defaultValue, disabled, onChange, id }: SelectFieldProps): JSX.Element {
   const generated = useId();
   const fieldId = id ?? generated;
   const hintId = hint ? `${fieldId}-hint` : undefined;
@@ -104,20 +105,18 @@ export function SelectField({ name, label, required = false, hint, error, value,
   const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
   return <label className={error ? 'field-error' : undefined} htmlFor={fieldId}>
     {label}{required && <> <RequiredMark /></>}
-    <select
+    <Select
       id={fieldId}
       name={name}
-      required={required}
-      aria-required={required || undefined}
-      aria-invalid={!!error || undefined}
-      aria-describedby={describedBy}
+      options={options}
       value={value}
       defaultValue={defaultValue}
+      required={required}
       disabled={disabled}
+      invalid={!!error}
+      describedBy={describedBy}
       onChange={onChange}
-    >
-      {children}
-    </select>
+    />
     <FieldHint id={hintId}>{hint}</FieldHint>
     <FieldError id={errorId} message={error} />
   </label>;

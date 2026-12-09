@@ -860,8 +860,223 @@ select option {
   .pf-edit-head { flex-direction: column; align-items: stretch; }
   .pf-cancel-button { justify-content: center; }
 }
+/* ============================================================
+   Combobox unificado (`<Select>`)
+   Reemplaza a los <select> nativos en toda la plataforma para que
+   el desplegable ABIERTO se vea exactamente como el selector de
+   idioma. Usa los mismos tokens por tema (--lang-*).
+   ============================================================ */
+.ui-select {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+  font: inherit;
+}
+
+.ui-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 13px 0 14px;
+  border: 1px solid var(--lang-border) !important;
+  border-radius: var(--radius-pill) !important;
+  background: var(--lang-surface) !important;
+  color: var(--lang-text-strong) !important;
+  font: inherit;
+  font-size: .84rem;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--lang-shadow) !important;
+  -webkit-backdrop-filter: blur(var(--lang-blur, 0px)) saturate(160%);
+  backdrop-filter: blur(var(--lang-blur, 0px)) saturate(160%);
+  transform: none !important;
+  transition: border-color .2s ease, background .2s ease, box-shadow .2s ease, color .2s ease;
+}
+
+.ui-select-trigger:hover {
+  border-color: var(--lang-accent) !important;
+  background: var(--lang-surface-hover) !important;
+  color: var(--lang-text-strong) !important;
+}
+
+.ui-select-trigger:focus-visible,
+.ui-select.is-open .ui-select-trigger {
+  outline: none;
+  border-color: var(--lang-accent) !important;
+  background: var(--lang-surface-hover) !important;
+  box-shadow: 0 0 0 3px var(--lang-accent-ring), var(--lang-shadow) !important;
+}
+
+.ui-select-trigger:disabled,
+.ui-select.is-disabled .ui-select-trigger {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.ui-select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-select-chevron {
+  flex: 0 0 auto;
+  color: var(--lang-muted);
+  transition: transform .25s cubic-bezier(.16, 1, .3, 1);
+}
+
+.ui-select.is-open .ui-select-chevron { transform: rotate(180deg); }
+
+/* Menú flotante: mismos valores que `.language-menu`. Se monta en un
+   portal para que ningún contenedor lo recorte (tablas, modales...). */
+.ui-select-menu {
+  position: fixed;
+  z-index: 1200;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--lang-menu-border);
+  border-radius: 18px;
+  background: var(--lang-menu-bg);
+  box-shadow: var(--lang-menu-shadow);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  transform-origin: top center;
+  animation: language-pop .18s cubic-bezier(.16, 1, .3, 1);
+}
+
+.ui-select-menu-up {
+  transform-origin: bottom center;
+  animation-name: language-pop-up;
+}
+
+@keyframes language-pop-up {
+  from { opacity: 0; transform: translateY(6px) scale(.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.ui-select-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 12px;
+  color: var(--lang-menu-text);
+  font-size: .85rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+
+.ui-select-option-label {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ui-select-option:hover,
+.ui-select-option.is-active {
+  background: var(--lang-hover);
+  color: var(--lang-menu-text);
+}
+
+.ui-select-option.is-selected {
+  background: var(--lang-selected-bg);
+  color: var(--lang-accent-strong);
+}
+
+.ui-select-option.is-selected.is-active {
+  background: var(--lang-selected-bg);
+}
+
+.ui-select-option.is-disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+
+.ui-select-option-check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  color: var(--lang-accent);
+}
+
+.ui-select-option-check .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* El panel de notificaciones también es un desplegable: mismo lenguaje
+   visual que el menú del selector de idioma. */
+.notification-dropdown {
+  border: 1px solid var(--lang-menu-border) !important;
+  border-radius: 18px !important;
+  background: var(--lang-menu-bg) !important;
+  color: var(--lang-menu-text) !important;
+  box-shadow: var(--lang-menu-shadow) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  transform-origin: top right;
+  animation: language-pop .18s cubic-bezier(.16, 1, .3, 1);
+  overflow: hidden;
+}
+.notification-dropdown-head,
+.notification-dropdown-foot {
+  background: var(--lang-surface) !important;
+  border-color: var(--lang-menu-border) !important;
+  color: var(--lang-menu-text) !important;
+}
+.notification-dropdown-item {
+  border-radius: 12px !important;
+  color: var(--lang-menu-text) !important;
+}
+.notification-dropdown-item:hover {
+  background: var(--lang-hover) !important;
+}
+.notification-dropdown-item.is-unread {
+  background: var(--lang-selected-bg) !important;
+  border-color: var(--lang-accent) !important;
+}
+.notification-dropdown-item.is-unread:hover {
+  background: var(--lang-selected-bg) !important;
+}
+.notification-dropdown-title { color: var(--lang-menu-text) !important; }
+.notification-dropdown-text,
+.notification-dropdown-item small { color: var(--lang-muted) !important; }
+
+/* Ajustes de ancho según el contexto donde vivía el <select> nativo. */
+.modern-form .ui-select,
+.form-grid .ui-select,
+.wizard-panel .ui-select,
+.settings-group .ui-select,
+.transfer-form .ui-select,
+.audit-field .ui-select,
+.calculator-field .ui-select,
+.funding-account-form .ui-select,
+.funding-full .ui-select,
+.kyc-upload .ui-select { width: 100%; }
+
+.search-users .ui-select { min-width: 180px; }
+.deposit-form .ui-select { min-width: 160px; }
+.button-mode-toggle .ui-select { width: 100%; max-width: 260px; }
+.calculator-field .ui-select-trigger { min-height: 52px; font-size: 1.05rem; }
+
 @media (prefers-reduced-motion: reduce) {
   select, .bank-select-trigger, .bank-select-caret, .bank-select-list,
+  .ui-select-trigger, .ui-select-chevron, .ui-select-menu, .ui-select-option,
   .manage-button, .pf-card, .pf-language-choice, .pf-edit-button {
     transition: none !important;
     animation: none !important;

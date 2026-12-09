@@ -14,6 +14,7 @@ import { Language, translate } from './i18n';
 import { Icon } from './icons';
 import { notify, notifyError, notifySuccess } from './toast';
 import { Modal, RequiredMark } from './forms';
+import { Select } from './Select';
 
 function Stat({ label, value }: { label: string; value: string }): JSX.Element {
   return <div className="stat"><span>{label}</span><strong>{value}</strong></div>;
@@ -431,12 +432,12 @@ export function AccountingPanel({
       <div className="section-heading"><div><div className="eyebrow">{t('accounting.deposits')}</div><h2>{t('accounting.depositFunds')}</h2></div></div>
       <p className="muted">{t('accounting.depositHelp')}</p>
       <form className="search-users deposit-form" noValidate onSubmit={(event) => { event.preventDefault(); submitDeposit(); }}>
-        <select value={depositAccount} onChange={(event) => setDepositAccount(event.target.value)} aria-label={t('accounting.account')} aria-required="true">
-          <option value="accounting-cash-rub">{t('accounting.cashRub')} (RUB)</option>
-          <option value="accounting-cash-cup">{t('accounting.cashCup')} (CUP)</option>
-          <option value="accounting-commission-rub">{t('accounting.commissionRub')} (RUB)</option>
-          <option value="accounting-commission-cup">{t('accounting.commissionCup')} (CUP)</option>
-        </select>
+        <Select required ariaLabel={t('accounting.account')} value={depositAccount} onChange={setDepositAccount} options={[
+          { value: 'accounting-cash-rub', label: `${t('accounting.cashRub')} (RUB)` },
+          { value: 'accounting-cash-cup', label: `${t('accounting.cashCup')} (CUP)` },
+          { value: 'accounting-commission-rub', label: `${t('accounting.commissionRub')} (RUB)` },
+          { value: 'accounting-commission-cup', label: `${t('accounting.commissionCup')} (CUP)` },
+        ]} />
         <input type="number" min="0.01" step="0.01" value={depositAmount} onChange={(event) => setDepositAmount(event.target.value)} placeholder={t('accounting.depositAmount')} aria-label={t('accounting.depositAmount')} required aria-required="true" />
         <input value={depositDescription} onChange={(event) => setDepositDescription(event.target.value)} placeholder={t('accounting.depositDescription')} aria-label={t('accounting.depositDescription')} maxLength={255} />
         <button type="submit" disabled={!depositAmount.trim()}>{t('accounting.deposit')}</button>
@@ -462,13 +463,13 @@ export function AccountingPanel({
     <section className="card">
       <div className="section-heading"><div><div className="eyebrow">{t('accounting.ledger')}</div><h2>{t('accounting.movements')}</h2></div><span className="badge">{movements.length}</span></div>
       <div className="search-users">
-        <select value={eventType} onChange={(event) => setEventType(event.target.value)} aria-label={t('accounting.event')}>
-          <option value="">{t('accounting.allEvents')}</option>
-          <option value="funds_received">{t('accounting.event.funds_received')}</option>
-          <option value="payout_delivered">{t('accounting.event.payout_delivered')}</option>
-          <option value="reversal">{t('accounting.event.reversal')}</option>
-          <option value="deposit">{t('accounting.event.deposit')}</option>
-        </select>
+        <Select ariaLabel={t('accounting.event')} value={eventType} onChange={setEventType} options={[
+          { value: '', label: t('accounting.allEvents') },
+          { value: 'funds_received', label: t('accounting.event.funds_received') },
+          { value: 'payout_delivered', label: t('accounting.event.payout_delivered') },
+          { value: 'reversal', label: t('accounting.event.reversal') },
+          { value: 'deposit', label: t('accounting.event.deposit') },
+        ]} />
         <input value={remittanceFilter} onChange={(event) => setRemittanceFilter(event.target.value)} placeholder={t('accounting.searchRemittance')} aria-label={t('accounting.searchRemittance')} />
         <button type="button" onClick={() => void refresh()}>{t('common.search')}</button>
       </div>
@@ -537,10 +538,10 @@ export function AccountingPanel({
             <form className="transfer-form" noValidate onSubmit={(event) => { event.preventDefault(); submitComplianceReview(item); }}>
               <label>
                 <span>{t('accounting.decision')}<RequiredMark/></span>
-                <select required aria-required="true" value={draft.decision} onChange={(event) => setComplianceDrafts((current) => ({ ...current, [item.public_id]: { ...draft, decision: event.target.value as 'approved' | 'rejected' } }))}>
-                  <option value="approved">{t('accounting.approve')}</option>
-                  <option value="rejected">{t('accounting.reject')}</option>
-                </select>
+                <Select required value={draft.decision} onChange={(value) => setComplianceDrafts((current) => ({ ...current, [item.public_id]: { ...draft, decision: value as 'approved' | 'rejected' } }))} options={[
+                  { value: 'approved', label: t('accounting.approve') },
+                  { value: 'rejected', label: t('accounting.reject') },
+                ]} />
               </label>
               <label>
                 <span>{draft.decision === 'rejected' ? <>{t('accounting.rejectReason')}<RequiredMark/></> : t('accounting.reasonOptional')}</span>
@@ -590,10 +591,10 @@ export function AccountingPanel({
             <form className="transfer-form" noValidate onSubmit={(event) => { event.preventDefault(); submitLiquidityReview(item); }}>
               <label>
                 <span>{t('accounting.decision')}<RequiredMark/></span>
-                <select required aria-required="true" value={draft.decision} onChange={(event) => setLiquidityDrafts((current) => ({ ...current, [item.public_id]: { ...draft, decision: event.target.value as 'approved' | 'rejected' } }))}>
-                  <option value="approved">{t('accounting.approve')}</option>
-                  <option value="rejected">{t('accounting.reject')}</option>
-                </select>
+                <Select required value={draft.decision} onChange={(value) => setLiquidityDrafts((current) => ({ ...current, [item.public_id]: { ...draft, decision: value as 'approved' | 'rejected' } }))} options={[
+                  { value: 'approved', label: t('accounting.approve') },
+                  { value: 'rejected', label: t('accounting.reject') },
+                ]} />
               </label>
               <label>
                 <span>{draft.decision === 'rejected' ? <>{t('accounting.rejectReason')}<RequiredMark/></> : t('accounting.reasonOptional')}</span>
@@ -707,7 +708,7 @@ export function AccountingPanel({
                     <form className="audit-actions" style={{ marginTop: 8, minWidth: 280 }} noValidate onSubmit={(e) => { e.preventDefault(); confirmDelivery(item); }}>
                       <div className="audit-field"><label>{t('accounting.pickupCode')}<RequiredMark/><input value={draft.pickup_code} required aria-required="true" onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, pickup_code: e.target.value } }))} placeholder={t('accounting.pickupCodePlaceholder')} /></label></div>
                       <div className="audit-field"><label>{t('accounting.recipientName')}<RequiredMark/><input value={draft.recipient_name} required aria-required="true" onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_name: e.target.value } }))} /></label></div>
-                      <div className="audit-field"><label>{t('accounting.docType')}<RequiredMark/><select value={draft.recipient_document_type} required aria-required="true" onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_document_type: e.target.value } }))}><option value="passport">{t('accounting.docPassport')}</option><option value="national_id">{t('accounting.docNationalId')}</option><option value="driver_license">{t('accounting.docLicense')}</option><option value="other">{t('accounting.docOther')}</option></select></label></div>
+                      <div className="audit-field"><label>{t('accounting.docType')}<RequiredMark/><Select value={draft.recipient_document_type} required onChange={(value) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_document_type: value } }))} options={[{ value: 'passport', label: t('accounting.docPassport') }, { value: 'national_id', label: t('accounting.docNationalId') }, { value: 'driver_license', label: t('accounting.docLicense') }, { value: 'other', label: t('accounting.docOther') }]} /></label></div>
                       <div className="audit-field"><label>{t('accounting.docMasked')}<RequiredMark/><input value={draft.recipient_document_masked} required aria-required="true" onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, recipient_document_masked: e.target.value } }))} placeholder={t('accounting.docMaskedPlaceholder')} /></label></div>
                       <div className="audit-field"><label>{t('accounting.receiptRef')}<input value={draft.receipt_reference} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, receipt_reference: e.target.value } }))} placeholder={t('accounting.optionalPlaceholder')} /></label></div>
                       <div className="audit-field"><label>{t('accounting.notes')}<textarea rows={2} value={draft.notes} maxLength={500} onChange={(e) => setDeliveryConfirmDrafts((c) => ({ ...c, [item.public_id]: { ...draft, notes: e.target.value } }))} placeholder={t('accounting.optionalPlaceholder')} /></label></div>
