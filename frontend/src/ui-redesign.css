@@ -1243,6 +1243,112 @@ select option {
   cursor: not-allowed;
 }
 
+/* ============================================================
+   Campos de texto unificados
+   Inputs de una línea y textareas comparten con el trigger de
+   los comboboxes y del calendario: borde, fondo, sombra, foco,
+   hover y placeholder. Se excluyen checkbox, radio, rangos,
+   ficheros, botones y los tipos nativos de fecha/hora.
+   ============================================================ */
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='date']):not([type='datetime-local']):not([type='time']):not([type='month']):not([type='week']),
+textarea {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--lang-border) !important;
+  border-radius: var(--radius-pill) !important;
+  background: var(--lang-surface) !important;
+  color: var(--lang-text-strong) !important;
+  font: inherit;
+  font-size: .84rem;
+  font-weight: 650;
+  line-height: 1.35;
+  box-shadow: var(--lang-shadow) !important;
+  outline: none;
+  -webkit-backdrop-filter: blur(var(--lang-blur, 0px)) saturate(160%);
+  backdrop-filter: blur(var(--lang-blur, 0px)) saturate(160%);
+  transition: border-color .2s ease, background .2s ease, box-shadow .2s ease, color .2s ease;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='date']):not([type='datetime-local']):not([type='time']):not([type='month']):not([type='week']):hover:not(:disabled):not(:read-only),
+textarea:hover:not(:disabled):not(:read-only) {
+  border-color: var(--lang-accent) !important;
+  background: var(--lang-surface-hover) !important;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='date']):not([type='datetime-local']):not([type='time']):not([type='month']):not([type='week']):focus,
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='date']):not([type='datetime-local']):not([type='time']):not([type='month']):not([type='week']):focus-visible,
+textarea:focus,
+textarea:focus-visible {
+  outline: none !important;
+  border-color: var(--lang-accent) !important;
+  background: var(--lang-surface-hover) !important;
+  box-shadow: 0 0 0 3px var(--lang-accent-ring), var(--lang-shadow) !important;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='date']):not([type='datetime-local']):not([type='time']):not([type='month']):not([type='week'])::placeholder,
+textarea::placeholder {
+  color: var(--lang-muted) !important;
+  font-weight: 600;
+  opacity: 1;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='date']):not([type='datetime-local']):not([type='time']):not([type='month']):not([type='week']):disabled,
+textarea:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+/* Error de validación: mismo rojo del sistema, sin perder los tokens
+   de fondo (importante en los temas oscuros). */
+.field-error input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='date']):not([type='datetime-local']):not([type='time']):not([type='month']):not([type='week']),
+.field-error textarea,
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='date']):not([type='datetime-local']):not([type='time']):not([type='month']):not([type='week'])[aria-invalid='true'],
+textarea[aria-invalid='true'] {
+  border-color: #D92D35 !important;
+  box-shadow: 0 0 0 3px rgba(217, 45, 53, .14), var(--lang-shadow) !important;
+}
+
+/* Los textareas son multilínea: mismo lenguaje, con un radio de 18px
+   (el de los paneles) en lugar del pill de una sola línea. */
+textarea {
+  min-height: 88px;
+  padding: 11px 14px;
+  border-radius: 18px !important;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* Filtros compactos de tablas: conservan el pill y los tokens, pero
+   sin forzar la altura de un campo de formulario. */
+input.table-filter-input {
+  min-height: 34px !important;
+  padding: 0 12px !important;
+  font-size: .76rem !important;
+}
+
+/* La calculadora duplica el tamaño del combobox: el input también. */
+.calculator-field input {
+  min-height: 52px !important;
+  padding: 0 16px !important;
+  font-size: 1.05rem !important;
+  font-weight: 700 !important;
+  font-family: var(--font-display);
+}
+
+@media (max-width: 900px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='date']):not([type='datetime-local']):not([type='time']):not([type='month']):not([type='week']),
+  textarea {
+    font-size: 16px;
+  }
+
+  /* En móvil, los triggers de combobox y fecha igualan los 16px de los
+     inputs (también evita el zoom automático de iOS). */
+  .ui-select-trigger,
+  .ui-date-trigger {
+    font-size: 16px;
+  }
+}
+
 /* El panel de notificaciones también es un desplegable: mismo lenguaje
    visual que el menú del selector de idioma. */
 .notification-dropdown {
@@ -1303,12 +1409,13 @@ select option {
 .search-users .ui-select { min-width: 180px; }
 .deposit-form .ui-select { min-width: 160px; }
 .button-mode-toggle .ui-select { width: 100%; max-width: 260px; }
-.calculator-field .ui-select-trigger { min-height: 52px; font-size: 1.05rem; }
+.calculator-field .ui-select-trigger { min-height: 52px; font-family: var(--font-display); font-size: 1.05rem; font-weight: 700; }
 
 @media (prefers-reduced-motion: reduce) {
   select, .bank-select-trigger, .bank-select-caret, .bank-select-list,
   .ui-select-trigger, .ui-select-chevron, .ui-select-menu, .ui-select-option,
   .ui-date-trigger, .ui-date-menu, .ui-date-nav, .ui-date-day, .ui-date-action,
+  input, textarea,
   .manage-button, .pf-card, .pf-language-choice, .pf-edit-button {
     transition: none !important;
     animation: none !important;

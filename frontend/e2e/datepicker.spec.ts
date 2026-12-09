@@ -11,8 +11,20 @@ async function seedApp(page: import('@playwright/test').Page) {
 }
 
 async function openAppMenu(page: import('@playwright/test').Page) {
+  // La app se monta después del primer paint: espera al contenido principal
+  // antes de decidir si el botón lateral está disponible.
+  await page.locator('main').first().waitFor({ state: 'visible' });
   const toggle = page.getByRole('button', { name: /Abrir menú|Открыть меню/i });
-  if (await toggle.isVisible().catch(() => false)) await toggle.click();
+  if ((await toggle.count()) === 0) return;
+  const alreadyOpen = await page.locator('#app-menu').evaluate((el) => el.classList.contains('is-open')).catch(() => false);
+  if (alreadyOpen) return;
+  await toggle.click();
+  // Espera a que terminen los 250 ms de la transición del menú lateral:
+  // durante la animación los controles aún están fuera del viewport.
+  await page.waitForFunction(() => {
+    const menu = document.querySelector('#app-menu');
+    return !!menu && Math.abs(menu.getBoundingClientRect().left) < 1;
+  });
 }
 
 async function navigateToProfileEditor(page: import('@playwright/test').Page) {
