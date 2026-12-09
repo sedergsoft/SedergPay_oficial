@@ -13,6 +13,7 @@ import { variationArrow, variationFromApi, variationFromHistory, variationText }
 import { AccountingPanel } from './AccountingPanel';
 import { RequiredMark, RequiredLegend, CheckboxField, Modal } from './forms';
 import { Select } from './Select';
+import { DatePicker } from './DatePicker';
 import { buildTransfermovilDeepLink, buildTransfermovilOpenIntent, createClassicTransferQrDataUrl, isAndroidDevice } from './transfermovil';
 
 // Lightweight Charts (~171 kB) viaja en su propio chunk: se descarga solo al
@@ -1639,6 +1640,7 @@ function CopyIcon() {
 
 function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance; userId?: string; onReported?: () => Promise<void> }) {
   const t = useT();
+  const language = useLanguage();
   const [src, setSrc] = useState('');
   const [showReport, setShowReport] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -1886,7 +1888,7 @@ function PaymentQr({ remittance, userId, onReported }: { remittance: Remittance;
       <RequiredLegend label={t('form.requiredLegend')} /><div className="tm-form-grid">
         <label>{t('payment.tmTransferNumber')}<RequiredMark/><input value={transferNumber} onChange={e => setTransferNumber(e.target.value)} required aria-required="true" maxLength={120} placeholder={t('payment.tmTransferNumberPlaceholder')} autoComplete="off" /></label>
         <label>{t('payment.tmTransferAmount')} ({currency})<RequiredMark/><input value={reportAmount} onChange={e => setReportAmount(e.target.value)} required aria-required="true" inputMode="decimal" placeholder={amount} autoComplete="off" /></label>
-        <label>{t('payment.tmTransferDate')}<RequiredMark/><input type="date" value={transferDate} onChange={e => setTransferDate(e.target.value)} required aria-required="true" max={new Date().toISOString().slice(0, 10)} /></label>
+        <label>{t('payment.tmTransferDate')}<RequiredMark/><DatePicker language={language} value={transferDate} onChange={setTransferDate} required max={new Date().toISOString().slice(0, 10)} /></label>
       </div>
       {reportError && <p className="field-error-message" role="alert">{reportError}</p>}
       <div className="tm-form-actions">
@@ -2622,6 +2624,7 @@ function formatInputMask(value: string, mask?: 'phone' | 'card' | 'account') {
   return plus + digits.slice(0, 15).replace(/(\d{3})(?=\d)/g, '$1 ').trim();
 }
 function Field({ name, label, type = 'text', defaultValue, value, onChange, placeholder, inputMode, pattern, required = true, mask, error, hint, maxLength, autoComplete, id, min, max }: { name: string; label: string; type?: string; defaultValue?: string; value?: string; onChange?: (event: ChangeEvent<HTMLInputElement>) => void; placeholder?: string; inputMode?: 'text' | 'numeric' | 'tel' | 'email' | 'url' | 'search' | 'decimal'; pattern?: string; required?: boolean; mask?: 'phone' | 'card' | 'account'; error?: string; hint?: string; maxLength?: number; autoComplete?: string; id?: string; min?: string; max?: string }) {
+  const language = useLanguage();
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     if (mask) event.currentTarget.value = formatInputMask(event.currentTarget.value, mask);
     onChange?.(event);
@@ -2630,6 +2633,25 @@ function Field({ name, label, type = 'text', defaultValue, value, onChange, plac
   const errorId = name + '-error';
   const hintId = name + '-hint';
   const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined;
+  if (type === 'date') {
+    return <label className={error ? 'field-error' : undefined} htmlFor={fieldId}>{label}{required && <> <RequiredMark /></>}
+      <DatePicker
+        id={fieldId}
+        name={name}
+        language={language}
+        required={required}
+        value={value}
+        defaultValue={defaultValue}
+        min={min}
+        max={max}
+        invalid={!!error}
+        describedBy={describedBy}
+        onChange={(next) => onChange?.({ target: { value: next } } as unknown as ChangeEvent<HTMLInputElement>)}
+      />
+      {hint && <small className="field-hint" id={hintId}>{hint}</small>}
+      {error && <small className="field-error-message" id={errorId} role="alert">{error}</small>}
+    </label>;
+  }
   return <label className={error ? 'field-error' : undefined} htmlFor={fieldId}>{label}{required && <> <RequiredMark /></>}<input id={fieldId} required={required} aria-required={required || undefined} name={name} type={type} defaultValue={mask ? formatInputMask(defaultValue ?? '', mask) : defaultValue} value={value === undefined ? undefined : (mask ? formatInputMask(value, mask) : value)} onChange={handleChange} placeholder={placeholder} inputMode={inputMode} pattern={pattern} maxLength={maxLength} autoComplete={autoComplete} aria-invalid={!!error || undefined} aria-describedby={describedBy} aria-errormessage={error ? errorId : undefined} min={min} max={max} />{hint && <small className="field-hint" id={hintId}>{hint}</small>}{error && <small className="field-error-message" id={errorId} role="alert">{error}</small>}</label>;
 }
 function Stat({ label, value }: { label: string; value: string }) { return <div className="stat"><span>{label}</span><strong>{value}</strong></div>; }

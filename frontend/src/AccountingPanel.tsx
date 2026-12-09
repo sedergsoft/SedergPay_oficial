@@ -15,6 +15,7 @@ import { Icon } from './icons';
 import { notify, notifyError, notifySuccess } from './toast';
 import { Modal, RequiredMark } from './forms';
 import { Select } from './Select';
+import { DatePicker } from './DatePicker';
 
 function Stat({ label, value }: { label: string; value: string }): JSX.Element {
   return <div className="stat"><span>{label}</span><strong>{value}</strong></div>;
@@ -663,7 +664,7 @@ export function AccountingPanel({
               </label>
               <label>
                 <span>{t('accounting.transferDate')}<RequiredMark/></span>
-                <input type="date" value={draft.transfer_date} onChange={(event) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, transfer_date: event.target.value } }))} required aria-required="true" />
+                <DatePicker language={language} value={draft.transfer_date} onChange={(value) => setTransferDrafts((current) => ({ ...current, [item.public_id]: { ...draft, transfer_date: value } }))} required />
               </label>
               <button type="submit"><Icon name="check" className="action-button-icon" /> {t('accounting.confirmReceipt')}</button>
             </form> : <p className="muted">{t('accounting.awaitingSenderReport')}</p>}
