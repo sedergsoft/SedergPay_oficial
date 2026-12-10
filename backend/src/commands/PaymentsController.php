@@ -23,6 +23,31 @@ use yii\console\ExitCode;
  */
 final class PaymentsController extends Controller
 {
+    /** Máximo de depósitos revisados por `payments/sync-yookassa`. */
+    public int $limit = 50;
+
+    /** Valida las credenciales contra la API en `payments/check-yookassa`. */
+    public bool $probe = false;
+
+    /**
+     * Opciones con nombre aceptadas por cada acción.
+     *
+     * Yii2 las enlaza a propiedades públicas y las elimina de los argumentos
+     * posicionales. Sin declararlas, `--limit=50` (usado por el cron) falla
+     * con "Unknown option: --limit" y el job no se ejecuta.
+     *
+     * @param string $actionID
+     * @return list<string>
+     */
+    public function options($actionID)
+    {
+        return match ($actionID) {
+            'sync-yookassa' => ['limit'],
+            'check-yookassa' => ['probe'],
+            default => [],
+        };
+    }
+
     /**
      * Retira los intentos de pago cuya fecha límite ya pasó.
      *
@@ -69,9 +94,9 @@ final class PaymentsController extends Controller
      *
      * Uso: yii payments/sync-yookassa [--limit=50]
      */
-    public function actionSyncYookassa(int $limit = 50): int
+    public function actionSyncYookassa(): int
     {
-        $limit = max(1, min($limit, 500));
+        $limit = max(1, min($this->limit, 500));
 
         try {
             $config = YooKassaConfig::fromEnv();
@@ -159,8 +184,9 @@ final class PaymentsController extends Controller
      * contra la API (una consulta de pago inexistente: 401/403 = credenciales
      * rechazadas, cualquier otro código = autenticación aceptada).
      */
-    public function actionCheckYookassa(bool $probe = false): int
+    public function actionCheckYookassa(): int
     {
+        $probe = $this->probe;
         $problems = [];
         $warnings = [];
 
