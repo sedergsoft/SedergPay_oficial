@@ -55,6 +55,11 @@ final class FundingController extends Controller
         }
         // TransferMóvil/ETECSA pertenece exclusivamente al corredor Cuba → Rusia.
         $hideCubaTransfer = $country === 'CU' && $direction === 'ru_to_cu';
+        // El catálogo debe seguir el mismo entorno que usará la creación del
+        // pago: YooKassa según YOOKASSA_ENVIRONMENT y el resto en sandbox. Si
+        // aquí se fijara "sandbox" siempre, en producción se listarían métodos
+        // cuya cuenta activa pertenece a otro entorno y el depósito fallaría.
+        $yookassaEnvironment = YooKassaConfig::environmentFromEnv();
         $rows = Yii::$app->db->createCommand(
             'SELECT m.code,m.name,m.method_type,m.provider_code,m.supports_dynamic_qr,m.requires_reference
              FROM {{%funding_payment_methods}} m
@@ -64,14 +69,15 @@ final class FundingController extends Controller
                  SELECT 1 FROM {{%funding_account_methods}} fam
                  INNER JOIN {{%platform_funding_accounts}} a ON a.id=fam.funding_account_id
                  WHERE fam.payment_method_code=m.code AND a.status=:active
-                   AND a.environment=:environment AND a.account_holder_name=:holder AND a.currency_code=m.currency_code AND a.country_id=m.country_id
+                   AND a.environment=CASE WHEN m.provider_code = \'yookassa\' THEN :yookassa_environment ELSE \'sandbox\' END
+                   AND a.account_holder_name=:holder AND a.currency_code=m.currency_code AND a.country_id=m.country_id
                    AND (a.valid_from IS NULL OR a.valid_from<=CURRENT_TIMESTAMP)
                    AND (a.valid_until IS NULL OR a.valid_until>CURRENT_TIMESTAMP)
                )' . ($hideCubaTransfer ? " AND m.code <> 'cu_bank_transfer'" : '') . '
              ORDER BY m.name',
-            [':country' => $country, ':active' => 'active', ':environment' => 'sandbox', ':holder' => 'SEDERG_PAY']
+            [':country' => $country, ':active' => 'active', ':yookassa_environment' => $yookassaEnvironment, ':holder' => 'SEDERG_PAY']
         )->queryAll();
-        return ['methods' => $rows, 'environment' => 'sandbox'];
+        return ['methods' => $rows, 'environment' => $yookassaEnvironment];
     }
 
     public function actionAdminMethods(): array
@@ -122,7 +128,7 @@ final class FundingController extends Controller
         // métodos sigue anclado a sandbox.
         $isYooKassa = str_starts_with($code, 'ru_yookassa_');
         $environment = $isYooKassa
-            ? strtolower(trim((string) (getenv(YooKassaConfig::ENV_ENVIRONMENT) ?: 'sandbox')))
+            ? YooKassaConfig::environmentFromEnv()
             : 'sandbox';
         if (array_key_exists('configuration', $payload) && is_array($payload['configuration'])) {
             foreach (['cup_account_number', 'confirmation_phone'] as $legacyKey) {
@@ -460,7 +466,7 @@ final class FundingController extends Controller
             } catch (\DomainException $exception) {
                 throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
             }
-            $requestedEnvironment = strtolower(trim((string) (getenv(YooKassaConfig::ENV_ENVIRONMENT) ?: 'sandbox')));
+            $requestedEnvironment = YooKassaConfig::environmentFromEnv();
             if ($requestedEnvironment !== 'production') {
                 throw new UnprocessableEntityHttpException(
                     'YOOKASSA_ENVIRONMENT must be production before activating the production connection'
@@ -554,7 +560,7 @@ final class FundingController extends Controller
         // Los métodos YooKassa siguen el entorno del proceso; el resto de métodos
         // permanece en sandbox hasta que exista contrato bancario.
         $accountEnvironment = str_starts_with($methodCode, 'ru_yookassa_')
-            ? strtolower(trim((string) (getenv(YooKassaConfig::ENV_ENVIRONMENT) ?: 'sandbox')))
+            ? YooKassaConfig::environmentFromEnv()
             : 'sandbox';
         $account = $db->createCommand(
             'SELECT a.id,a.public_id,a.bank_code,a.bank_name,a.account_holder_name,a.account_mask,a.routing_mask,a.currency_code,a.environment,
@@ -580,6 +586,20 @@ final class FundingController extends Controller
             } catch (\DomainException $exception) {
                 throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
             }
+            // Distinguir un fallo de configuración del servidor (faltan
+            // credenciales/URL) de un rechazo real de la pasarela. Sin esto el
+            // usuario veía un 422 como si YooKassa hubiera rechazado su pago.
+            try {
+                YooKassaConfig::fromEnv();
+            } catch (\DomainException $exception) {
+                Yii::error('YooKassa deposit requested but the gateway is not configured: ' . $exception->getMessage(), __METHOD__);
+                throw new HttpException(
+                    503,
+                    'La pasarela YooKassa no está configurada en el servidor. Contacta al administrador.',
+                    0,
+                    $exception
+                );
+            }
             $connectionId = $db->createCommand(
                 "SELECT id FROM {{%bank_connections}}
                  WHERE bank_code = 'yookassa' AND environment = :environment AND status = 'active'
@@ -587,7 +607,8 @@ final class FundingController extends Controller
                 [':environment' => $environment]
             )->queryScalar();
             if ($connectionId === false) {
-                throw new HttpException(503,'YooKassa is not configured for this environment');
+                Yii::error('YooKassa bank connection is not active for environment ' . $environment, __METHOD__);
+                throw new HttpException(503, 'YooKassa is not configured for this environment');
             }
         } else {
             $connectionId = $db->createCommand("SELECT id FROM {{%bank_connections}} WHERE bank_code='simulator' AND environment='sandbox' AND status='active' LIMIT 1")->queryScalar();

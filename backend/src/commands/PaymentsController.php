@@ -6,6 +6,7 @@ namespace app\commands;
 
 use app\Infrastructure\Payment\YooKassa\YooKassaClient;
 use app\Infrastructure\Payment\YooKassa\YooKassaConfig;
+use app\Infrastructure\Payment\YooKassa\YooKassaProductionGate;
 use app\Infrastructure\Payment\YooKassa\YooKassaTransientException;
 use app\Infrastructure\Payment\YooKassaWebhookProcessor;
 use DomainException;
@@ -105,5 +106,162 @@ final class PaymentsController extends Controller
         ));
 
         return $errors > 0 ? ExitCode::SOFTWARE : ExitCode::OK;
+    }
+
+    /**
+     * Diagnóstico de solo lectura de la integración YooKassa.
+     *
+     * Uso: yii payments/check-yookassa [--probe=1]
+     *
+     * No imprime secretos. Con --probe=1 valida además las credenciales
+     * contra la API (una consulta de pago inexistente: 401/403 = credenciales
+     * rechazadas, cualquier otro código = autenticación aceptada).
+     */
+    public function actionCheckYookassa(bool $probe = false): int
+    {
+        $problems = [];
+        $warnings = [];
+
+        $environment = null;
+        try {
+            $environment = YooKassaConfig::environmentFromEnv();
+        } catch (DomainException $exception) {
+            $problems[] = $exception->getMessage();
+        }
+
+        $shopId = trim((string) getenv(YooKassaConfig::ENV_SHOP_ID));
+        $secretKey = trim((string) getenv(YooKassaConfig::ENV_SECRET_KEY));
+        $returnUrl = trim((string) getenv(YooKassaConfig::ENV_RETURN_URL));
+        $apiBase = trim((string) (getenv(YooKassaConfig::ENV_API_BASE) ?: 'https://api.yookassa.ru/v3'));
+
+        $this->stdout("Diagnóstico YooKassa (solo lectura)\n");
+        $this->stdout('  entorno      : ' . ($environment ?? 'INVÁLIDO') . "\n");
+        $this->stdout('  shop id      : ' . ($shopId !== '' ? 'presente' : 'AUSENTE') . "\n");
+        $this->stdout('  secret key   : ' . ($secretKey !== '' ? 'presente' : 'AUSENTE') . "\n");
+        $this->stdout('  api base     : ' . $apiBase . "\n");
+        $this->stdout('  return url   : ' . ($returnUrl !== '' ? $returnUrl : 'AUSENTE') . "\n");
+
+        if ($shopId === '' || $secretKey === '') {
+            $problems[] = 'Faltan YOOKASSA_SHOP_ID/YOOKASSA_SECRET_KEY en el entorno del backend.';
+        }
+        if ($returnUrl === '') {
+            $problems[] = 'YOOKASSA_RETURN_URL está vacío: los pagos con redirección no pueden crearse.';
+        } elseif (!YooKassaConfig::isAllowedReturnUrl($returnUrl)) {
+            $problems[] = 'YOOKASSA_RETURN_URL no es una URL HTTPS absoluta válida.';
+        }
+        if (!str_starts_with($apiBase, 'https://')) {
+            $problems[] = 'YOOKASSA_API_BASE debe usar HTTPS.';
+        }
+
+        if ($environment !== null) {
+            $db = Yii::$app->db;
+
+            $connection = $db->createCommand(
+                "SELECT id,status,configuration FROM {{%bank_connections}}
+                 WHERE bank_code = 'yookassa' AND environment = :environment
+                 ORDER BY id DESC LIMIT 1",
+                [':environment' => $environment]
+            )->queryOne();
+            if ($connection === false) {
+                $problems[] = 'No existe una conexión YooKassa para el entorno "' . $environment . '".';
+            } else {
+                $active = (string) $connection['status'] === 'active';
+                $enabled = YooKassaProductionGate::flag($connection['configuration'] ?? null);
+                $this->stdout(sprintf(
+                    "  conexión     : id=%d status=%s production_enabled=%s\n",
+                    (int) $connection['id'],
+                    (string) $connection['status'],
+                    $enabled ? 'true' : 'false'
+                ));
+                if (!$active) {
+                    $problems[] = 'La conexión YooKassa "' . $environment . '" no está activa.';
+                }
+                if ($environment === 'production' && !$enabled) {
+                    $problems[] = 'La conexión de producción no tiene configuration.production_enabled=true.';
+                }
+            }
+
+            $methods = $db->createCommand(
+                "SELECT code,is_active,configuration FROM {{%funding_payment_methods}}
+                 WHERE provider_code = 'yookassa' ORDER BY code"
+            )->queryAll();
+            if ($methods === []) {
+                $problems[] = 'No hay métodos de fondeo YooKassa en la base de datos (¿migración pendiente?).';
+            }
+            foreach ($methods as $method) {
+                $code = (string) $method['code'];
+                $isActive = filter_var($method['is_active'], FILTER_VALIDATE_BOOLEAN);
+                $methodEnabled = YooKassaProductionGate::flag($method['configuration'] ?? null);
+                $accounts = (int) $db->createCommand(
+                    'SELECT COUNT(*) FROM {{%funding_account_methods}} fam
+                     INNER JOIN {{%platform_funding_accounts}} a ON a.id = fam.funding_account_id
+                     INNER JOIN {{%funding_payment_methods}} m ON m.code = fam.payment_method_code
+                     WHERE fam.payment_method_code = :code AND a.status = :status
+                       AND a.environment = :environment AND a.account_holder_name = :holder
+                       AND a.currency_code = m.currency_code AND a.country_id = m.country_id
+                       AND (a.valid_from IS NULL OR a.valid_from <= CURRENT_TIMESTAMP)
+                       AND (a.valid_until IS NULL OR a.valid_until > CURRENT_TIMESTAMP)',
+                    [':code' => $code, ':status' => 'active', ':environment' => $environment, ':holder' => 'SEDERG_PAY']
+                )->queryScalar();
+                $this->stdout(sprintf(
+                    "  método %-18s active=%s production_enabled=%s cuentas_activas=%d\n",
+                    $code,
+                    $isActive ? 'true' : 'false',
+                    $methodEnabled ? 'true' : 'false',
+                    $accounts
+                ));
+                if ($isActive && $accounts < 1) {
+                    $problems[] = 'El método ' . $code . ' está activo pero no tiene cuenta receptora activa en "' . $environment . '"; no se mostrará a los usuarios.';
+                }
+                if ($isActive && $environment === 'production' && !$methodEnabled) {
+                    $problems[] = 'El método ' . $code . ' está activo en producción sin configuration.production_enabled=true.';
+                }
+            }
+        }
+
+        $trustedProxies = trim((string) getenv('SEDERG_TRUSTED_PROXIES'));
+        $ipCheck = trim((string) (getenv(YooKassaConfig::ENV_WEBHOOK_IP_CHECK) ?: 'enforce'));
+        $this->stdout('  proxies      : ' . ($trustedProxies !== '' ? $trustedProxies : 'AUSENTE') . "\n");
+        $this->stdout('  webhook IP   : ' . $ipCheck . "\n");
+        if ($trustedProxies === '') {
+            $warnings[] = 'SEDERG_TRUSTED_PROXIES está vacío: detrás de Caddy el webhook verá la IP del proxy y será rechazado (403).';
+        }
+
+        if ($probe && $environment !== null && $shopId !== '' && $secretKey !== '') {
+            try {
+                $client = new YooKassaClient(YooKassaConfig::fromEnv());
+                try {
+                    $client->getPayment('00000000-0000-0000-0000-000000000000');
+                    $this->stdout("  credenciales : aceptadas (respuesta inesperada)\n");
+                } catch (\app\Infrastructure\Payment\YooKassa\YooKassaApiException $exception) {
+                    if (in_array($exception->httpStatus, [401, 403], true)) {
+                        $problems[] = 'YooKassa rechazó las credenciales (HTTP ' . $exception->httpStatus . ').';
+                    } else {
+                        $this->stdout('  credenciales : aceptadas (HTTP ' . $exception->httpStatus . " al consultar un pago inexistente)\n");
+                    }
+                }
+            } catch (YooKassaTransientException $exception) {
+                $warnings[] = 'No se pudo contactar con YooKassa: ' . $exception->getMessage();
+            } catch (DomainException $exception) {
+                $problems[] = $exception->getMessage();
+            }
+        }
+
+        foreach ($warnings as $warning) {
+            $this->stdout('[aviso] ' . $warning . "\n");
+        }
+        foreach ($problems as $problem) {
+            $this->stderr('[problema] ' . $problem . "\n");
+        }
+
+        if ($problems !== []) {
+            $this->stderr('Resultado: FALLO (' . count($problems) . " problema(s))\n");
+
+            return ExitCode::UNSPECIFIED_ERROR;
+        }
+
+        $this->stdout("Resultado: OK\n");
+
+        return ExitCode::OK;
     }
 }

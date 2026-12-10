@@ -48,10 +48,27 @@ final class YooKassaConfig
         return new self(
             trim((string) getenv(self::ENV_SHOP_ID)),
             trim((string) getenv(self::ENV_SECRET_KEY)),
-            strtolower(trim((string) (getenv(self::ENV_ENVIRONMENT) ?: 'sandbox'))),
+            self::environmentFromEnv(),
             rtrim(trim((string) (getenv(self::ENV_API_BASE) ?: 'https://api.yookassa.ru/v3')), '/'),
             trim((string) getenv(self::ENV_RETURN_URL))
         );
+    }
+
+    /**
+     * Entorno operativo del proceso, independiente de que existan credenciales.
+     *
+     * Se usa también para decidir qué cuentas/conexiones son visibles antes de
+     * construir el cliente HTTP. Debe coincidir con el entorno que usará el
+     * proveedor; de lo contrario el catálogo y la creación del pago discrepan.
+     */
+    public static function environmentFromEnv(): string
+    {
+        $environment = strtolower(trim((string) (getenv(self::ENV_ENVIRONMENT) ?: 'sandbox')));
+        if (!in_array($environment, ['sandbox', 'production'], true)) {
+            throw new DomainException('YOOKASSA_ENVIRONMENT must be "sandbox" or "production"');
+        }
+
+        return $environment;
     }
 
     public function isProduction(): bool
