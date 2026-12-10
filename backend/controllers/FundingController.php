@@ -61,7 +61,7 @@ final class FundingController extends Controller
         // cuya cuenta activa pertenece a otro entorno y el depósito fallaría.
         $yookassaEnvironment = YooKassaConfig::environmentFromEnv();
         $rows = Yii::$app->db->createCommand(
-            'SELECT m.code,m.name,m.method_type,m.provider_code,m.supports_dynamic_qr,m.requires_reference
+            'SELECT m.code,m.name,m.method_type,m.provider_code,m.supports_dynamic_qr,m.requires_reference,m.configuration
              FROM {{%funding_payment_methods}} m
              INNER JOIN {{%countries}} c ON c.id=m.country_id
              WHERE c.iso2=:country AND m.is_active = TRUE
@@ -77,7 +77,23 @@ final class FundingController extends Controller
              ORDER BY m.name',
             [':country' => $country, ':active' => 'active', ':yookassa_environment' => $yookassaEnvironment, ':holder' => 'SEDERG_PAY']
         )->queryAll();
-        return ['methods' => $rows, 'environment' => $yookassaEnvironment];
+        // Un método YooKassa sin production_enabled=true se rechazaría al crear
+        // el pago; ocultarlo evita que el usuario elija algo que va a fallar.
+        $methods = [];
+        foreach ($rows as $row) {
+            if ((string) ($row['provider_code'] ?? '') === 'yookassa') {
+                try {
+                    YooKassaProductionGate::assertMethodAllowed($yookassaEnvironment, $row['configuration'] ?? null);
+                } catch (DomainException $exception) {
+                    Yii::warning('Se oculta el método YooKassa ' . $row['code'] . ': ' . $exception->getMessage(), __METHOD__);
+                    continue;
+                }
+            }
+            unset($row['configuration']);
+            $methods[] = $row;
+        }
+
+        return ['methods' => $methods, 'environment' => $yookassaEnvironment];
     }
 
     public function actionAdminMethods(): array

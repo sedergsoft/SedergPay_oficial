@@ -232,7 +232,9 @@ final class PaymentsController extends Controller
             )->queryOne();
             if ($connection === false) {
                 $problems[] = 'No existe una conexión YooKassa para el entorno "' . $environment . '".';
+                $connectionId = null;
             } else {
+                $connectionId = (int) $connection['id'];
                 $active = (string) $connection['status'] === 'active';
                 $enabled = YooKassaProductionGate::flag($connection['configuration'] ?? null);
                 $this->stdout(sprintf(
@@ -246,6 +248,57 @@ final class PaymentsController extends Controller
                 }
                 if ($environment === 'production' && !$enabled) {
                     $problems[] = 'La conexión de producción no tiene configuration.production_enabled=true.';
+                }
+            }
+
+            // El webhook confirma el depósito y, en la misma transacción, asienta
+            // la recepción de fondos. Si falta una cuenta contable, el asiento
+            // falla, se revierte la confirmación y el pago queda pendiente.
+            $requiredAccounts = [
+                'accounting-cash-rub',
+                'accounting-commission-rub',
+                'accounting-clearing-rub',
+            ];
+            $existingAccounts = $db->createCommand(
+                'SELECT code FROM {{%ledger_accounts}} WHERE status = :status AND code LIKE :prefix',
+                [':status' => 'active', ':prefix' => 'accounting-%']
+            )->queryColumn();
+            $missingAccounts = array_values(array_diff($requiredAccounts, array_map('strval', $existingAccounts)));
+            if ($missingAccounts !== []) {
+                $problems[] = 'Faltan cuentas contables que el webhook necesita: ' . implode(', ', $missingAccounts)
+                    . '. La confirmación del pago se revertirá hasta que existan.';
+            }
+
+            if ($connectionId !== null) {
+                $pending = $db->createCommand(
+                    "SELECT COUNT(*) FROM {{%deposit_requests}}
+                     WHERE bank_connection_id = :id AND status = 'pending'
+                       AND created_at < CURRENT_TIMESTAMP - INTERVAL '30 minutes'",
+                    [':id' => $connectionId]
+                )->queryScalar();
+                $this->stdout('  pendientes   : ' . (int) $pending . " (más de 30 min)\n");
+                if ((int) $pending > 0) {
+                    $warnings[] = 'Hay ' . (int) $pending . ' depósito(s) pendientes de más de 30 min; revisa los eventos fallidos y el cron payments/sync-yookassa.';
+                }
+
+                $events = $db->createCommand(
+                    "SELECT event_type, processing_status, verification_result, last_error, received_at
+                     FROM {{%bank_webhook_events}}
+                     WHERE bank_connection_id = :id AND processing_status <> 'processed'
+                     ORDER BY received_at DESC LIMIT 5",
+                    [':id' => $connectionId]
+                )->queryAll();
+                if ($events !== []) {
+                    $this->stdout("  últimos eventos no procesados:\n");
+                }
+                foreach ($events as $event) {
+                    $this->stdout(sprintf(
+                        "    %s %s/%s%s\n",
+                        (string) $event['received_at'],
+                        (string) $event['event_type'],
+                        (string) $event['processing_status'],
+                        $event['last_error'] ? ' — ' . substr((string) $event['last_error'], 0, 200) : ''
+                    ));
                 }
             }
 

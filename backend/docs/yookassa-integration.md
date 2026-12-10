@@ -385,7 +385,7 @@ Para un negocio de remesas con márgenes de 2–5%, **cobrar con tarjeta al 4,3�
 4. En la tienda de prueba, activar manualmente `ru_yookassa_card` (tarjeta `5555 5555 5555 4444`) o `ru_yookassa_sbp` si el sandbox ya soporta СБП. Los métodos se siembran con `is_active=false` y `production_enabled=false`.
 5. Instalar el cron de conciliación y verificar `yii payments/sync-yookassa`.
 6. Ejecutar el smoke test de conciliación dentro del contenedor: `docker compose exec -T backend php tests/integration/yookassa_webhook_smoke.php`. No deja datos (todo se revierte). En CI se ejecuta automáticamente en el job `postgres-integration`.
-7. Diagnóstico operativo (solo lectura): `docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php yii payments/check-yookassa --probe=1`. Verifica entorno, presencia de credenciales (sin exponerlas), conexión, cuentas receptoras y métodos activos, y con `--probe` valida las credenciales contra la API. Debe terminar con `Resultado: OK`.
+7. Diagnóstico operativo (solo lectura): `docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T backend php yii payments/check-yookassa --probe=1`. Verifica entorno, presencia de credenciales (sin exponerlas), conexión, cuentas receptoras, métodos activos, cuentas contables que necesita el webhook, depósitos pendientes y últimos eventos fallidos; con `--probe` valida las credenciales contra la API. Debe terminar con `Resultado: OK`.
 
 ### 12.4 Límites de esta fase
 
