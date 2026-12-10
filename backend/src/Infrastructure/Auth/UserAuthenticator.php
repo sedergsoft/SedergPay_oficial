@@ -277,6 +277,8 @@ final class UserAuthenticator
         }
 
         try {
+            // Small tolerance for clock skew between this server and the IdP.
+            JWT::$leeway = 60;
             if ($jwksUri !== '') {
                 $keySet = $this->resolveJwksKeySet($jwksUri, $algorithm, false);
                 $kid = $header['kid'] ?? null;
@@ -295,7 +297,15 @@ final class UserAuthenticator
             } else {
                 $decoded = JWT::decode($token, new Key($publicKey, $algorithm));
             }
+        } catch (ForbiddenHttpException $exception) {
+            // Preserve specific diagnostics (missing kid, unknown key, JWKS fetch/parse).
+            throw $exception;
         } catch (\Throwable $exception) {
+            Yii::warning([
+                'event' => 'oidc_token_validation_failed',
+                'exception' => get_class($exception),
+                'detail' => $exception->getMessage(),
+            ], __METHOD__);
             throw new ForbiddenHttpException('OIDC token signature or time validation failed', 0, $exception);
         }
 

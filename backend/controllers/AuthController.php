@@ -801,7 +801,17 @@ final class AuthController extends Controller
         }
 
         $auth = new UserAuthenticator(Yii::$app->db);
-        $claims = $auth->verifyToken($idToken !== '' ? $idToken : $accessToken);
+        try {
+            $claims = $auth->verifyToken($idToken !== '' ? $idToken : $accessToken);
+        } catch (ForbiddenHttpException $e) {
+            Yii::warning([
+                'event' => 'oidc_callback_token_rejected',
+                'reason' => $e->getMessage(),
+            ], __METHOD__);
+            Yii::$app->response->format = Response::FORMAT_RAW;
+            Yii::$app->response->redirect($appUrl . '/?auth_error=oidc_token');
+            return;
+        }
         if (($claims['nonce'] ?? null) !== $data['nonce']) {
             Yii::$app->response->format = Response::FORMAT_RAW;
             Yii::$app->response->redirect($appUrl . '/?auth_error=oidc_nonce');
