@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace app\commands;
 
+use app\Infrastructure\Payment\PaymentIntentService;
 use app\Infrastructure\Payment\YooKassa\YooKassaClient;
 use app\Infrastructure\Payment\YooKassa\YooKassaConfig;
 use app\Infrastructure\Payment\YooKassa\YooKassaProductionGate;
@@ -22,6 +23,47 @@ use yii\console\ExitCode;
  */
 final class PaymentsController extends Controller
 {
+    /**
+     * Retira los intentos de pago cuya fecha límite ya pasó.
+     *
+     * Uso: yii payments/expire
+     */
+    public function actionExpire(): int
+    {
+        $expired = (new PaymentIntentService(Yii::$app->db))->expireStale();
+        $this->stdout("Expired {$expired} payment intent(s)." . PHP_EOL);
+
+        return ExitCode::OK;
+    }
+
+    /**
+     * Resumen del estado de los intentos de pago.
+     *
+     * Uso: yii payments/status
+     */
+    public function actionStatus(): int
+    {
+        $db = Yii::$app->db;
+        $rows = $db->createCommand(
+            'SELECT status, COUNT(*) AS total FROM {{%deposit_requests}} GROUP BY status ORDER BY status'
+        )->queryAll();
+        $pending = (int) $db->createCommand(
+            "SELECT COUNT(*) FROM {{%deposit_requests}}
+             WHERE status='pending' AND expires_at IS NOT NULL AND expires_at<=CURRENT_TIMESTAMP"
+        )->queryScalar();
+
+        $this->stdout('Payment intents' . PHP_EOL);
+        if ($rows === []) {
+            $this->stdout('  (none)' . PHP_EOL);
+        }
+        foreach ($rows as $row) {
+            $this->stdout('  ' . str_pad((string) $row['status'], 12) . $row['total'] . PHP_EOL);
+        }
+        $this->stdout('  pending past deadline: ' . $pending . PHP_EOL);
+
+        return ExitCode::OK;
+    }
+
     /**
      * Sincroniza los depósitos YooKassa pendientes de las últimas 48 horas.
      *
