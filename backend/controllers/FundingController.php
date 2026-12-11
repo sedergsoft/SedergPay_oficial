@@ -79,9 +79,41 @@ final class FundingController extends Controller
         )->queryAll();
         // Un método YooKassa sin production_enabled=true se rechazaría al crear
         // el pago; ocultarlo evita que el usuario elija algo que va a fallar.
+        // Lo mismo aplica si faltan credenciales o no hay conexión activa: antes
+        // se listaba el método y el 503 aparecía después de elegirlo.
+        $yookassaError = null;
+        $hasYooKassa = false;
+        foreach ($rows as $row) {
+            if ((string) ($row['provider_code'] ?? '') === 'yookassa') {
+                $hasYooKassa = true;
+                break;
+            }
+        }
+        if ($hasYooKassa) {
+            try {
+                $yookassaConfig = YooKassaConfig::fromEnv();
+                $connectionId = Yii::$app->db->createCommand(
+                    "SELECT id FROM {{%bank_connections}}
+                     WHERE bank_code = 'yookassa' AND environment = :environment AND status = 'active'
+                     ORDER BY id DESC LIMIT 1",
+                    [':environment' => $yookassaConfig->environment]
+                )->queryScalar();
+                if ($connectionId === false) {
+                    $yookassaError = 'no hay conexión YooKassa activa para el entorno ' . $yookassaConfig->environment;
+                }
+            } catch (DomainException $exception) {
+                $yookassaError = $exception->getMessage();
+            }
+            if ($yookassaError !== null) {
+                Yii::warning('Se ocultan los métodos YooKassa del catálogo: ' . $yookassaError, __METHOD__);
+            }
+        }
         $methods = [];
         foreach ($rows as $row) {
             if ((string) ($row['provider_code'] ?? '') === 'yookassa') {
+                if ($yookassaError !== null) {
+                    continue;
+                }
                 try {
                     YooKassaProductionGate::assertMethodAllowed($yookassaEnvironment, $row['configuration'] ?? null);
                 } catch (DomainException $exception) {
@@ -608,7 +640,12 @@ final class FundingController extends Controller
             try {
                 YooKassaConfig::fromEnv();
             } catch (\DomainException $exception) {
-                Yii::error('YooKassa deposit requested but the gateway is not configured: ' . $exception->getMessage(), __METHOD__);
+                $problems = YooKassaConfig::configurationProblems();
+                Yii::error(
+                    'YooKassa deposit requested but the gateway is not configured: '
+                    . ($problems === [] ? $exception->getMessage() : implode('; ', $problems)),
+                    __METHOD__
+                );
                 throw new HttpException(
                     503,
                     'La pasarela YooKassa no está configurada en el servidor. Contacta al administrador.',

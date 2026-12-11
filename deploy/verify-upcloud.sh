@@ -45,4 +45,21 @@ else
   echo "       (los dominios gratuitos tipo sslip.io filtran algunos origenes)." >&2
 fi
 
+echo ""
+echo "=== 4. Diagnóstico YooKassa (solo si el entorno es production) ==="
+if grep -Eq '^YOOKASSA_ENVIRONMENT=production' .env 2>/dev/null; then
+  # Falla el despliegue si el catálogo anuncia YooKassa pero faltan
+  # credenciales, la conexión no está activa o la clave es de prueba sin
+  # escape. Es el chequeo que evita el 503 descubierto después de elegir el
+  # método de pago.
+  if "${COMPOSE[@]}" exec -T backend php yii payments/check-yookassa --probe=1; then
+    echo "YooKassa OK"
+  else
+    echo "ERROR: la configuración de YooKassa en producción no es válida (ver arriba)." >&2
+    exit 1
+  fi
+else
+  echo "Omitido: YOOKASSA_ENVIRONMENT no es production."
+fi
+
 exit 0

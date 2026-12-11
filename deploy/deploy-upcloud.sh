@@ -63,6 +63,14 @@ if grep -Eq '^YOOKASSA_ENVIRONMENT=production' .env; then
     printf 'Faltan variables obligatorias para YooKassa producción: %s\n' "${yk_missing[*]}" >&2
     exit 1
   fi
+  # Una clave test_ no mueve dinero real. Si se va a operar anunciando
+  # producción, exigir el escape explícito o una clave live.
+  if grep -Eq '^YOOKASSA_SECRET_KEY=test_' .env \
+    && ! grep -Eqi '^YOOKASSA_ALLOW_TEST_KEYS=(1|true|yes|on)' .env; then
+    echo "YOOKASSA_SECRET_KEY es una clave test_ con YOOKASSA_ENVIRONMENT=production." >&2
+    echo "Usa la clave real o define YOOKASSA_ALLOW_TEST_KEYS=1 para una fase de prueba controlada." >&2
+    exit 1
+  fi
   # El bypass del webhook solo existe si además se desactiva explícitamente la
   # allowlist. Con IP check enforzado, development no habilita cobros falsos.
   if grep -Eq '^SEDERG_AUTH_MODE=development' .env && ! grep -Eq '^YOOKASSA_WEBHOOK_IP_CHECK=enforce' .env; then

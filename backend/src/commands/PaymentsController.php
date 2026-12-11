@@ -205,12 +205,30 @@ final class PaymentsController extends Controller
         $this->stdout("Diagnóstico YooKassa (solo lectura)\n");
         $this->stdout('  entorno      : ' . ($environment ?? 'INVÁLIDO') . "\n");
         $this->stdout('  shop id      : ' . ($shopId !== '' ? 'presente' : 'AUSENTE') . "\n");
-        $this->stdout('  secret key   : ' . ($secretKey !== '' ? 'presente' : 'AUSENTE') . "\n");
+        $secretLabel = $secretKey === '' ? 'AUSENTE' : 'presente';
+        if ($secretKey !== '' && YooKassaConfig::usesTestSecretKey()) {
+            $secretLabel .= ' (clave test_)';
+        }
+        $this->stdout('  secret key   : ' . $secretLabel . "\n");
         $this->stdout('  api base     : ' . $apiBase . "\n");
         $this->stdout('  return url   : ' . ($returnUrl !== '' ? $returnUrl : 'AUSENTE') . "\n");
 
         if ($shopId === '' || $secretKey === '') {
             $problems[] = 'Faltan YOOKASSA_SHOP_ID/YOOKASSA_SECRET_KEY en el entorno del backend.';
+        }
+        // Una clave test_ en producción no mueve dinero real: el catálogo no
+        // debe presentarla como cobro productivo salvo escape explícito.
+        if (
+            $environment === 'production'
+            && $secretKey !== ''
+            && YooKassaConfig::usesTestSecretKey()
+        ) {
+            if (YooKassaConfig::allowsTestKeysInProduction()) {
+                $warnings[] = 'Producción usa una clave test_ (YOOKASSA_ALLOW_TEST_KEYS=1): los pagos no mueven dinero real.';
+            } else {
+                $problems[] = 'YOOKASSA_SECRET_KEY es una clave test_ con YOOKASSA_ENVIRONMENT=production; '
+                    . 'usa la clave real o define YOOKASSA_ALLOW_TEST_KEYS=1 para una fase de prueba controlada.';
+            }
         }
         if ($returnUrl === '') {
             $problems[] = 'YOOKASSA_RETURN_URL está vacío: los pagos con redirección no pueden crearse.';

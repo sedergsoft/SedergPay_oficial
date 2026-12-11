@@ -406,7 +406,8 @@ El código ya tiene las barreras; falta ejecutar estos pasos en el entorno real.
    - `YOOKASSA_RETURN_URL` → raíz HTTPS del SPA (`https://sedergsoft.github.io/SedergPay_oficial/`), nunca el dominio de la API: Caddy respondería JSON y el usuario vería la respuesta cruda. El backend añade automáticamente `?yookassa_return=1&deposit=<uuid>`; el SPA consume `GET /api/v1/payments/yookassa/return/{uuid}` y muestra solo el aviso de éxito.
    - `SEDERG_TRUSTED_PROXIES=172.16.0.0/12` (o el CIDR real de la red Docker donde corre Caddy); sin esto el webhook verá la IP del proxy y será rechazado.
    - `SEDERG_AUTH_MODE=production`, `YOOKASSA_WEBHOOK_IP_CHECK=enforce`.
-   `docker-compose.yml` ya propaga todas estas variables al contenedor del backend. El script de deploy falla antes de desplegar si falta alguna con `YOOKASSA_ENVIRONMENT=production`.
+   `docker-compose.yml` ya propaga todas estas variables al contenedor del backend. El script de deploy falla antes de desplegar si falta alguna con `YOOKASSA_ENVIRONMENT=production`, y `deploy/verify-upcloud.sh` ejecuta `php yii payments/check-yookassa --probe=1` después del despliegue, fallando si el diagnóstico reporta problemas.
+   - `YOOKASSA_ALLOW_TEST_KEYS=1` **solo** si aún se valida con una tienda `test_`; sin este escape, producción rechaza la clave de prueba (y el deploy falla). Quitarlo al pasar a la clave real.
 3. **Migración**: desplegar a `main` (el workflow de deploy aplica migraciones) o ejecutar `php yii migrate` manualmente. La migración siembra la conexión de producción y los métodos, todos inactivos.
 4. **Activación controlada en el back-office** (requiere admin autenticado):
    - Listar conexiones con `GET /api/v1/admin/bank-connections` y activar la de producción con
@@ -429,7 +430,7 @@ El código ya tiene las barreras; falta ejecutar estos pasos en el entorno real.
 Se ejecutaron los pasos 1-4 y 6 del checklist anterior en el servidor UpCloud usando el **`shopId` real de la tienda de prueba** y una **clave `test_`** (no mueve dinero real):
 
 - `.env` del servidor respaldado en `~/sederg-pay/.env.bak-yookassa-20261123-104704` (y copias adicionales antes de cada rotación). El secreto **nunca se guarda en el repositorio**.
-- Valores activos: `YOOKASSA_SHOP_ID=1540253`, `YOOKASSA_SECRET_KEY` = clave temporal `test_…` del usuario (rotación pendiente), `YOOKASSA_ENVIRONMENT=production`, `YOOKASSA_API_BASE=https://api.yookassa.ru/v3`, `YOOKASSA_RETURN_URL=https://sedergsoft.github.io/SedergPay_oficial/`, `YOOKASSA_WEBHOOK_IP_CHECK=enforce`, `SEDERG_TRUSTED_PROXIES=172.16.0.0/12`.
+- Valores activos: `YOOKASSA_SHOP_ID=1540253`, `YOOKASSA_SECRET_KEY` = clave temporal `test_…` del usuario (rotación pendiente), `YOOKASSA_ENVIRONMENT=production`, `YOOKASSA_API_BASE=https://api.yookassa.ru/v3`, `YOOKASSA_RETURN_URL=https://sedergsoft.github.io/SedergPay_oficial/`, `YOOKASSA_WEBHOOK_IP_CHECK=enforce`, `YOOKASSA_ALLOW_TEST_KEYS=1` (necesario para aceptar la clave `test_` con entorno production), `SEDERG_TRUSTED_PROXIES=172.16.0.0/12`.
 - Conexión de producción (id 3) activa con `production_enabled=true`; cuenta receptora de producción activa.
 - `ru_yookassa_card` activo con `production_enabled=true`; `ru_yookassa_sbp` dejado **inactivo** a la espera de confirmación comercial.
 - Cron de conciliación instalado y verificado (cada 5 min).
@@ -440,7 +441,7 @@ Se ejecutaron los pasos 1-4 y 6 del checklist anterior en el servidor UpCloud us
 
 **Pendiente (requiere tu cuenta de YooKassa):**
 
-1. Reemplazar la clave `test_…` por la definitiva de producción en `.env` **y en el secret `DEPLOY_ENV` de GitHub** (si está configurado, un deploy posterior sobrescribe el `.env` del servidor). El `shopId=1540253` ya está instalado.
+1. Reemplazar la clave `test_…` por la definitiva de producción en `.env` **y en el secret `DEPLOY_ENV` de GitHub** (si está configurado, un deploy posterior sobrescribe el `.env` del servidor). El `shopId=1540253` ya está instalado. Mientras siga la clave `test_`, mantener `YOOKASSA_ALLOW_TEST_KEYS=1`; al instalar la clave real, eliminar ambas.
 2. Si el dominio definitivo del SPA cambia, actualizar `YOOKASSA_RETURN_URL` en `.env` y en el secret `DEPLOY_ENV` de GitHub. Confirmar además el CIDR real de `SEDERG_TRUSTED_PROXIES` (el actual `172.16.0.0/12` cubre la red interna de Docker).
 3. Hacer una transacción pequeña real con la tienda de producción y verificar webhook → `confirmed` → `compliance_review` → asiento; después activar СБП.
 

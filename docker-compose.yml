@@ -61,6 +61,8 @@ services:
       YOOKASSA_API_BASE: ${YOOKASSA_API_BASE:-https://api.yookassa.ru/v3}
       YOOKASSA_RETURN_URL: ${YOOKASSA_RETURN_URL:-}
       YOOKASSA_WEBHOOK_IP_CHECK: ${YOOKASSA_WEBHOOK_IP_CHECK:-enforce}
+      # Escape solo para validar con una tienda test_ mientras no haya clave real.
+      YOOKASSA_ALLOW_TEST_KEYS: ${YOOKASSA_ALLOW_TEST_KEYS:-}
       # Redes de proxies de las que se aceptan X-Forwarded-* (para el allowlist).
       SEDERG_TRUSTED_PROXIES: ${SEDERG_TRUSTED_PROXIES:-}
       SEDERG_REDIS_HOST: ${SEDERG_REDIS_HOST:-}
