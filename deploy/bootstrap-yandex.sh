@@ -50,8 +50,13 @@ if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
     SOURCE_KEYS="${source_home}/.ssh/authorized_keys"
   fi
 fi
-if [[ -z "${SOURCE_KEYS}" && -s /root/.ssh/authorized_keys ]]; then
-  SOURCE_KEYS="/root/.ssh/authorized_keys"
+if [[ -z "${SOURCE_KEYS}" ]]; then
+  for candidate in /root/.ssh/authorized_keys /home/yc-user/.ssh/authorized_keys /home/ubuntu/.ssh/authorized_keys; do
+    if [[ -s "${candidate}" ]]; then
+      SOURCE_KEYS="${candidate}"
+      break
+    fi
+  done
 fi
 if [[ -n "${SOURCE_KEYS}" ]]; then
   install -d -m 700 -o "${DEPLOY_USER}" -g "${DEPLOY_USER}" "/home/${DEPLOY_USER}/.ssh"
