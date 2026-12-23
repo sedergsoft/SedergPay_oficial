@@ -1,0 +1,138 @@
+name: Deploy backend to Yandex Cloud
+
+on:
+  push:
+    branches: [deploy/yandex-cloud]
+    paths:
+      - 'backend/**'
+      - 'docker-compose*.yml'
+      - 'deploy/**'
+      - '.github/workflows/deploy-yandex.yml'
+  workflow_dispatch:
+    inputs:
+      full_rebuild:
+        description: 'Reconstruir la imagen del backend sin caché'
+        type: boolean
+        default: false
+      skip_migrations:
+        description: 'Omitir las migraciones (solo si ya están aplicadas)'
+        type: boolean
+        default: false
+      restore_env:
+        description: 'Restaurar .env desde el secret YANDEX_DEPLOY_ENV'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yandex-vm-deploy
+  cancel-in-progress: false
+
+jobs:
+  security-gate:
+    name: Security gate before deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Check public deployment auth defaults
+        run: bash scripts/check-deploy-security.sh
+
+  backend:
+    name: Desplegar backend en Yandex Cloud
+    needs: security-gate
+    if: ${{ vars.YANDEX_VM_DEPLOY == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: sederg-yandex
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Preparar acceso SSH
+        env:
+          SSH_KEY: ${{ secrets.YANDEX_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.YANDEX_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::error::Faltan los secrets YANDEX_DEPLOY_SSH_KEY o YANDEX_DEPLOY_KNOWN_HOSTS."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Comprobar conectividad con el servidor
+        env:
+          DEPLOY_HOST: ${{ secrets.YANDEX_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.YANDEX_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            'echo "Servidor: $(hostname)"; docker --version; docker compose version; free -m | head -2'
+
+      - name: Sincronizar código (rsync incremental)
+        env:
+          DEPLOY_HOST: ${{ secrets.YANDEX_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.YANDEX_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          rsync -az --delete \
+            --exclude '.git/' \
+            --exclude '.github/' \
+            --exclude 'frontend/node_modules/' \
+            --exclude 'frontend/dist/' \
+            --exclude 'backend/vendor/' \
+            --exclude 'backend/runtime/' \
+            --exclude 'docs/' \
+            --exclude '*.docx' \
+            --exclude '.env' \
+            --exclude '*.log' \
+            -e "ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes" \
+            ./ "$DEPLOY_USER@$DEPLOY_HOST:~/sederg-pay/"
+
+      - name: Restaurar .env (opcional)
+        if: ${{ inputs.restore_env == true }}
+        env:
+          DEPLOY_HOST: ${{ secrets.YANDEX_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.YANDEX_DEPLOY_USER }}
+          DEPLOY_ENV: ${{ secrets.YANDEX_DEPLOY_ENV }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DEPLOY_ENV" ]; then
+            echo "::notice::YANDEX_DEPLOY_ENV vacío: se conserva el .env del servidor."
+            exit 0
+          fi
+          printf '%s\n' "$DEPLOY_ENV" | ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" 'umask 077; cat > ~/sederg-pay/.env; chmod 600 ~/sederg-pay/.env; echo ".env restaurado"'
+
+      - name: Desplegar en el servidor
+        env:
+          DEPLOY_HOST: ${{ secrets.YANDEX_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.YANDEX_DEPLOY_USER }}
+          FULL_REBUILD: ${{ inputs.full_rebuild }}
+          SKIP_MIGRATIONS: ${{ inputs.skip_migrations }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd ~/sederg-pay && bash deploy/deploy-yandex.sh --full-rebuild=${FULL_REBUILD:-false} --skip-migrations=${SKIP_MIGRATIONS:-false}"
+
+      - name: Verificar la API
+        env:
+          DEPLOY_HOST: ${{ secrets.YANDEX_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.YANDEX_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd ~/sederg-pay && bash deploy/verify-yandex.sh"

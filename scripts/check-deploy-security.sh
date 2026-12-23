@@ -20,7 +20,7 @@ fi
 
 # Public deployments must never enable the development identity header,
 # including hybrid mode: it would allow public_id-as-identity authentication.
-if grep -n "SEDERG_ALLOW_DEV_HEADER_AUTH=1" .github/workflows/*.yml deploy/upcloud.env.example deploy/NORTHFLANK.md 2>/dev/null | grep -q .; then
+if grep -n "SEDERG_ALLOW_DEV_HEADER_AUTH=1" .github/workflows/*.yml deploy/upcloud.env.example deploy/yandex.env.example deploy/NORTHFLANK.md 2>/dev/null | grep -q .; then
   echo "ERROR: public deployment configuration contains SEDERG_ALLOW_DEV_HEADER_AUTH=1"
   fail=1
 fi
@@ -53,19 +53,21 @@ if ! grep -q 'user: "10001:10001"' docker-compose.production.yml; then
   fail=1
 fi
 
-# UpCloud env example should document trusted proxies and public deployment flags
-if ! grep -q '^SEDERG_TRUSTED_PROXIES=' deploy/upcloud.env.example; then
-  echo "ERROR: deploy/upcloud.env.example missing SEDERG_TRUSTED_PROXIES"
-  fail=1
-fi
-if ! grep -q '^SEDERG_PUBLIC_DEPLOYMENT=' deploy/upcloud.env.example; then
-  echo "ERROR: deploy/upcloud.env.example missing SEDERG_PUBLIC_DEPLOYMENT"
-  fail=1
-fi
-if ! grep -q '^SEDERG_REDIS_HOST=' deploy/upcloud.env.example; then
-  echo "ERROR: deploy/upcloud.env.example missing SEDERG_REDIS_HOST"
-  fail=1
-fi
+for env_file in deploy/upcloud.env.example deploy/yandex.env.example; do
+  # Public deploy env examples should document trusted proxies, public deployment flags and Redis config
+  if ! grep -q '^SEDERG_TRUSTED_PROXIES=' "$env_file" 2>/dev/null; then
+    echo "ERROR: $env_file missing SEDERG_TRUSTED_PROXIES"
+    fail=1
+  fi
+  if ! grep -q '^SEDERG_PUBLIC_DEPLOYMENT=' "$env_file" 2>/dev/null; then
+    echo "ERROR: $env_file missing SEDERG_PUBLIC_DEPLOYMENT"
+    fail=1
+  fi
+  if ! grep -q '^SEDERG_REDIS_HOST=' "$env_file" 2>/dev/null; then
+    echo "ERROR: $env_file missing SEDERG_REDIS_HOST"
+    fail=1
+  fi
+done
 
 if [ "$fail" -ne 0 ]; then
   echo "Deploy security check failed."
