@@ -41,14 +41,25 @@ else
   echo "El usuario ${DEPLOY_USER} ya existe."
 fi
 
-# Reutiliza la clave SSH con la que entraste como root.
-if [[ -s /root/.ssh/authorized_keys ]]; then
+# Reutiliza la clave SSH del usuario con el que se invocó sudo (en Yandex
+# Cloud suele ser yc-user o ubuntu) o, si se entra como root, la de root.
+SOURCE_KEYS=""
+if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
+  source_home="$(getent passwd "${SUDO_USER}" | cut -d: -f6 || true)"
+  if [[ -n "${source_home}" && -s "${source_home}/.ssh/authorized_keys" ]]; then
+    SOURCE_KEYS="${source_home}/.ssh/authorized_keys"
+  fi
+fi
+if [[ -z "${SOURCE_KEYS}" && -s /root/.ssh/authorized_keys ]]; then
+  SOURCE_KEYS="/root/.ssh/authorized_keys"
+fi
+if [[ -n "${SOURCE_KEYS}" ]]; then
   install -d -m 700 -o "${DEPLOY_USER}" -g "${DEPLOY_USER}" "/home/${DEPLOY_USER}/.ssh"
   install -m 600 -o "${DEPLOY_USER}" -g "${DEPLOY_USER}" \
-    /root/.ssh/authorized_keys "/home/${DEPLOY_USER}/.ssh/authorized_keys"
-  echo "Clave SSH copiada a ${DEPLOY_USER}."
+    "${SOURCE_KEYS}" "/home/${DEPLOY_USER}/.ssh/authorized_keys"
+  echo "Clave SSH copiada desde ${SOURCE_KEYS} a ${DEPLOY_USER}."
 else
-  warn "No hay /root/.ssh/authorized_keys. Añade tu clave pública a /home/${DEPLOY_USER}/.ssh/authorized_keys antes de cerrar la sesión de root."
+  warn "No hay authorized_keys en root ni en ${SUDO_USER:-el usuario sudo}. Añade tu clave pública a /home/${DEPLOY_USER}/.ssh/authorized_keys antes de cerrar la sesión actual."
 fi
 
 log "Instalando Docker Engine + Compose plugin (repositorio oficial)"
