@@ -312,11 +312,37 @@ Si más adelante quieres volver a UpCloud, restaura `VITE_API_BASE_URL` a
   Let's Encrypt (también para `auth.51-250-3-14.sslip.io`); Caddy renueva
   automáticamente.
 - Activos y saludables: `caddy`, `frontend`, `backend`, `rate-updater`,
-  `postgres`, `redis`, `clamav`. `bash deploy/verify-yandex.sh` pasa.
-- Pendientes de configuración externa: servicio OIDC/Logto (mientras no esté
-  desplegado, `auth.<dominio>` no tiene upstream), Brevo para correo
-  transaccional, YooKassa en modo producción y allowlist de webhooks,
-  `VITE_API_BASE_URL` del frontend y los secrets `YANDEX_DEPLOY_*` para el
-  workflow de GitHub Actions.
-- Limpieza realizada: contraseña temporal de `root` bloqueada, bucket de
-  bootstrap y snapshots temporales eliminados.
+  `postgres`, `redis`, `clamav`, `logto`. `bash deploy/verify-yandex.sh` pasa.
+- Logto 1.46.0 autoalojado: base de datos `logto` en PostgreSQL con rol
+  `CREATEROLE`, upstream `logto:3001` detrás de Caddy en
+  `https://auth.51-250-3-14.sslip.io`; discovery en
+  `/oidc/.well-known/openid-configuration` y JWKS ES384 en `/oidc/jwks`.
+  `deploy/deploy-yandex.sh` y `deploy/verify-yandex.sh` incluyen
+  `docker-compose.logto.yml`.
+- SSH en la VM: `ssh.service` activo con `/etc/tmpfiles.d/sshd.conf` para
+  recrear `/run/sshd` en cada arranque (sin ese directorio, `ssh.socket`
+  aceptaba el TCP pero `sshd` no llegaba a enviar el banner). El Security
+  Group permite TCP/22 solo con autenticación por clave (`fail2ban` activo)
+  para que los runners de GitHub Actions puedan desplegar; TCP/80 y TCP/443
+  abiertos.
+- GitHub Actions: variables `VITE_API_BASE_URL=https://51-250-3-14.sslip.io`,
+  `VITE_AUTH_MODE=hybrid`, `YANDEX_VM_DEPLOY=true`, y secrets
+  `YANDEX_DEPLOY_HOST`, `YANDEX_DEPLOY_USER`, `YANDEX_DEPLOY_SSH_KEY`,
+  `YANDEX_DEPLOY_KNOWN_HOSTS`. `YANDEX_DEPLOY_ENV` se deja vacío a
+  propósito: el workflow conserva el `.env` del servidor.
+- Pendientes que requieren credenciales o decisión externa:
+  1. **Logto / corte OIDC:** registrar la aplicación OIDC en el panel de
+     administración (accesible solo por túnel SSH a `127.0.0.1:3002`),
+     rellenar `SEDERG_OIDC_AUDIENCE`, `SEDERG_OIDC_CLIENT_ID` y
+     `SEDERG_OIDC_CLIENT_SECRET`, mapear `users.oidc_subject` de al menos un
+     admin (`bash deploy/oidc-cutover-preflight.sh`) y solo entonces pasar
+     `SEDERG_AUTH_MODE=production` / `VITE_AUTH_MODE=production`.
+  2. **Brevo:** configurar credenciales SMTP/API para correo transaccional.
+  3. **YooKassa:** credenciales `live`, `YOOKASSA_ENVIRONMENT=production` y
+     añadir `51.250.3.14` a la allowlist de webhooks.
+  4. **Dominio propio (opcional):** para no depender de `sslip.io` ni de la
+     IP, apuntar un dominio propio a `51.250.3.14` y actualizar los dominios
+     en `.env`, `/etc/hosts`, Caddy y `VITE_API_BASE_URL`.
+- Limpieza realizada: bucket de bootstrap, snapshots temporales, IP de
+  prueba y artefactos de diagnóstico eliminados; contraseña temporal de
+  `root` bloqueada al cerrar la sesión de recuperación.
