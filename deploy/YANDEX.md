@@ -138,6 +138,29 @@ dig +short 203-0-113-10.sslip.io
 > filtrados por el camino hacia `*.sslip.io`; por eso la verificación del
 > servidor es interna y la pública es informativa.
 
+> ⚠️ **Hallazgo medido en Yandex Cloud (2026-12-24):** las IPs estáticas
+> *reservadas de antemano* en `ru-central1-a` pueden perder paquetes entrantes
+> desde ciertos orígenes (solo ~40 % de los nodos de `check-host.net`
+> completaban la conexión TCP; los SYN de los demás nunca llegaban a `eth0`).
+> Let's Encrypt usa validación multiperspectiva y falla de forma sistemática
+> con `During secondary validation / Timeout during connect`. En cambio, una
+> IP asignada **automáticamente** por Yandex (rango distinto) respondió
+> **20/20** nodos y Caddy emitió ambos certificados en segundos. Si ACME falla
+> por timeouts de validación secundaria, comprueba primero la tasa de entrega
+> entrante desde varios vantage points (`check-host.net/check-tcp`) y, si el
+> problema es la IP, sustituye la NAT 1:1:
+>
+> ```bash
+> yc compute instance remove-one-to-one-nat <VM_ID> --network-interface-index 0
+> yc compute instance add-one-to-one-nat <VM_ID> --network-interface-index 0 --nat-ip-version ipv4
+> # Convertir la IP dinámica resultante en estática antes de reiniciar la VM:
+> yc vpc address update <ADDRESS_ID> --reserved --name sederg-pay-ip-active
+> ```
+>
+> Recuerda actualizar `API_DOMAIN`, `AUTH_DOMAIN`, `SEDERG_APP_URL` y
+> `SEDERG_CORS_ORIGINS` en `.env`, `/etc/hosts` y borrar
+> `sederg-pay_caddy_data` para forzar un certificado nuevo.
+
 ### Opción B — dominio propio o DuckDNS (recomendada para demo)
 
 Crea un registro `A` `api.tudominio.com` (y `auth.tudominio.com` si usas Logto)
@@ -274,3 +297,26 @@ Si más adelante quieres volver a UpCloud, restaura `VITE_API_BASE_URL` a
   anterior como `:rollback` y revierte si falla la salud.
 - Rollback de proveedor: el despliegue de UpCloud en `main` queda intacto;
   cambiar de vuelta solo requiere restaurar el puntero del frontend.
+
+---
+
+## 10. Estado del despliegue (24/12/2026)
+
+- VM `fhmb4fvkc9ij0jt6s23r` (Ubuntu 24.04, 2 vCPU / 4 GB / SSD 30 GB,
+  `ru-central1-a`, IP interna `10.128.0.30`), Security Group
+  `enpbhs77d1gh8u44n4bo`.
+- IP pública estática `51.250.3.14` (`sederg-pay-ip-active`,
+  `e9b9f5jus78039va12ju`), dominio `https://51-250-3-14.sslip.io`.
+- `https://51-250-3-14.sslip.io/health` responde
+  `{"status":"ok","service":"sederg-pay-api"}` con certificado válido de
+  Let's Encrypt (también para `auth.51-250-3-14.sslip.io`); Caddy renueva
+  automáticamente.
+- Activos y saludables: `caddy`, `frontend`, `backend`, `rate-updater`,
+  `postgres`, `redis`, `clamav`. `bash deploy/verify-yandex.sh` pasa.
+- Pendientes de configuración externa: servicio OIDC/Logto (mientras no esté
+  desplegado, `auth.<dominio>` no tiene upstream), Brevo para correo
+  transaccional, YooKassa en modo producción y allowlist de webhooks,
+  `VITE_API_BASE_URL` del frontend y los secrets `YANDEX_DEPLOY_*` para el
+  workflow de GitHub Actions.
+- Limpieza realizada: contraseña temporal de `root` bloqueada, bucket de
+  bootstrap y snapshots temporales eliminados.
