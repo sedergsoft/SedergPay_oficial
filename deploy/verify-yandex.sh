@@ -12,7 +12,7 @@
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
-COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.production.yml)
+COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.production.yml -f docker-compose.logto.yml)
 
 domain="$(grep -E '^API_DOMAIN=' .env 2>/dev/null | cut -d= -f2- | tr -d '"')"
 if [[ -z "${domain}" ]]; then

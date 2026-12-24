@@ -13,7 +13,7 @@
 # =============================================================================
 set -euo pipefail
 
-COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.production.yml)
+COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.production.yml -f docker-compose.logto.yml)
 FULL_REBUILD=false
 SKIP_MIGRATIONS=false
 PROJECT="$(basename "$(pwd)")"
