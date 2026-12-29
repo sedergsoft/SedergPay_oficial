@@ -146,8 +146,8 @@ else
   warn "Migraciones omitidas por parámetros del workflow."
 fi
 
-log "Arrancando API + Caddy + scheduler de tasas (con espera de salud)"
-"${COMPOSE[@]}" up -d --build --wait --wait-timeout 300 backend caddy rate-updater
+log "Arrancando API + frontend + Logto + Caddy + scheduler de tasas (con espera de salud)"
+"${COMPOSE[@]}" up -d --build --wait --wait-timeout 300 backend frontend logto caddy rate-updater
 
 log "Esperando /health en https://${domain}/health"
 for i in $(seq 1 "${HEALTH_RETRIES}"); do
