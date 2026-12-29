@@ -46,11 +46,10 @@ final class ExchangeRateService
         }
 
         $activeSource = $this->activeSourceForPair($baseCurrency, $quoteCurrency);
-        if ($activeSource === self::ADMIN_SOURCE) {
-            // La tasa administrativa gobierna la cotización, pero la fuente
-            // oficial debe seguir actualizándose para poder volver a ella.
-            $this->ensureOfficialFresh($baseCurrency, $quoteCurrency);
-        }
+        // La fuente oficial debe refrescarse aunque exista una fila vigente en BD:
+        // de lo contrario se devuelve indefinidamente la última tasa guardada si
+        // el actualizador periódico no está corriendo.
+        $this->ensureOfficialFresh($baseCurrency, $quoteCurrency);
         $direct = $activeSource === self::ADMIN_SOURCE
             ? $this->findEffective($baseCurrency, $quoteCurrency, self::ADMIN_SOURCE)
             : $this->findEffectiveOfficial($baseCurrency, $quoteCurrency);
