@@ -92,7 +92,7 @@ install_reconciliation_cron() {
   log "Cron de conciliación YooKassa instalado (cada 5 minutos)"
 }
 
-domain="$(grep -E '^API_DOMAIN=' .env | cut -d= -f2- | tr -d '"')"
+domain="$(grep -E '^API_DOMAIN=' .env | cut -d= -f2- | tr -d '"\r')"
 
 log "Actualizando imágenes base (postgres, clamav, caddy)"
 "${COMPOSE[@]}" pull postgres clamav caddy || warn "No se pudieron actualizar todas las imágenes base; se sigue con las locales."
@@ -134,8 +134,8 @@ log "Levantando infraestructura (PostgreSQL + ClamAV)"
 
 if [[ "${SKIP_MIGRATIONS}" != "true" ]]; then
   log "Aplicando migraciones"
-  MIGRATOR_USER="$(grep -E '^SEDERG_MIGRATOR_DB_USER=' .env | cut -d= -f2- | tr -d '"' || true)"
-  MIGRATOR_PASS="$(grep -E '^SEDERG_MIGRATOR_DB_PASSWORD=' .env | cut -d= -f2- | tr -d '"' || true)"
+  MIGRATOR_USER="$(grep -E '^SEDERG_MIGRATOR_DB_USER=' .env | cut -d= -f2- | tr -d '"\r' || true)"
+  MIGRATOR_PASS="$(grep -E '^SEDERG_MIGRATOR_DB_PASSWORD=' .env | cut -d= -f2- | tr -d '"\r' || true)"
   if [[ -n "${MIGRATOR_USER}" && -n "${MIGRATOR_PASS}" ]]; then
     "${COMPOSE[@]}" run --rm -e SEDERG_DB_USER="${MIGRATOR_USER}" -e SEDERG_DB_PASSWORD="${MIGRATOR_PASS}" backend php yii migrate --migrationPath=@app/migrations --interactive=0
   else
