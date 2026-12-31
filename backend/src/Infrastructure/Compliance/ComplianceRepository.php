@@ -29,7 +29,7 @@ final class ComplianceRepository
     public function findRemittance(string $publicId, int $userId): ?array
     {
         $row = $this->db->createCommand(
-            'SELECT id, status, compliance_status
+            'SELECT id, status, compliance_status, sender_user_id
              FROM {{%remittances}}
              WHERE public_id = :public_id AND sender_user_id = :user_id
              LIMIT 1',

@@ -8,6 +8,7 @@ use app\Infrastructure\Kyc\KycWebhookService;
 use app\Infrastructure\Kyc\Provider\BallerineConfig;
 use app\Infrastructure\Kyc\Provider\BallerineKycProvider;
 use app\Infrastructure\Kyc\Provider\StreamBallerineTransport;
+use app\Infrastructure\Security\RateLimiter;
 use Yii;
 use yii\filters\ContentNegotiator;
 use yii\web\Controller;
@@ -35,6 +36,8 @@ final class BallerineWebhookController extends Controller
 
     public function actionReceive(): array
     {
+        RateLimiter::enforce('webhook-ballerine', 120, 60);
+
         try {
             $config = BallerineConfig::fromEnvironment();
             $config->assertWebhookConfigured();

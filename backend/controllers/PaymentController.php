@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace app\controllers;
 
 use app\Infrastructure\Payment\SimulatedPaymentRepository;
+use app\Infrastructure\Remittance\RemittanceExpiryService;
 use app\Infrastructure\Auth\UserAuthenticator;
 use app\Infrastructure\Security\AuditLog;
 use Yii;
@@ -60,6 +61,14 @@ final class PaymentController extends Controller
         }
         if ($remittance['status'] !== 'awaiting_payment') {
             throw new UnprocessableEntityHttpException('Remittance is not awaiting payment');
+        }
+        $expiry = new RemittanceExpiryService(Yii::$app->db);
+        if ($expiry->isOverdue((string) $remittance['created_at'])) {
+            $expiry->cancelIfOverdue((int) $remittance['id']);
+            throw new UnprocessableEntityHttpException(sprintf(
+                'La remesa fue cancelada automáticamente porque no se recibió el depósito dentro de las %d horas de la ventana de pago.',
+                $expiry->windowHours()
+            ));
         }
 
         $depositId = $this->generateUuid();

@@ -52,11 +52,11 @@ function authHeaders(userId?: string): Record<string, string> {
     // Never send public_id as an authentication header.
     return {};
   }
+  // Production OIDC uses the HttpOnly BFF session cookie (sederg_access_token)
+  // set by /api/v1/auth/oidc/callback; the SPA never has access to that token.
+  // Only attach a Bearer header when a host integration injected one explicitly.
   const token = readAccessToken();
-  if (!token) {
-    throw new Error('Inicia sesión con el proveedor de identidad para continuar');
-  }
-  return { Authorization: `Bearer ${token}` };
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 export type UserProfile = { public_id: string; email: string; phone_e164: string | null; preferred_language: string; status: string; first_name: string; last_name: string; middle_name: string | null; date_of_birth: string | null; residence_country_code: string | null; nationality_country_code: string | null; address_line: string | null; city: string | null; postal_code: string | null };

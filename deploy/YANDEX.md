@@ -300,13 +300,17 @@ Si más adelante quieres volver a UpCloud, restaura `VITE_API_BASE_URL` a
 
 ---
 
-## 10. Estado del despliegue (24/12/2026)
+## 10. Estado del despliegue (31/12/2026)
 
 - VM `fhmb4fvkc9ij0jt6s23r` (Ubuntu 24.04, 2 vCPU / 4 GB / SSD 30 GB,
   `ru-central1-a`, IP interna `10.128.0.30`), Security Group
   `enpbhs77d1gh8u44n4bo`.
 - IP pública estática `51.250.3.14` (`sederg-pay-ip-active`,
-  `e9b9f5jus78039va12ju`), dominio `https://51-250-3-14.sslip.io`.
+  `e9b9f5jus78039va12ju`), dominio `https://51-250-3-14.sslip.io` (solo API:
+  `/api/*` y `/health`). URL pública única del SPA:
+  `https://sedergsoft.github.io/SedergPay_oficial/`; `SEDERG_APP_URL` apunta
+  ahí y Caddy redirige cualquier otra ruta de `API_DOMAIN` a Pages conservando
+  path y query.
 - `https://51-250-3-14.sslip.io/health` responde
   `{"status":"ok","service":"sederg-pay-api"}` con certificado válido de
   Let's Encrypt (también para `auth.51-250-3-14.sslip.io`); Caddy renueva
@@ -331,14 +335,27 @@ Si más adelante quieres volver a UpCloud, restaura `VITE_API_BASE_URL` a
   `YANDEX_DEPLOY_KNOWN_HOSTS`. `YANDEX_DEPLOY_ENV` se deja vacío a
   propósito: el workflow conserva el `.env` del servidor.
 - Pendientes que requieren credenciales o decisión externa:
-  1. **Logto / corte OIDC:** registrar la aplicación OIDC en el panel de
-     administración (accesible solo por túnel SSH a `127.0.0.1:3002`),
-     rellenar `SEDERG_OIDC_AUDIENCE`, `SEDERG_OIDC_CLIENT_ID` y
-     `SEDERG_OIDC_CLIENT_SECRET`, mapear `users.oidc_subject` de al menos un
-     admin (`bash deploy/oidc-cutover-preflight.sh`) y solo entonces pasar
-     `SEDERG_AUTH_MODE=production` / `VITE_AUTH_MODE=production`.
-  2. **Brevo:** configurar credenciales SMTP/API para correo transaccional.
-  3. **YooKassa:** credenciales `live`, `YOOKASSA_ENVIRONMENT=production` y
+  1. **Logto / corte OIDC:** aplicación Traditional Web `SEDERG_PAY`
+     (`fhxsvj6mnko9h41lppewp`) creada en Logto con redirect URI
+     `https://51-250-3-14.sslip.io/api/v1/auth/oidc/callback`;
+     `SEDERG_OIDC_ISSUER`, `SEDERG_OIDC_AUDIENCE`, `SEDERG_OIDC_JWKS_URI`,
+     `SEDERG_OIDC_CLIENT_ID`, `SEDERG_OIDC_CLIENT_SECRET` y
+     `SEDERG_OIDC_REDIRECT_URI` ya están en `.env`. Cuenta admin de Logto
+     `sederg_admin` creada por túnel SSH. Cuenta de evaluación
+     `admin@sederg.test` creada en `sederg_pay.users` con email verificado y
+     vinculada por login OIDC real a Logto (`oidc_subject=qlmrrfghzz6l`).
+     `bash deploy/oidc-cutover-preflight.sh` devuelve **listo para el corte**
+     (solo quedan avisos de `VITE_AUTH_MODE` y algoritmo ES384). Pendiente
+     decisión de ventana para pasar `SEDERG_AUTH_MODE=production` y publicar
+     el frontend con `VITE_AUTH_MODE=production`.
+     La cuenta de evaluación debe rotarse antes de operar con clientes reales.
+  2. **Brevo:** correo configurado con SMTP (`smtp-relay.brevo.com:2525`,
+     TLS, remitente `sederg01@gmail.com`) y login SMTP verificado desde la
+     VM. La clave API de Brevo encontrada en sesiones anteriores devuelve
+     401, por lo que el transporte queda en `SEDERG_MAIL_TRANSPORT=smtp`.
+  3. **YooKassa:** configurada tienda de pruebas (`YOOKASSA_SHOP_ID=1540253`,
+     clave `test_`, `YOOKASSA_ENVIRONMENT=sandbox`) validada contra la API.
+     Pendiente credenciales `live`, `YOOKASSA_ENVIRONMENT=production` y
      añadir `51.250.3.14` a la allowlist de webhooks.
   4. **Dominio propio (opcional):** para no depender de `sslip.io` ni de la
      IP, apuntar un dominio propio a `51.250.3.14` y actualizar los dominios

@@ -135,6 +135,21 @@ final class YooKassaWebhookProcessor
 
                 return 'already_confirmed';
             }
+            if ($locked['status'] === 'pending'
+                && !empty($locked['expires_at'])
+                && strtotime((string) $locked['expires_at'] . ' UTC') <= time()
+            ) {
+                $transactionId = $this->repository->recordPaymentTransaction($payment);
+                $this->repository->openReconciliationCase('late_payment', $transactionId, (int) $locked['id'], (int) $locked['remittance_id'], [
+                    'reason' => 'Payment arrived after the deposit request expired',
+                    'deposit_status' => 'expired',
+                    'payment_id' => (string) ($payment['id'] ?? ''),
+                ]);
+                $transaction->commit();
+
+                return 'late_payment';
+            }
+
             if ($locked['status'] !== 'pending') {
                 $transactionId = $this->repository->recordPaymentTransaction($payment);
                 $this->repository->openReconciliationCase('late_payment', $transactionId, (int) $locked['id'], (int) $locked['remittance_id'], [
@@ -250,27 +265,63 @@ final class YooKassaWebhookProcessor
             return 'orphan_refund';
         }
 
-        $amount = (string) ($refund['amount']['value'] ?? '0.00');
-        $currency = strtoupper((string) ($refund['amount']['currency'] ?? 'RUB'));
+        $amount = trim((string) ($refund['amount']['value'] ?? ''));
+        $currency = strtoupper(trim((string) ($refund['amount']['currency'] ?? '')));
 
         $transaction = $this->db->beginTransaction();
         try {
-            $this->repository->markDepositRefunded((int) $deposit['id']);
+            $locked = $this->repository->lockDeposit((int) $deposit['id']);
+            if ($locked === null) {
+                throw new DomainException('Deposit request disappeared during refund processing');
+            }
+            if ($locked['status'] !== 'confirmed') {
+                $this->repository->openReconciliationCase('refund_not_applicable', $transactionId, (int) $locked['id'], (int) $locked['remittance_id'], [
+                    'reason' => 'Refund received for a deposit that is not confirmed',
+                    'deposit_status' => (string) $locked['status'],
+                    'refund_id' => (string) ($refund['id'] ?? ''),
+                    'payment_id' => $paymentId,
+                    'amount' => $amount,
+                    'currency' => $currency,
+                ]);
+                $transaction->commit();
+
+                return 'refund_not_applicable';
+            }
+
+            $expectedAmount = (string) $locked['expected_amount'];
+            $expectedCurrency = strtoupper((string) $locked['currency_code']);
+            $validFormat = preg_match('/^\d{1,12}(\.\d{1,2})?$/', $amount) === 1;
+            if (!$validFormat || $currency === '' || $currency !== $expectedCurrency
+                || bccomp($amount, $expectedAmount, 2) !== 0
+            ) {
+                $this->repository->openReconciliationCase('refund_mismatch', $transactionId, (int) $locked['id'], (int) $locked['remittance_id'], [
+                    'reason' => 'Refund amount or currency does not match the confirmed deposit',
+                    'expected' => ['amount' => $expectedAmount, 'currency' => $expectedCurrency],
+                    'received' => ['amount' => $amount, 'currency' => $currency],
+                    'refund_id' => (string) ($refund['id'] ?? ''),
+                    'payment_id' => $paymentId,
+                ]);
+                $transaction->commit();
+
+                return 'refund_mismatch';
+            }
+
+            $this->repository->markDepositRefunded((int) $locked['id']);
             $this->repository->postRefundLedger(
-                (int) $deposit['remittance_id'],
-                $currency,
+                (int) $locked['remittance_id'],
+                $expectedCurrency,
                 $amount,
                 (string) ($refund['id'] ?? ''),
                 $transactionId
             );
-            $this->repository->openReconciliationCase('refund_succeeded', $transactionId, (int) $deposit['id'], (int) $deposit['remittance_id'], [
+            $this->repository->openReconciliationCase('refund_succeeded', $transactionId, (int) $locked['id'], (int) $locked['remittance_id'], [
                 'reason' => 'Refund succeeded after the deposit was confirmed',
                 'refund_id' => (string) ($refund['id'] ?? ''),
                 'payment_id' => $paymentId,
                 'amount' => $amount,
             ]);
             (new AccountingRepository($this->db))->reverseAll(
-                (int) $deposit['remittance_id'],
+                (int) $locked['remittance_id'],
                 $transaction,
                 'Reembolso YooKassa'
             );
