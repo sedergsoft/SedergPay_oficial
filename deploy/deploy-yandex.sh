@@ -148,6 +148,10 @@ fi
 
 log "Arrancando API + frontend + Logto + Caddy + scheduler de tasas (con espera de salud)"
 "${COMPOSE[@]}" up -d --build --wait --wait-timeout 300 backend frontend logto caddy rate-updater
+# El Caddyfile se monta como archivo individual: rsync lo reemplaza por otro
+# inodo y un contenedor ya creado sigue leyendo el anterior. Recrear caddy
+# garantiza que se apliquen los cambios del Caddyfile en cada despliegue.
+"${COMPOSE[@]}" up -d --force-recreate --wait caddy
 
 log "Esperando /health en https://${domain}/health"
 for i in $(seq 1 "${HEALTH_RETRIES}"); do
