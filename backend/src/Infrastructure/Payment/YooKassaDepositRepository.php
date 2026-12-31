@@ -104,7 +104,7 @@ final class YooKassaDepositRepository
     public function lockDeposit(int $depositId): ?array
     {
         $row = $this->db->createCommand(
-            'SELECT id, public_id, remittance_id, expected_amount, currency_code, status
+            'SELECT id, public_id, remittance_id, expected_amount, currency_code, status, expires_at
              FROM {{%deposit_requests}} WHERE id = :id FOR UPDATE',
             [':id' => $depositId]
         )->queryOne();

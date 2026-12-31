@@ -11,7 +11,6 @@ use yii\filters\ContentNegotiator;
 use yii\web\BadRequestHttpException;
 use yii\web\ConflictHttpException;
 use yii\web\Controller;
-use yii\web\ForbiddenHttpException;
 use yii\web\NotFoundHttpException;
 use yii\web\Response;
 use yii\web\UnprocessableEntityHttpException;
@@ -30,8 +29,17 @@ final class ComplianceController extends Controller
 
     public function actionReview(string $publicId): array
     {
-        $this->requireBackOfficeAccess();
-        $userId = $this->authenticatedUserId();
+        $auth = new UserAuthenticator(Yii::$app->db);
+        $userId = $auth->userId();
+        $isDevelopment = getenv('SEDERG_AUTH_MODE') === 'development';
+        if (!$isDevelopment) {
+            // La ruta legacy comparte autorización y alcance con el flujo
+            // contable canónico: solo back-office y sobre cualquier remesa.
+            $auth->requireAnyRole(
+                ['admin', 'remittance_manager'],
+                'Este módulo solo está disponible para administradores y gestores de remesas'
+            );
+        }
         $request = Yii::$app->request;
         $key = trim((string) $request->headers->get('Idempotency-Key', ''));
         if (!preg_match('/^[A-Za-z0-9._:-]{16,100}$/', $key)) {
@@ -59,11 +67,15 @@ final class ComplianceController extends Controller
         }
 
         $repository = new ComplianceRepository(Yii::$app->db);
-        $remittance = $repository->findRemittance($publicId, $userId);
+        $remittance = $isDevelopment
+            ? $repository->findRemittance($publicId, $userId)
+            : $repository->findRemittanceByPublicId($publicId);
         if ($remittance === null) {
             throw new NotFoundHttpException('Remittance not found');
         }
-        $scope = "compliance:review:user:{$userId}";
+        $scope = $isDevelopment
+            ? "compliance:review:user:{$userId}"
+            : "compliance:review:accounting:user:{$userId}";
         $requestHash = hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
         $existing = $repository->findIdempotency($scope, $key);
         if ($existing !== null) {
@@ -90,42 +102,36 @@ final class ComplianceController extends Controller
             $repository->saveDecision($remittance, $userId, $payload['decision'], $reason, $transaction);
             $repository->saveIdempotency($scope, $key, $requestHash, $response, $transaction);
             $transaction->commit();
+        } catch (\DomainException $exception) {
+            if ($transaction->getIsActive()) {
+                $transaction->rollBack();
+            }
+            throw new UnprocessableEntityHttpException($exception->getMessage(), 0, $exception);
         } catch (\Throwable $exception) {
             if ($transaction->getIsActive()) {
                 $transaction->rollBack();
             }
-            throw new UnprocessableEntityHttpException($exception->getMessage(), $exception);
+            throw $exception;
         }
 
         try {
-            $approved = $payload['decision'] === 'approved';
-            (new \app\Infrastructure\Notification\NotificationService(Yii::$app->db))->notifyUser(
-                $userId,
-                'remittance.compliance_reviewed',
-                $approved ? 'Cumplimiento aprobado' : 'Cumplimiento rechazado',
-                $approved
-                    ? 'La revisión de cumplimiento de tu remesa fue aprobada.'
-                    : 'La revisión de cumplimiento de tu remesa fue rechazada. Motivo: ' . $reason,
-                ['remittance_public_id' => $publicId, 'decision' => $payload['decision'], 'status' => $response['status']]
-            );
+            $senderUserId = (int) ($remittance['sender_user_id'] ?? 0);
+            if ($senderUserId > 0) {
+                $approved = $payload['decision'] === 'approved';
+                (new \app\Infrastructure\Notification\NotificationService(Yii::$app->db))->notifyUser(
+                    $senderUserId,
+                    'remittance.compliance.' . $payload['decision'],
+                    $approved ? 'Remesa aprobada en cumplimiento' : 'Remesa rechazada en cumplimiento',
+                    $approved
+                        ? 'Tu remesa fue aprobada en revisión de cumplimiento y continúa su proceso.'
+                        : 'Tu remesa fue rechazada en revisión de cumplimiento. Motivo: ' . $reason,
+                    ['remittance_public_id' => $publicId, 'decision' => $payload['decision'], 'status' => $response['status']]
+                );
+            }
         } catch (\Throwable $exception) {
             Yii::warning('Compliance notification failed: ' . $exception->getMessage(), __METHOD__);
         }
 
         return $response;
-    }
-
-    private function authenticatedUserId(): int
-    {
-        return (new UserAuthenticator(Yii::$app->db))->userId();
-    }
-
-    private function requireBackOfficeAccess(): void
-    {
-        // En el sandbox local (modo development) cualquier usuario autenticado puede
-        // simular la revisión de cumplimiento. Fuera de desarrollo solo un administrador.
-        if (getenv('SEDERG_AUTH_MODE') !== 'development') {
-            (new UserAuthenticator(Yii::$app->db))->requireRole('admin');
-        }
     }
 }

@@ -61,7 +61,7 @@ final class PaymentIntentService
                 $existing = $this->db->createCommand(
                     'SELECT request_hash,response_body FROM {{%idempotency_keys}}
                      WHERE scope=:scope AND idempotency_key=:key
-                       AND (expires_at IS NULL OR expires_at>UTC_TIMESTAMP())',
+                       AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)',
                     [':scope' => $idempotency['scope'], ':key' => $idempotency['key']]
                 )->queryOne();
                 if ($existing !== false) {
@@ -266,8 +266,8 @@ final class PaymentIntentService
     {
         return $this->db->createCommand(
             "UPDATE {{%deposit_requests}}
-             SET status='expired', updated_at=UTC_TIMESTAMP()
-             WHERE status='pending' AND expires_at IS NOT NULL AND expires_at<=UTC_TIMESTAMP()"
+             SET status='expired', updated_at=CURRENT_TIMESTAMP
+             WHERE status='pending' AND expires_at IS NOT NULL AND expires_at<=CURRENT_TIMESTAMP"
         )->execute();
     }
 
@@ -400,9 +400,9 @@ final class PaymentIntentService
     {
         $this->db->createCommand(
             "UPDATE {{%deposit_requests}}
-             SET status='expired', updated_at=UTC_TIMESTAMP()
+             SET status='expired', updated_at=CURRENT_TIMESTAMP
              WHERE remittance_id=:id AND status='pending'
-               AND expires_at IS NOT NULL AND expires_at<=UTC_TIMESTAMP()",
+               AND expires_at IS NOT NULL AND expires_at<=CURRENT_TIMESTAMP",
             [':id' => $remittanceId]
         )->execute();
     }
@@ -410,7 +410,7 @@ final class PaymentIntentService
     private function expireById(int $id): void
     {
         $this->db->createCommand(
-            "UPDATE {{%deposit_requests}} SET status='expired', updated_at=UTC_TIMESTAMP()
+            "UPDATE {{%deposit_requests}} SET status='expired', updated_at=CURRENT_TIMESTAMP
              WHERE id=:id AND status='pending'",
             [':id' => $id]
         )->execute();

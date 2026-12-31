@@ -29,7 +29,7 @@ final class SimulatedPaymentRepository
     public function findRemittance(string $publicId, int $userId): ?array
     {
         $row = $this->db->createCommand(
-            'SELECT id, reference, total_debit_amount, send_currency, status
+            'SELECT id, reference, total_debit_amount, send_currency, status, created_at
              FROM {{%remittances}} WHERE public_id = :public_id AND sender_user_id = :user_id LIMIT 1',
             [':public_id' => $publicId, ':user_id' => $userId]
         )->queryOne();
@@ -115,7 +115,7 @@ final class SimulatedPaymentRepository
         Transaction $transaction
     ): void {
         $deposit = $this->db->createCommand(
-            'SELECT id, status FROM {{%deposit_requests}}
+            'SELECT id, status, expires_at FROM {{%deposit_requests}}
              WHERE public_id = :public_id AND remittance_id = :remittance_id FOR UPDATE',
             [':public_id' => $depositPublicId, ':remittance_id' => $remittance['id']]
         )->queryOne();
@@ -127,6 +127,9 @@ final class SimulatedPaymentRepository
         }
         if ($deposit['status'] !== 'pending') {
             throw new \DomainException('Deposit request is not pending');
+        }
+        if (!empty($deposit['expires_at']) && strtotime((string) $deposit['expires_at'] . ' UTC') <= time()) {
+            throw new \DomainException('Deposit request has expired');
         }
         $connectionId = (int) $this->db->createCommand(
             "SELECT id FROM {{%bank_connections}} WHERE bank_code = 'simulator' AND environment = 'sandbox' LIMIT 1"

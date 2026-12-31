@@ -66,7 +66,7 @@ final class KycWebhookService
                     (:public_id, :case_id, :provider, :event_id, :session_id,
                      :event_type, :provider_status, :internal_status, :outcome, :occurred_at,
                      :payload_sha256, :payload_summary)
-                 ON DUPLICATE KEY UPDATE provider_event_id = provider_event_id',
+                 ON CONFLICT (provider_name, provider_event_id) DO NOTHING',
                 [
                     ':public_id' => $eventPublicId,
                     ':case_id' => $case === false ? null : $case['id'],

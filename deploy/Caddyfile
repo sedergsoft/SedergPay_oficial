@@ -5,26 +5,32 @@
 {$API_DOMAIN} {
     encode gzip
 
-    header {
-        Strict-Transport-Security "max-age=31536000; includeSubDomains"
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
-        Referrer-Policy "strict-origin-when-cross-origin"
-        Permissions-Policy "geolocation=(), microphone=(), camera=(), payment=()"
-        Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-        Cache-Control "no-store"
-        Pragma "no-cache"
-        -Server
+    # URL pública única: el SPA vive en GitHub Pages y este dominio solo sirve
+    # la API. Cualquier otra ruta (enlaces de correo, retorno de YooKassa)
+    # redirige a Pages conservando path y query.
+    @api path /api/* /health
+    handle @api {
+        header {
+            Strict-Transport-Security "max-age=31536000; includeSubDomains"
+            X-Content-Type-Options "nosniff"
+            X-Frame-Options "DENY"
+            Referrer-Policy "strict-origin-when-cross-origin"
+            Permissions-Policy "geolocation=(), microphone=(), camera=(), payment=()"
+            Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            Cache-Control "no-store"
+            Pragma "no-cache"
+            -Server
+        }
+        reverse_proxy backend:8080
     }
 
-    # Retornos antiguos de YooKassa apuntaban a la raíz de la API; nunca
-    # debemos mostrar ahí el JSON crudo al pagador.
-    @provider_return path /
-    handle @provider_return {
-        redir https://sedergsoft.github.io/SedergPay_oficial/ 302
+    handle {
+        header {
+            Strict-Transport-Security "max-age=31536000; includeSubDomains"
+            -Server
+        }
+        redir https://sedergsoft.github.io/SedergPay_oficial{uri} 302
     }
-
-    reverse_proxy backend:8080
 }
 
 # -----------------------------------------------------------------------------
